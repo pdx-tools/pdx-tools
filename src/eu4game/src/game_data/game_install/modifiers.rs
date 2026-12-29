@@ -17,7 +17,7 @@ use crate::game_data::{
     ConditionScope, ModifierRole as Role, ModifierScale as Scale, ModifierScope as Scope,
     ModifierSourceKind as Kind,
 };
-pub use conditions::{Conditions, Script};
+pub use conditions::{Conditions, Script, Tree, all};
 use jomini::{
     Encoding, Windows1252Encoding,
     text::{
@@ -331,32 +331,27 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
         self.rows.last_mut().unwrap()
     }
 
-    /// Compile the conjunction of trigger blocks that start in a scope into
-    /// a condition id.
-    pub fn condition<'b>(
-        &mut self,
-        scope: ConditionScope,
-        blocks: &[Block<'b, 'b>],
-    ) -> anyhow::Result<u32>
+    /// The id of the conjunction of trigger blocks that start in a scope
+    pub fn condition<'b>(&mut self, scope: ConditionScope, blocks: &[Block<'b, 'b>]) -> u32
     where
         't: 'b,
         'a: 'b,
     {
-        self.conditions.compile(self.script, scope, &[], blocks)
+        let trees = blocks.iter().map(|x| self.compile(*x)).collect();
+        self.add_condition(scope, all(trees))
     }
 
-    /// As `condition`, conjoined with atoms
-    pub fn condition_with<'b>(
-        &mut self,
-        scope: ConditionScope,
-        atoms: &[u32],
-        blocks: &[Block<'b, 'b>],
-    ) -> anyhow::Result<u32>
+    pub fn compile<'b>(&self, block: Block<'b, 'b>) -> Tree
     where
         't: 'b,
         'a: 'b,
     {
-        self.conditions.compile(self.script, scope, atoms, blocks)
+        let script: &Script<'b, 'b> = self.script;
+        script.compile(block)
+    }
+
+    pub fn add_condition(&mut self, scope: ConditionScope, tree: Tree) -> u32 {
+        self.conditions.add(scope, tree)
     }
 
     /// The modifiers of the source's rows so far, as `(key, value)`
@@ -367,10 +362,6 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             .flat_map(|row| &row.entries)
             .filter_map(|e| Some((e.key.clone(), *e.value.as_ref().ok()?)))
             .collect()
-    }
-
-    pub fn conditions(&mut self) -> &mut Conditions {
-        &mut self.conditions
     }
 
     /// Resolve the vocabulary, drop what does not modify anything, and lay
@@ -503,9 +494,8 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             let condition = match condition_ids.get(&row.condition) {
                 Some(&id) => id,
                 None => {
-                    let index = row.condition as usize;
-                    let words = self.conditions.programs[index].clone();
-                    let id = conditions.add(self.conditions.scopes[index], words);
+                    let (scope, tree) = &self.conditions.trees[row.condition as usize];
+                    let id = conditions.add(*scope, tree.clone());
                     condition_ids.insert(row.condition, id);
                     id
                 }
@@ -532,11 +522,6 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
             });
             entries.extend(row_entries.iter().map(|(key, value)| (keys[key], *value)));
         }
-
-        // The strings and numbers of the kept programs are shared with the
-        // dropped ones, so keep them all: they are few.
-        conditions.strings = self.conditions.strings;
-        conditions.numbers = self.conditions.numbers;
 
         Ok(ModifierCatalog {
             keys: keys.into_keys().map(String::from).collect(),
@@ -621,16 +606,12 @@ impl ModifierCatalog {
         fn strs(values: &[String]) -> Vec<&str> {
             values.iter().map(String::as_str).collect()
         }
-        let mut condition_starts = Vec::with_capacity(self.conditions.programs.len());
-        let mut condition_ops = Vec::new();
-        let mut condition_operands = Vec::new();
-        for program in &self.conditions.programs {
-            condition_starts.push(condition_ops.len() as u32);
-            for &word in program {
-                let op = crate::game_data::ConditionOp::from_u8((word >> 24) as u8);
-                condition_ops.push(op.expect("a condition word of a ConditionOp"));
-                condition_operands.push(word & 0x00FF_FFFF);
-            }
+        let trees = &self.conditions.trees;
+        let mut condition_starts = Vec::with_capacity(trees.len());
+        let mut condition_nodes = Vec::new();
+        for (_, tree) in trees {
+            condition_starts.push(condition_nodes.len() as u32);
+            condition_nodes.extend(tree.iter().map(|x| x.as_deref()));
         }
         crate::game_data::ModifierCatalog {
             keys: strs(&self.keys),
@@ -658,11 +639,8 @@ impl ModifierCatalog {
                 })
                 .collect(),
             condition_starts,
-            condition_scopes: self.conditions.scopes.clone(),
-            condition_ops,
-            condition_operands,
-            condition_strings: strs(&self.conditions.strings),
-            condition_numbers: self.conditions.numbers.clone(),
+            condition_scopes: trees.iter().map(|(scope, _)| *scope).collect(),
+            condition_nodes,
             numberings: self
                 .numbered
                 .iter()
@@ -752,8 +730,8 @@ pub fn extract<P: GameFileSource + ?Sized>(
 
 #[cfg(test)]
 mod tests {
-    use super::conditions::tests::program;
     use super::*;
+    use crate::game_data::condition_text;
     use crate::game_data::game_install::TestFiles;
 
     #[test]
@@ -965,12 +943,12 @@ mod tests {
             &self.catalog.subjects[usize::from(self.row().subject)]
         }
 
-        fn program(&self) -> String {
-            program(&self.catalog.conditions, u32::from(self.row().condition))
+        fn condition(&self) -> String {
+            condition_text(&self.catalog.conditions.trees[usize::from(self.row().condition)].1)
         }
 
         fn root(&self) -> ConditionScope {
-            self.catalog.conditions.scopes[usize::from(self.row().condition)]
+            self.catalog.conditions.trees[usize::from(self.row().condition)].0
         }
 
         fn range(&self) -> Option<(i32, i32)> {
@@ -1080,7 +1058,7 @@ mod tests {
                 (255, Role::Bonus, "Aristocratic Ideas", "leader_siege=10000"),
             ]
         );
-        assert_eq!(ideas[1].program(), "Unsupported:has_government_attribute");
+        assert_eq!(ideas[1].condition(), "Unsupported:has_government_attribute");
 
         // A technology's morale is the base that other morale modifiers scale,
         // and its values are not evidence of modifiers elsewhere: the policy's
@@ -1110,20 +1088,20 @@ mod tests {
         let privilege = rows(&catalog, Kind::EstatePrivilege, "estate_nobles_land_rights");
         let summary = privilege
             .iter()
-            .map(|x| (x.program(), x.entries.as_str()))
+            .map(|x| (x.condition(), x.entries.as_str()))
             .collect::<Vec<_>>();
         assert_eq!(
             summary,
             vec![
                 (
-                    String::new(),
+                    String::from("true"),
                     "max_absolutism=-50000 estate_influence=50000 estate_loyalty=50000"
                 ),
                 (
                     String::from("HasCountryFlag:halved"),
                     "max_absolutism=10000"
                 ),
-                (String::new(), "development_cost=-1000"),
+                (String::from("true"), "development_cost=-1000"),
             ]
         );
         assert_eq!(privilege[0].label(), "Nobility Land Rights");
@@ -1182,16 +1160,17 @@ mod tests {
         let of = |name| {
             rows(&catalog, Kind::SubjectType, name)
                 .iter()
-                .map(|x| (x.row().role, x.entries.clone(), x.program()))
+                .map(|x| (x.row().role, x.entries.clone(), x.condition()))
                 .collect::<Vec<_>>()
         };
-        let expected =
-            |role, entries: &str, program: &str| (role, entries.to_string(), program.to_string());
-        let nation = expected(Role::Subject, "land_forcelimit=-30000", "");
+        let expected = |role, entries: &str, condition: &str| {
+            (role, entries.to_string(), condition.to_string())
+        };
+        let nation = expected(Role::Subject, "land_forcelimit=-30000", "true");
         let large = expected(
             Role::Overlord,
             "merchants=10000",
-            "NumOfCities>=100000 HasCountryFlag:loyal And(2)",
+            "All(NumOfCities>=100000, HasCountryFlag:loyal)",
         );
         // What a type copies, unless it clears that
         assert_eq!(of("colony"), [large.clone(), nation.clone()]);
@@ -1210,7 +1189,7 @@ mod tests {
                 expected(
                     Role::Subject,
                     "defensiveness=2000",
-                    "Unsupported:development_of_overlord_fraction Not(1)"
+                    "None(DevelopmentOfOverlordFraction>=2500)"
                 ),
             ]
         );
@@ -1393,8 +1372,8 @@ mod tests {
         );
         let primitive = row(&catalog, Kind::StaticModifier, "primitive_nation");
         assert_eq!(
-            primitive.program(),
-            "TechnologyGroup:andean TechnologyGroup:south_american Or(2)"
+            primitive.condition(),
+            "Any(TechnologyGroup:andean, TechnologyGroup:south_american)"
         );
 
         let janissaries = row(&catalog, Kind::EventModifier, "janissaries_denied_reward");
@@ -1420,7 +1399,7 @@ mod tests {
         assert_eq!(custom.entries, "transport_power=1000");
 
         let professionalism = row(&catalog, Kind::Professionalism, "refill_garrison_modifier");
-        assert_eq!(professionalism.program(), "ArmyProfessionalism>=4000");
+        assert_eq!(professionalism.condition(), "ArmyProfessionalism>=4000");
         assert_eq!(professionalism.entries, "may_refill_garrison=10000");
 
         let crown_land = row(&catalog, Kind::EstateCrownLand, "crown_land_level_0");
@@ -1454,7 +1433,7 @@ mod tests {
         let sides = states
             .iter()
             .filter(|x| x.row().role == Role::StatesGeneral)
-            .map(|x| (x.row().part, x.subject(), x.program(), x.entries.as_str()))
+            .map(|x| (x.row().part, x.subject(), x.condition(), x.entries.as_str()))
             .collect::<Vec<_>>();
         assert_eq!(
             sides,
@@ -1466,12 +1445,12 @@ mod tests {
         // At 100 zeal, of the reforms that use it
         let zeal = row(&catalog, Kind::Revolution, "revolutionary_zeal");
         assert_eq!(
-            (zeal.program(), zeal.entries.as_str()),
-            (String::from("HasReform:zealous Or(1)"), "discipline=500")
+            (zeal.condition(), zeal.entries.as_str()),
+            (String::from("HasReform:zealous"), "discipline=500")
         );
         let second = row(&catalog, Kind::ReligiousReform, "second");
         assert_eq!(
-            (second.row().part, second.subject(), second.program()),
+            (second.row().part, second.subject(), second.condition()),
             (1, "nahuatl_reforms", String::from("Religion:nahuatl"))
         );
 
@@ -1483,15 +1462,15 @@ mod tests {
         let households = rows(&catalog, Kind::Building, "soldier_households");
         let households = households
             .iter()
-            .map(|x| (x.row().role, x.program(), x.root()))
+            .map(|x| (x.row().role, x.condition(), x.root()))
             .collect::<Vec<_>>();
         assert_eq!(
             households,
             vec![
-                (Role::Base, String::new(), ConditionScope::Country),
+                (Role::Base, String::from("true"), ConditionScope::Country),
                 (
                     Role::Base,
-                    String::from("TradeGoods:grain TradeGoods:fish Or(2)"),
+                    String::from("Any(TradeGoods:grain, TradeGoods:fish)"),
                     ConditionScope::Province
                 ),
             ]
@@ -1499,14 +1478,14 @@ mod tests {
 
         let market = row(&catalog, Kind::CenterOfTrade, "market_town");
         assert_eq!(
-            (market.row().part, market.program()),
-            (2, String::from("HasPort Not(1)"))
+            (market.row().part, market.condition()),
+            (2, String::from("None(HasPort)"))
         );
 
         let potosi = rows(&catalog, Kind::GreatProject, "potosi");
         let potosi = potosi
             .iter()
-            .map(|x| (x.row().part, x.row().scope, x.program(), x.root()))
+            .map(|x| (x.row().part, x.row().scope, x.condition(), x.root()))
             .collect::<Vec<_>>();
         assert_eq!(
             potosi,
@@ -1520,7 +1499,7 @@ mod tests {
                 (
                     1,
                     Scope::Any,
-                    String::from("HasOwnerReligion EnterOwner Ai ExitScope And(2)"),
+                    String::from("All(HasOwnerReligion, Owner(Ai))"),
                     ConditionScope::Province
                 ),
             ]

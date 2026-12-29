@@ -182,7 +182,8 @@ pub(crate) struct World {
     areas: Vec<Area>,
     /// (culture, group), sorted by culture
     culture_groups: Vec<(String, String)>,
-    subject_types: HashMap<CountryTag, String>,
+    /// The overlord of each subject, and the type of the subject
+    overlords: HashMap<CountryTag, (CountryTag, String)>,
     /// The subjects of each overlord with their type
     subjects: HashMap<CountryTag, Vec<(CountryTag, String)>>,
     /// Each country at war, with the countries it is at war with
@@ -309,9 +310,9 @@ impl World {
         culture_groups.sort_unstable();
 
         let dependencies = &save.game.diplomacy.dependencies;
-        let subject_types = dependencies
+        let overlords = dependencies
             .iter()
-            .map(|x| (x.second, x.subject_type.clone()))
+            .map(|x| (x.second, (x.first, x.subject_type.clone())))
             .collect();
         let mut subjects: HashMap<_, Vec<_>> = HashMap::new();
         for x in dependencies {
@@ -398,7 +399,7 @@ impl World {
             names,
             areas,
             culture_groups,
-            subject_types,
+            overlords,
             subjects,
             enemies,
             defenders,
@@ -526,7 +527,7 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
 
     /// The type of a subject, like "vassal"
     fn subject_type_label(&self, tag: CountryTag) -> Option<String> {
-        let kind = self.world.subject_types.get(&tag)?;
+        let (_, kind) = self.world.overlords.get(&tag)?;
         let label = self.ws.game.localize(&format!("{kind}_title"));
         Some(label.map_or_else(|| kind.replace('_', " "), str::to_lowercase))
     }
