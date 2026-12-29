@@ -1,5 +1,7 @@
 use super::*;
-use crate::timeline::{CountryIdentities, CountryIdentity, TimelineIndex, is_same_country};
+use crate::timeline::{
+    CountryIdentities, CountryIdentity, IdSwaps, TimelineIndex, is_same_country,
+};
 use eu5save::Eu5Date;
 
 /// The date the map shows, and the owners on that date.
@@ -8,8 +10,9 @@ use eu5save::Eu5Date;
 /// the current `owner` of every location. Moving the date steps the owners
 /// through the [`TimelineIndex`], so a one day step touches few locations.
 pub(super) struct TimelineState<'bump> {
-    index: TimelineIndex,
-    identities: CountryIdentities<'bump>,
+    pub(super) index: TimelineIndex,
+    pub(super) identities: CountryIdentities<'bump>,
+    pub(super) id_swaps: IdSwaps,
     save_date: Eu5Date,
     date: Eu5Date,
     owners: LocationIndexedVec<CountryId>,
@@ -52,6 +55,7 @@ impl<'bump> TimelineState<'bump> {
         }
         Self {
             index,
+            id_swaps: IdSwaps::new(gamestate, &identities),
             identities,
             save_date,
             date: save_date,
@@ -170,8 +174,8 @@ impl<'bump> Eu5Workspace<'bump> {
 
         let was_live = self.is_timeline_live();
         let was_political = self.current_map_mode == MapMode::Political;
-        let had_focus = self.selection_state.has_focus();
-        let touched = self.step_timeline_to(date);
+        let was_narrowed = self.narrowed.is_some();
+        let (touched, stepped) = self.step_timeline_to(date);
 
         // A step between two past dates in the political mode repaints only
         // the locations that changed hands. Playback steps one day at a time,
@@ -180,8 +184,12 @@ impl<'bump> Eu5Workspace<'bump> {
         // also carries controller stripes.
         if was_political && !was_live && !self.is_timeline_live() {
             let mut change = self.repaint_locations(&touched);
-            if had_focus && !self.selection_state.has_focus() {
-                // The focused location left the selection.
+            change.dirty = change.dirty | stepped;
+            let widened = was_narrowed && self.narrowed.is_none();
+            // With a new owner, an outlined location is in other land.
+            let moved_outline = self.outlined.is_some() && !touched.is_empty();
+            if widened || moved_outline {
+                // The change shows on all of the map.
                 self.apply_interaction_flags();
                 change.dirty = change.dirty | MapDirty::FLAGS;
             }
@@ -211,10 +219,12 @@ impl<'bump> Eu5Workspace<'bump> {
     /// do not write it. Water and impassable terrain keep the border color
     /// and flags that `build_location_arrays` gives them, because they have
     /// no owner border. The map mode repaints only their fill.
-    pub(super) fn step_timeline_to(&mut self, date: Eu5Date) -> Vec<LocationIdx> {
+    ///
+    /// The [`MapDirty`] covers what this writes to the location arrays.
+    pub(super) fn step_timeline_to(&mut self, date: Eu5Date) -> (Vec<LocationIdx>, MapDirty) {
         let from = self.timeline.date;
         if date == from {
-            return Vec::new();
+            return (Vec::new(), MapDirty::NONE);
         }
 
         let changes = self
@@ -223,15 +233,9 @@ impl<'bump> Eu5Workspace<'bump> {
             .step(&mut self.timeline.owners, from, date);
         self.timeline.date = date;
 
-        if !self.selection_state.is_empty()
-            && self
-                .selection_state
-                .apply_owner_changes(changes.net_owner_changes())
-        {
-            // The anchor can be a location that left the selection, or the
-            // land can now be one country. Markets have no history.
-            let kind = self.derived_entity_kind().unwrap_or(EntityKind::Country);
-            self.recompute_scope_anchor(kind);
+        let moved: Vec<_> = changes.net_owner_changes().map(|x| x.location).collect();
+        if self.step_places(&moved) {
+            self.narrowed = None;
         }
 
         let mut touched: Vec<LocationIdx> = changes.locations().collect();
@@ -257,6 +261,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 .map(|&idx| super::map_painter::border_color(&values, &layout, idx))
                 .collect()
         };
+        let mut dirty = MapDirty::NONE;
         for (&location_idx, &color) in touched.iter().zip(&border_colors) {
             let Some(gpu_index) = self.gpu_indices[location_idx] else {
                 continue;
@@ -267,9 +272,14 @@ impl<'bump> Eu5Workspace<'bump> {
             let unowned = self.owner_at_timeline_date(location_idx).is_dummy();
             let mut gpu_location = self.location_arrays.get_mut(gpu_index);
             gpu_location.set_border_color(color);
-            super::map_render::set_unowned_flag(gpu_location.flags_mut(), unowned);
+            dirty = dirty | MapDirty::COLORS;
+            let flags = gpu_location.flags_mut();
+            if flags.contains(LocationFlags::UNOWNED) != unowned {
+                super::map_render::set_unowned_flag(flags, unowned);
+                dirty = dirty | MapDirty::FLAGS;
+            }
         }
-        touched
+        (touched, dirty)
     }
 
     /// `countries` and their subjects, because a subject's color is blended

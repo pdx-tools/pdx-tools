@@ -8,11 +8,10 @@ import { MapController, createMapWorker } from "@pdx.tools/map";
 import type { MapWorker, InitToken } from "@pdx.tools/map";
 import { useRef, useEffect, useReducer } from "react";
 import type { Dispatch } from "react";
-import { shaderUrls, fetchProvinceUniqueIndex, resourceUrls } from "../features/map/resources";
+import { releaseUrls, shaderUrls } from "../features/map/resources";
 import { getEu4Worker } from "../worker/getEu4Worker";
 import { initialEu4CountryFilter, createEu4Store, isShownInput, loadSettings } from "./eu4Store";
 import type { Eu4Store } from "./eu4Store";
-import { dataUrls, gameVersion } from "@/lib/game_gen";
 import { pdxAbortController } from "@/lib/abortController";
 import { check } from "@/lib/isPresent";
 import { captureException } from "@/lib/captureException";
@@ -178,8 +177,8 @@ async function loadEu4Save(
   ]);
 
   const [, fileVersion] = await initTasks;
-  const { version } = await run({
-    fn: () => worker.parseMeta(),
+  const release = await run({
+    fn: () => worker.saveRelease(),
     name: "parsed eu4 metadata",
     progress: 5,
   });
@@ -191,7 +190,7 @@ async function loadEu4Save(
     step: campaignTransitions.opening() !== null,
   });
 
-  const resources = resourceUrls(version);
+  const resources = releaseUrls(release);
 
   const mapControllerTask = Promise.all([
     shadersTask,
@@ -245,25 +244,27 @@ async function loadEu4Save(
   // cancelled, nothing awaits it, so its rejection must not go unhandled.
   mapControllerTask.catch(() => {});
 
-  const dataVersion = gameVersion(version);
   const [gameData, provincesUniqueIndex] = await Promise.all([
     run({
       fn: () =>
-        fetchOk(dataUrls(dataVersion))
+        fetchOk(resources.data)
           .then((x) => x.arrayBuffer())
           .then((x) => new Uint8Array(x)),
-      name: `fetch game data (${version})`,
+      name: `fetch game data (${release})`,
       progress: 3,
     }),
     run({
-      fn: () => fetchProvinceUniqueIndex(version),
+      fn: () =>
+        fetchOk(resources.provincesUniqueIndex)
+          .then((x) => x.arrayBuffer())
+          .then((x) => new Uint16Array(x)),
       name: "fetch province unique index",
       progress: 3,
     }),
   ]);
 
   const { meta, achievements, defaultSelectedTag } = await run({
-    fn: () => worker.eu4GameParse(dataVersion, gameData, provincesUniqueIndex),
+    fn: () => worker.eu4GameParse(gameData, provincesUniqueIndex),
     name: "save deserialized",
     progress: 40,
   });

@@ -60,6 +60,12 @@ importers:
       '@fontsource/public-sans':
         specifier: 5.3.1
         version: 5.3.1
+      '@fontsource/sofia-sans':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource/sofia-sans-semi-condensed':
+        specifier: 5.3.1
+        version: 5.3.1
       '@heroicons/react':
         specifier: 2.2.0
         version: 2.2.0(react@19.3.1)
@@ -1435,6 +1441,12 @@ packages:
 
   '@fontsource/public-sans@5.3.1':
     resolution: {integrity: sha512-6aLgm0nsA6Te51Ej7WEa0GSKavf2o60g6pL+xCgywbbIu8uGCkCfC2VKeekFcBJQ8EWl2KGYdciQmYzKAHiJ7Q==}
+
+  '@fontsource/sofia-sans-semi-condensed@5.3.1':
+    resolution: {integrity: sha512-A+LwZQ0JgNvAdM2FQYNLoahUG/i9pCldRN+eKoNV4BgPN0BRbRujvtYaxvx71QF7YaikrXK34p2e78RRMGpOoA==}
+
+  '@fontsource/sofia-sans@5.3.1':
+    resolution: {integrity: sha512-+AesNV5ZJZeBump3jSUf6wm7yqvnRBRM9w8pZde2lKQ7wZYr3GTyfyHsmowwVEdXTJztjje6e0xhRqiBjemmGQ==}
 
   '@heroicons/react@2.2.0':
     resolution: {integrity: sha512-LMcepvRaS9LYHJGsF0zzmgKCUim/X3N/DQKc4jepAXJ7l8QxJ1PmxJzqplF2Z3FE4PqBAIGyJAQ/w4B5dsqbtQ==}
@@ -7021,6 +7033,10 @@ snapshots:
   '@fontsource/ibm-plex-mono@5.3.2': {}
 
   '@fontsource/public-sans@5.3.1': {}
+
+  '@fontsource/sofia-sans-semi-condensed@5.3.1': {}
+
+  '@fontsource/sofia-sans@5.3.1': {}
 
   '@heroicons/react@2.2.0(react@19.3.1)':
     dependencies:

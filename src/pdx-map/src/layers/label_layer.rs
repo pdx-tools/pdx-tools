@@ -12,7 +12,7 @@ use crate::{PhysicalSize, RenderLayer, ViewportBounds, WorldPoint};
 /// A clone is a handle to the same labels: give one to the renderer and keep
 /// one to change them. The renderer does not see a change, so also request a
 /// frame.
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct LabelLayer(Arc<Mutex<State>>);
 
 /// A part of the atlas, shown on the render target
@@ -31,7 +31,7 @@ pub struct Label {
     pub picture: [f32; 4],
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct State {
     labels: Vec<Label>,
     /// Pictures that wait for the labels that show them, so that a picture
@@ -42,6 +42,7 @@ struct State {
 }
 
 /// Pixels on their way to the atlas
+#[derive(Debug)]
 struct Picture {
     x: u32,
     y: u32,
@@ -49,6 +50,7 @@ struct Picture {
     rgba: Vec<u8>,
 }
 
+#[derive(Debug)]
 struct Gpu {
     device: wgpu::Device,
     pipeline: wgpu::RenderPipeline,

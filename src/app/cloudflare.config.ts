@@ -17,7 +17,7 @@ export default defineConfig(({ isPreview, mode }) => {
     database: "postgres://app_user:mercantilismbaby2@localhost:5432/postgres",
   };
   const worker = {
-    compatibilityDate: "2026-09-18",
+    compatibilityDate: "2026-12-16",
     entrypoint: "./server.ts",
     observability: { enabled: true, headSamplingRate: 1 },
   };

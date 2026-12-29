@@ -3,21 +3,21 @@ name = "wasm-eu5-diagnostics"
 version = "0.1.0"
 edition = "2024"
 
-[lints]
-workspace = true
-
 [lib]
 doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-bumpalo = { workspace = true }
 arena-serde = { workspace = true }
+bumpalo = { workspace = true }
 eu5save = { workspace = true }
 jomini = { workspace = true }
 pdx-zstd = { workspace = true }
 rawzip = { workspace = true }
-pdx-tokens = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-pdx-core = { workspace = true }
+wasm-tokens = { workspace = true }
 web-sys = { workspace = true, features = ["Blob"] }
+
+[lints]
+workspace = true

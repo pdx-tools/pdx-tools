@@ -3,6 +3,7 @@ import { registerWebWorker } from "@sentry/react-router";
 import init, { parse_analysis, set_tokens } from "@/wasm/wasm_eu4";
 import wasmUrl from "@/wasm/wasm_eu4_bg.wasm?url";
 import tokenUrl from "../../../../../../assets/tokens/eu4.bin?url";
+import { parseOrExplain } from "../worker/parseOrExplain";
 import type { Eu4Snapshot } from "./analysisTypes";
 registerWebWorker({ self: globalThis });
 let initialized: Promise<unknown> | undefined;
@@ -24,7 +25,8 @@ const initialize = () =>
  */
 export async function parseImport(file: File): Promise<Eu4Snapshot> {
   await initialize();
-  const snapshot = parse_analysis(new Uint8Array(await file.arrayBuffer()));
+  const data = new Uint8Array(await file.arrayBuffer());
+  const snapshot = await parseOrExplain(data, () => parse_analysis(data));
   return transfer(snapshot, [snapshot.data.buffer]);
 }
 expose({ parseImport });

@@ -13,8 +13,6 @@ use wasm_bindgen::prelude::*;
 use wasm_pdx_core::blob::BlobWriter;
 
 mod models;
-mod tokens;
-pub use tokens::*;
 
 use crate::models::Vic3GraphResponse;
 use crate::models::Vic3MarketResponse;
@@ -199,7 +197,7 @@ impl SaveFileImpl {
 
 fn _parse_save(data: &[u8]) -> Result<SaveFile, Vic3Error> {
     let file = Vic3File::from_slice(data)?;
-    let save: Vic3Save = (&file).deserialize(tokens::get_tokens())?;
+    let save: Vic3Save = (&file).deserialize(wasm_tokens::get_tokens())?;
 
     Ok(SaveFile(SaveFileImpl {
         save,
@@ -216,7 +214,7 @@ pub fn parse_save(data: &[u8]) -> Result<SaveFile, JsError> {
 fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Vic3Error> {
     let file = Vic3File::from_slice(data)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), out)?;
+    (&file).melt(options, wasm_tokens::get_tokens(), out)?;
     Ok(())
 }
 

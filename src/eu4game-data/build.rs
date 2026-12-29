@@ -1,163 +1,52 @@
-use std::fs::File;
-use std::io::Write;
-use std::path::Path;
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 fn main() {
-    // Rerun when a version directory is added or removed.
-    println!("cargo:rerun-if-changed=../../assets/game/eu4");
-    let entries = fs::read_dir("../../assets/game/eu4").unwrap();
-    let entries = entries.filter_map(|x| x.ok());
+    let assets = Path::new("../../assets/game/eu4");
+    // Rerun when a release is added or removed, or its files change.
+    println!("cargo:rerun-if-changed={}", assets.display());
 
-    let mut versions = Vec::new();
-    for entry in entries {
-        let filename = entry.file_name();
-        let Some((major, minor)) = filename.to_str().and_then(|filename| {
-            let (major, minor) = filename.split_once('.')?;
-            Some((major.parse::<i32>().ok()?, minor.parse::<i32>().ok()?))
-        }) else {
-            continue;
-        };
-        versions.push((major, minor));
-    }
-
-    versions.sort_unstable();
-
-    let embedded_path = Path::new(&env::var("OUT_DIR").unwrap()).join("embedded_game.rs");
-    let mut embedded_file = File::create(embedded_path).unwrap();
-
-    let latest_minor = versions.last().map(|(_major, minor)| *minor).unwrap_or(29);
-
-    let _ = writeln!(
-        embedded_file,
-        "pub const LATEST_MINOR: u16 = {};",
-        latest_minor
-    );
-
-    let minors: Vec<_> = versions
-        .iter()
-        .map(|(_, minor)| minor.to_string())
+    let names = fs::read_dir(assets).unwrap();
+    let names = names.filter_map(|x| x.ok()?.file_name().into_string().ok());
+    let mut releases: Vec<(u16, String)> = names
+        .filter_map(|name| Some((name.strip_prefix("1.")?.parse().ok()?, name)))
         .collect();
-    let _ = writeln!(
-        embedded_file,
-        "/// The minor versions with game data, ascending. Game data of any other\n\
-         /// minor version is that of the latest.\npub const MINORS: &[u16] = &[{}];",
-        minors.join(", ")
-    );
+    releases.sort_unstable();
 
-    let embed_game = env::var_os("CARGO_FEATURE_EMBEDDED").is_some();
-    let embed_screenshot = env::var_os("CARGO_FEATURE_EMBEDDED_SCREENSHOT").is_some();
-    if !embed_game && !embed_screenshot {
-        return;
-    }
-
-    for (major, minor) in &versions {
-        let version = format!("{}.{}", major, minor);
-        let rust_friendly_version = version.replace('.', "");
-        let versioned = Path::new(&env::var("OUT_DIR").unwrap()).join(rust_friendly_version);
-        std::fs::create_dir_all(&versioned).unwrap();
-
-        if embed_game {
-            let p = Path::new("../../assets/game/eu4")
-                .join(&version)
-                .join("data-raw.bin");
-            std::fs::copy(p, versioned.join("data.bin")).unwrap();
-        }
-
-        if embed_screenshot {
-            for filename in ["color-index.bin", "provinces.tiles.zst"] {
-                let p = Path::new("../../assets/game/eu4")
-                    .join(&version)
-                    .join("map")
-                    .join(filename);
-                if p.exists() {
-                    std::fs::copy(p, versioned.join(filename)).unwrap();
-                } else {
-                    File::create(versioned.join(filename)).unwrap();
-                }
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let mut out = String::from("pub const RELEASES: &[Release] = &[\n");
+    for (minor, name) in &releases {
+        let _ = writeln!(out, "Release {{ name: {name:?}, minor: {minor},");
+        for (feature, field, file) in [
+            ("EMBEDDED", "game_data", "data-raw.bin"),
+            ("EMBEDDED_SCREENSHOT", "color_index", "map/color-index.bin"),
+            (
+                "EMBEDDED_SCREENSHOT",
+                "tiles_zst",
+                "map/provinces.tiles.zst",
+            ),
+        ] {
+            if env::var_os(format!("CARGO_FEATURE_{feature}")).is_none() {
+                continue;
             }
-        }
-    }
-
-    let _ = writeln!(embedded_file, r#"#[cfg(feature = "embedded")]"#);
-    let _ = writeln!(
-        embedded_file,
-        "pub fn game_data(minor_version: u16) -> &'static [u8] {{"
-    );
-
-    if versions.is_empty() {
-        let _ = writeln!(embedded_file, "let _ = minor_version; todo!()");
-        let _ = writeln!(embedded_file, "}}");
-    } else {
-        let _ = writeln!(embedded_file, "match minor_version {{");
-
-        for (i, (major, minor)) in versions.iter().enumerate() {
-            let version = format!("{}.{}", major, minor);
-            let rust_friendly_version = version.replace('.', "");
-
-            if i == versions.len() - 1 {
-                let _ = write!(embedded_file, "_");
-            } else {
-                let _ = write!(embedded_file, "{}", minor);
+            let path = assets.join(name).join(file);
+            // A minimal compile leaves out the map files.
+            if field != "game_data" && !path.exists() {
+                let _ = writeln!(out, "{field}: &[],");
+                continue;
             }
-
+            // Copied so that the build output names no path of this checkout
+            let copy = format!("{name}-{field}");
+            fs::copy(&path, out_dir.join(&copy))
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             let _ = writeln!(
-                embedded_file,
-                r#" => &include_bytes!(concat!(env!("OUT_DIR"), "/{}/data.bin"))[..],"#,
-                rust_friendly_version
+                out,
+                r#"{field}: include_bytes!(concat!(env!("OUT_DIR"), "/{copy}")),"#
             );
         }
-
-        let _ = writeln!(embedded_file, "}}");
-        let _ = writeln!(embedded_file, "}}");
+        out.push_str("},\n");
     }
-
-    let _ = writeln!(embedded_file, r#"#[cfg(feature = "embedded-screenshot")]"#);
-    let _ = writeln!(
-        embedded_file,
-        "#[derive(Debug)]\npub struct ScreenshotAssets {{"
-    );
-    let _ = writeln!(embedded_file, "    pub color_index: &'static [u8],");
-    let _ = writeln!(embedded_file, "    pub tiles_zst: &'static [u8],");
-    let _ = writeln!(embedded_file, "}}");
-    let _ = writeln!(embedded_file, r#"#[cfg(feature = "embedded-screenshot")]"#);
-    let _ = writeln!(
-        embedded_file,
-        "pub fn screenshot_assets(minor_version: u16) -> ScreenshotAssets {{"
-    );
-    if versions.is_empty() {
-        let _ = writeln!(
-            embedded_file,
-            "let _ = minor_version;\nScreenshotAssets {{\n    color_index: &[],\n    tiles_zst: &[],\n}}"
-        );
-    } else {
-        let _ = writeln!(embedded_file, "match minor_version {{");
-
-        for (i, (major, minor)) in versions.iter().enumerate() {
-            let version = format!("{}.{}", major, minor);
-            let rust_friendly_version = version.replace('.', "");
-
-            if i == versions.len() - 1 {
-                let _ = write!(embedded_file, "_");
-            } else {
-                let _ = write!(embedded_file, "{}", minor);
-            }
-
-            let _ = writeln!(embedded_file, " => ScreenshotAssets {{");
-            let _ = writeln!(
-                embedded_file,
-                r#"    color_index: &include_bytes!(concat!(env!("OUT_DIR"), "/{}/color-index.bin"))[..],"#,
-                rust_friendly_version
-            );
-            let _ = writeln!(
-                embedded_file,
-                r#"    tiles_zst: &include_bytes!(concat!(env!("OUT_DIR"), "/{}/provinces.tiles.zst"))[..],"#,
-                rust_friendly_version
-            );
-            let _ = writeln!(embedded_file, "}},");
-        }
-
-        let _ = writeln!(embedded_file, "}}");
-    }
-    let _ = writeln!(embedded_file, "}}");
+    out.push_str("];\n");
+    fs::write(out_dir.join("releases.rs"), out).unwrap();
 }

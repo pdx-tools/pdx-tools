@@ -72,7 +72,7 @@ const columns = [
 
   columnHelper.accessor("tags", {
     filterFn: "arrIncludes",
-    header: ({ column }) => <TagsSelect onChange={(e) => column.setFilterValue(e)} />,
+    header: ({ column }) => <TagsSelect onChange={(e) => column.setFilterValue(e && [e])} />,
     cell: ({ row }) => (
       <>
         {row.original.active && <Badge variant="green">ACTIVE</Badge>}

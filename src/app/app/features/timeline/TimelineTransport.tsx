@@ -7,12 +7,14 @@ import { focusRing } from "@/components/game/focusRing";
 import { stepUnitForModifiers } from "./controller";
 import type { TimelineController } from "./controller";
 import styles from "./TimelineTransport.module.css";
+import { atlasGlyphButton, touchInRow, touchOnLine } from "@/components/atlas/buttons";
 
 function TransportButton({
   label,
   hint,
   onClick,
   disabled,
+  plain,
   className,
   children,
 }: {
@@ -20,27 +22,28 @@ function TransportButton({
   hint?: string;
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
+  /** The atlas's icon button, which greys to the disabled ink. */
+  plain: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
+  const props = { "aria-label": label, onClick, disabled, children };
   return (
     <Tooltip>
       <Tooltip.Trigger asChild>
-        <GameButton
-          variant="icon"
-          aria-label={label}
-          onClick={onClick}
-          disabled={disabled}
-          className={className}
-        >
-          {children}
-        </GameButton>
+        {plain ? (
+          <button
+            type="button"
+            className={cx(atlasGlyphButton, touchOnLine, className)}
+            {...props}
+          />
+        ) : (
+          <GameButton variant="icon" className={className} {...props} />
+        )}
       </Tooltip.Trigger>
       <Tooltip.Content side="top" className="font-game-ui text-xs">
         <span>{label}</span>
-        {hint && (
-          <span className="ml-2 font-game-num text-game-small text-game-ink-300">{hint}</span>
-        )}
+        {hint && <span className="ml-2 font-game-num text-game-small opacity-70">{hint}</span>}
       </Tooltip.Content>
     </Tooltip>
   );
@@ -106,15 +109,21 @@ function StepForwardIcon() {
  */
 const jumpButton = "@max-xl:hidden";
 
-export function TimelineTransport({ controller }: { controller: TimelineController }) {
-  const { playing, playback, dayOffset, live, locked } = controller;
+export function TimelineTransport({
+  controller,
+  plain = false,
+}: {
+  controller: TimelineController;
+  /** Play as a bare glyph, as on a printed plate, rather than a ringed button. */
+  plain?: boolean;
+}) {
+  const { dayOffset, live, locked } = controller;
   const atStart = dayOffset <= 0;
-  const ended = playback === "ended";
-  const playLabel = playing ? "Pause" : ended ? "Replay from the campaign start" : "Play";
 
   return (
     <div className="flex items-center">
       <TransportButton
+        plain={plain}
         label="Campaign start"
         hint="Home"
         onClick={controller.jumpToStart}
@@ -124,6 +133,7 @@ export function TimelineTransport({ controller }: { controller: TimelineControll
         <SkipStartIcon />
       </TransportButton>
       <TransportButton
+        plain={plain}
         label="Back a day"
         hint="← · Shift month · Ctrl year"
         onClick={(event) => controller.step(stepUnitForModifiers(event), -1)}
@@ -132,48 +142,10 @@ export function TimelineTransport({ controller }: { controller: TimelineControll
         <StepBackIcon />
       </TransportButton>
 
-      <Tooltip>
-        <Tooltip.Trigger asChild>
-          <button
-            type="button"
-            aria-label={playLabel}
-            aria-pressed={playing}
-            data-playback={playback}
-            disabled={locked}
-            onClick={controller.togglePlayback}
-            className={cx(
-              "mx-0.5 grid h-8 w-8 place-items-center rounded-full border transition-colors duration-100",
-              playing
-                ? "border-game-accent-500 bg-game-accent-500/20 text-game-accent-100 hover:bg-game-accent-500/30"
-                : "border-game-line-strong bg-game-panel-2 text-game-ink-100 enabled:hover:border-game-accent-line enabled:hover:bg-game-panel-hover",
-              "disabled:cursor-not-allowed disabled:opacity-40",
-              focusRing,
-            )}
-          >
-            {playing ? (
-              <PauseIcon className="h-4 w-4" />
-            ) : ended ? (
-              <span className={styles.replayGlyph}>
-                <ReplayIcon />
-              </span>
-            ) : (
-              <PlayIcon className="ml-0.5 h-4 w-4" />
-            )}
-          </button>
-        </Tooltip.Trigger>
-        <Tooltip.Content side="top" className="font-game-ui text-xs">
-          <span>
-            {playing ? "Pause" : ended || live ? "Play from the campaign start" : "Play"}
-            <span className="text-game-ink-300">
-              {" "}
-              · {controller.playbackHint ?? "1 yr per second"}
-            </span>
-          </span>
-          <span className="ml-2 font-game-num text-game-small text-game-ink-300">Space</span>
-        </Tooltip.Content>
-      </Tooltip>
+      <PlayButton controller={controller} plain={plain} />
 
       <TransportButton
+        plain={plain}
         label="Forward a day"
         hint="→ · Shift month · Ctrl year"
         onClick={(event) => controller.step(stepUnitForModifiers(event), 1)}
@@ -182,6 +154,7 @@ export function TimelineTransport({ controller }: { controller: TimelineControll
         <StepForwardIcon />
       </TransportButton>
       <TransportButton
+        plain={plain}
         label="Save date"
         hint="End"
         onClick={controller.jumpToEnd}
@@ -191,5 +164,65 @@ export function TimelineTransport({ controller }: { controller: TimelineControll
         <SkipEndIcon />
       </TransportButton>
     </div>
+  );
+}
+
+/** Play, Pause, or Replay once playback ends. A phone's rule row has only this. */
+export function PlayButton({
+  controller,
+  plain,
+  alone = false,
+}: {
+  controller: TimelineController;
+  plain: boolean;
+  /** The row's only transport control, as on a phone. */
+  alone?: boolean;
+}) {
+  const { playing, playback, live, locked } = controller;
+  const ended = playback === "ended";
+  const playLabel = playing ? "Pause" : ended ? "Replay from the campaign start" : "Play";
+
+  return (
+    <Tooltip>
+      <Tooltip.Trigger asChild>
+        <button
+          type="button"
+          aria-label={playLabel}
+          aria-pressed={playing}
+          data-playback={playback}
+          disabled={locked}
+          onClick={controller.togglePlayback}
+          className={
+            plain
+              ? cx(atlasGlyphButton, "size-8", alone ? touchInRow : touchOnLine)
+              : cx(
+                  "mx-0.5 grid h-8 w-8 place-items-center rounded-full border transition-colors duration-100",
+                  playing
+                    ? "border-game-accent-500 bg-game-accent-500/20 text-game-accent-100 hover:bg-game-accent-500/30"
+                    : "border-game-line-strong bg-game-panel-2 text-game-ink-100 enabled:hover:border-game-accent-line enabled:hover:bg-game-panel-hover",
+                  "disabled:cursor-not-allowed disabled:opacity-40",
+                  focusRing,
+                )
+          }
+        >
+          {playing ? (
+            <PauseIcon className="h-4 w-4" />
+          ) : ended ? (
+            <span className={styles.replayGlyph}>
+              <ReplayIcon />
+            </span>
+          ) : (
+            <PlayIcon className="ml-0.5 h-4 w-4" />
+          )}
+        </button>
+      </Tooltip.Trigger>
+      <Tooltip.Content side="top" className="font-game-ui text-xs">
+        <span>
+          {playing ? "Pause" : ended || live ? "Play from the campaign start" : "Play"}
+          <span className="opacity-70"> · {controller.playbackHint ?? "1 yr per second"}</span>
+        </span>
+        <span className="ml-2 font-game-num text-game-small opacity-70">Space</span>
+      </Tooltip.Content>
+    </Tooltip>
   );
 }

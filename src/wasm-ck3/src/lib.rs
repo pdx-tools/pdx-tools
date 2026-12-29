@@ -7,9 +7,6 @@ use std::io::Write;
 use wasm_bindgen::prelude::*;
 use wasm_pdx_core::blob::BlobWriter;
 
-mod tokens;
-pub use tokens::*;
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ck3Metadata {
@@ -54,7 +51,7 @@ impl SaveFileImpl {
 
 fn _parse_save(data: &[u8]) -> Result<SaveFile, Ck3Error> {
     let file = Ck3File::from_slice(data)?;
-    let save: Gamestate = (&file).deserialize(tokens::get_tokens())?;
+    let save: Gamestate = (&file).deserialize(wasm_tokens::get_tokens())?;
     Ok(SaveFile(SaveFileImpl {
         meta_data: save.meta_data,
         encoding: file.header().clone(),
@@ -70,7 +67,7 @@ pub fn parse_save(data: &[u8]) -> Result<SaveFile, JsError> {
 fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Ck3Error> {
     let file = Ck3File::from_slice(data)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), out)?;
+    (&file).melt(options, wasm_tokens::get_tokens(), out)?;
     Ok(())
 }
 

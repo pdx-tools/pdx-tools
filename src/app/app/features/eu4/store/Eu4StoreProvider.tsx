@@ -1,4 +1,4 @@
-import { Eu4SaveContext } from "./eu4Store";
+import { Eu4SaveContext } from "./context";
 import type { Eu4Store } from "./eu4Store";
 
 type Eu4StoreProviderProps = React.PropsWithChildren<{ store: Eu4Store }>;

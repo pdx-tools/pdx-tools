@@ -18,6 +18,7 @@ const TEXT_COLOR: [u8; 4] = [255, 255, 255, 255];
 const OVERLAY_QUAD_SHADER: &str = include_str!("./shaders/overlay_quad.wgsl");
 
 /// Pipeline resources (created once, reused)
+#[derive(Debug)]
 struct DatePipeline {
     pipeline: wgpu::RenderPipeline,
     format: wgpu::TextureFormat,
@@ -26,23 +27,27 @@ struct DatePipeline {
 }
 
 /// Overlay texture with rendering resources (created on resize)
+#[derive(Debug)]
 struct OverlayTexture {
     texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
 }
 
 /// Vertex geometry for quad positioning
+#[derive(Debug)]
 struct OverlayGeometry {
     buffer: wgpu::Buffer,
     vertex_count: u32,
 }
 
 /// Pending pixel data awaiting GPU upload
+#[derive(Debug)]
 struct PendingUpload {
     pixels: Vec<u8>,
     size: PhysicalSize<u32>,
 }
 
+#[derive(Debug)]
 pub struct DateLayer {
     text: String,
     glyph_scale: u32,

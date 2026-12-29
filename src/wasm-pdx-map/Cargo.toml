@@ -7,11 +7,19 @@ edition = "2024"
 doctest = false
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Draw with WebGL2 instead of WebGPU
+webgl = ["pdx-map/webgl"]
+
 [dependencies]
 js-sys = { workspace = true }
-pdx-map = { workspace = true, features = ["render", "interaction"] }
+pdx-map = { workspace = true, features = ["bundle", "interaction", "render", "tracing"] }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, default-features = false, features = ["js"] }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
+wasm-pdx-core = { workspace = true }
 web-sys = { workspace = true, features = ["OffscreenCanvas"] }
+
+[lints]
+workspace = true

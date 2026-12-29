@@ -5,13 +5,10 @@ mod optimized;
 pub mod game_install;
 
 pub use error::GameDataError;
-pub use optimized::{
-    BUNDLE_WINDOW_LOG_MAX, BundleMap, OptimizedGameBundle, OptimizedLocalizationBundle,
-    OptimizedMapBundle, TILES_ENTRY, WorldMetadata,
-};
+pub use optimized::{OptimizedGameBundle, OptimizedLocalizationBundle};
 
 use eu5save::hash::FxHashMap;
-use pdx_map::{R16, TopologyIndex};
+use pdx_map::TopologyIndex;
 
 use crate::GameLocation;
 use crate::color::Srgb;
@@ -95,19 +92,4 @@ impl std::fmt::Debug for GameData {
             .field("topology_len", &self.topology.len())
             .finish()
     }
-}
-
-/// Provides access to map textures.
-pub trait TextureProvider {
-    /// Get west hemisphere texture as a slice.
-    fn west_texture(&self) -> &[R16];
-
-    /// Get east hemisphere texture as a slice.
-    fn east_texture(&self) -> &[R16];
-
-    /// Get expected size of west texture.
-    fn west_texture_size(&self) -> usize;
-
-    /// Get expected size of east texture.
-    fn east_texture_size(&self) -> usize;
 }

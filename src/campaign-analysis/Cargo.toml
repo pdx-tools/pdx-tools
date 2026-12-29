@@ -4,15 +4,12 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
+[lib]
+doctest = false
 
 [features]
 tsify = ["dep:tsify", "dep:wasm-bindgen"]
 wasm = ["tsify", "dep:js-sys"]
-
-[lib]
-doctest = false
 
 [dependencies]
 bitcode = { workspace = true }
@@ -22,3 +19,6 @@ js-sys = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
+
+[lints]
+workspace = true

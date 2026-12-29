@@ -1,3 +1,4 @@
+import type { MapTheme } from "@/components/atlas/colorScheme";
 import type { Eu5Carry } from "./campaignCarry";
 import { wrap, transfer, proxy, releaseProxy } from "comlink";
 import type { Remote } from "comlink";
@@ -11,17 +12,18 @@ import type {
   TimelineChange,
   TimelineData,
 } from "@/wasm/wasm_eu5";
-import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
+import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import type { Eu5SaveData } from "./store/types";
-import { fetchOk } from "@/lib/fetch";
+import { download } from "@/lib/download";
 import { check } from "@/lib/isPresent";
 import { getLogLevel } from "@/lib/isDeveloper";
 import { trackWorker } from "@/lib/sentryWorker";
 import type * as Eu5WorkerModuleDefinition from "./workers/game/game-module";
-import type * as Eu5MapWorkerModuleDefinition from "./workers/map/map-module";
+import type * as MapWorkerModuleDefinition from "@/features/map/map-module";
 import type { SharedCanvasInputConfig } from "@/lib/canvas_courier";
-import type { BoxSelectOverlayRect } from "./types/box-select";
-import type { CursorHint, LocationClickChangeEvent } from "./workers/map/map-module";
+import type { BoxSelectOverlayRect } from "@/features/map/boxSelect";
+import type { CursorHint, LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
+import type { SelectionListener } from "./workers/game/game-module";
 import type {
   DatePlateColors,
   DatePlateFonts,
@@ -41,30 +43,29 @@ type BundleParts = {
 };
 
 async function fetchPart(url: string): Promise<Uint8Array> {
-  const response = await fetchOk(url);
-  const arrayBuffer = await response.arrayBuffer();
-  return new Uint8Array(arrayBuffer);
+  const blob = await download(url);
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 // Worker types
 export type Eu5WorkerModule = typeof Eu5WorkerModuleDefinition;
 export type Eu5Worker = Remote<Eu5WorkerModule>;
 
-export type Eu5MapWorkerModule = typeof Eu5MapWorkerModuleDefinition;
-export type Eu5MapWorker = Remote<Eu5MapWorkerModule>;
+export type MapWorkerModule = typeof MapWorkerModuleDefinition;
+export type MapWorker = Remote<MapWorkerModule>;
 
 export type GameInstance = ReturnType<typeof saveWorker>;
 export type PaletteGradients = Record<GradientPalette, string>;
 export type { GradientConfig, DisplayData, SelectionSummaryData, TimelineChange, TimelineData };
-export type { BoxSelectOverlayRect } from "./types/box-select";
-export type { CursorHint } from "./workers/map/map-module";
+export type { BoxSelectOverlayRect } from "@/features/map/boxSelect";
+export type { CursorHint } from "@/features/map/map-module";
 
 export class Eu5GameAdapter {
   private constructor(
     private eu5RawWorker: Worker,
     private mapRawWorker: Worker,
     private eu5Worker: Eu5Worker,
-    private eu5MapWorker: Eu5MapWorker,
+    private mapWorker: MapWorker,
   ) {}
   public static create(): Eu5GameAdapter {
     const eu5RawWorker = new Worker(new URL("./workers/game/worker.ts", import.meta.url), {
@@ -73,19 +74,19 @@ export class Eu5GameAdapter {
     trackWorker(eu5RawWorker);
     const eu5Worker = wrap<Eu5Worker>(eu5RawWorker);
 
-    const mapRawWorker = new Worker(new URL("./workers/map/worker.ts", import.meta.url), {
+    const mapRawWorker = new Worker(new URL("../map/worker.ts", import.meta.url), {
       type: "module",
     });
     trackWorker(mapRawWorker);
-    const eu5MapWorker = wrap<Eu5MapWorker>(mapRawWorker);
+    const mapWorker = wrap<MapWorker>(mapRawWorker);
 
     const logLevel = getLogLevel();
 
     const channel = new MessageChannel();
-    eu5MapWorker.initialize(transfer(channel.port1, [channel.port1]), logLevel);
+    mapWorker.initialize(transfer(channel.port1, [channel.port1]), logLevel);
     eu5Worker.initialize(transfer(channel.port2, [channel.port2]), logLevel);
 
-    return new Eu5GameAdapter(eu5RawWorker, mapRawWorker, eu5Worker, eu5MapWorker);
+    return new Eu5GameAdapter(eu5RawWorker, mapRawWorker, eu5Worker, mapWorker);
   }
 
   /** The map can reuse only the bundles selected for its first save. */
@@ -107,6 +108,8 @@ export class Eu5GameAdapter {
         scaleFactor: number;
       };
       inputConfig: SharedCanvasInputConfig;
+      /** The page's colors, so the first frame is on the right ground. */
+      theme: MapTheme;
       /** File reading can run while the map initializes. */
       save: Promise<Eu5SaveData>;
     },
@@ -159,13 +162,14 @@ export class Eu5GameAdapter {
           }),
         ),
       ),
-      this.eu5MapWorker.createMapEngine(
+      this.mapWorker.createMapEngine(
         transfer(
           {
             canvas: config.canvas,
             namesVisible: config.namesVisible,
             display: config.display,
             inputConfig: config.inputConfig,
+            theme: config.theme,
           },
           [config.canvas],
         ),
@@ -229,44 +233,25 @@ export class Eu5GameAdapter {
 }
 
 type SaveEngine = NonNullable<Awaited<ReturnType<Eu5Worker["loadSave"]>>>;
-type MapEngine = Awaited<ReturnType<Eu5MapWorker["createMapEngine"]>>;
+type MapEngine = Awaited<ReturnType<MapWorker["createMapEngine"]>>;
 
 /** Reads of the open save. */
 export type SaveQueries = Pick<
   SaveEngine,
-  | "getStateEfficacy"
-  | "getCountryProfile"
-  | "getCountryPopulationProfile"
-  | "getMarketProfile"
-  | "getMarketGoodsProfile"
-  | "getMarketLocationsProfile"
-  | "getLocationProfile"
-  | "getDevelopmentInsight"
-  | "getWealthInsight"
-  | "getWealthScope"
-  | "getUnrealizedTaxBaseInsight"
-  | "getUnrealizedTaxBaseScope"
-  | "getMarketInsight"
-  | "getPopulationInsight"
-  | "getPopulationGrowthInsight"
-  | "getBuildingLevelsInsight"
-  | "getReligionInsight"
-  | "getRgoInsight"
-  | "getControlInsight"
-  | "getPoliticalWorldScoreboard"
-  | "getPoliticalDefaultCountryAnchor"
-  | "getSelectionTarget"
+  | "getTable"
+  | "getScope"
+  | "getCountryDetail"
+  | "getMarketGoodDetail"
+  | "getPriceHistories"
   | "searchEntities"
-  | "getCountryIdentity"
-  | "findCountry"
-  | "getLocationArrays"
   | "melt"
 >;
 
 /** Changes to the selection, focus and highlight of the open save. */
 export type SaveCommands = Pick<
   SaveEngine,
-  | "changeSelection"
+  | "changeFilter"
+  | "dropFilterPart"
   | "setFocusedLocation"
   | "clearFocus"
   | "clearFocusOrSelection"
@@ -274,6 +259,9 @@ export type SaveCommands = Pick<
   | "clearSelection"
   | "highlightMapHoverTarget"
   | "clearMapHoverHighlight"
+  | "narrowMap"
+  | "toneMarkets"
+  | "outline"
 >;
 
 /** Set to `never` each method that returns a result. */
@@ -293,7 +281,7 @@ export function guardRelease<T extends object>(
   });
 }
 
-function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu5Worker) {
+export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu5Worker) {
   // The UI can still hold a save after a save change releases it.
   let isReleased = false;
   const save = guardRelease(
@@ -309,10 +297,17 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     () => Promise.resolve(),
   );
 
+  // Some moves of the camera first read the save. They happen in the order asked
+  // for, so that a way back is not undone by the jump that it is from.
+  let lastMove: Promise<unknown> = Promise.resolve();
+  const inOrder = <T>(move: () => Promise<T>): Promise<T> => {
+    const moved = lastMove.then(move);
+    lastMove = moved.catch(() => {});
+    return moved;
+  };
+
   let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
-  let selectionCallback:
-    | ((data: SelectionSummaryData, gradient?: GradientConfig, fromTimeline?: boolean) => void)
-    | null = null;
+  let selectionCallback: SelectionListener | null = null;
   let boxSelectRectCallback: ((rect: BoxSelectOverlayRect | null) => void) | null = null;
   let cursorHintCallback: ((hint: CursorHint) => void) | null = null;
   let viewportCallback: ((viewport: MapViewport) => void) | null = null;
@@ -327,9 +322,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
   );
 
   saveEngine.onSelectionUpdate(
-    proxy((data: SelectionSummaryData, gradient?: GradientConfig, fromTimeline?: boolean) => {
-      selectionCallback?.(data, gradient, fromTimeline);
-    }),
+    proxy<SelectionListener>((...update) => selectionCallback?.(...update)),
   );
 
   mapEngine.onBoxSelectRectUpdate(
@@ -378,7 +371,6 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       isReleased = true;
       saveEngine[releaseProxy]();
     },
-    getZoom: () => mapEngine.get_zoom(),
     fitWorldRect: (rect: MapViewport["viewport"]) => mapEngine.fitWorldRect(rect),
     getSaveMetadata: () => save.getSaveMetadata(),
     getPaletteGradients: (): Promise<PaletteGradients> => save.getPaletteGradients(),
@@ -386,7 +378,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
     getTimeline: (): Promise<TimelineData> => save.getTimeline(),
     setTimelineDate: (date: Eu5DateComponents): Promise<TimelineChange> =>
       save.setTimelineDate(date),
-    getCarriedSelection: () => save.getCarriedSelection(),
+    getLastingFilter: () => save.getLastingFilter(),
     restoreCampaignView: (carry: Eu5Carry) => save.restoreCampaignView(carry),
     beginTimelapseRecording: (options: {
       framing: TimelapseFraming;
@@ -408,14 +400,23 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       return mapEngine.endTimelapseRecording();
     },
     generateWorldScreenshot: async (fullResolution: boolean): Promise<Blob> => {
-      const overlayData = await save.getOverlayData();
-      return await mapEngine.generateWorldScreenshot(fullResolution, overlayData);
+      const caption = await save.drawScreenshotCaption(fullResolution);
+      return await mapEngine.generateWorldScreenshot(fullResolution, transfer(caption, [caption]));
     },
     setOwnerBorders: (enabled: boolean) => {
-      mapEngine.execCommands([{ kind: "setOwnerBorders", enabled }]);
+      void mapEngine.setOwnerBorders(enabled);
     },
     showMapNames: (visible: boolean) => {
-      void mapEngine.execCommands([{ kind: "showNames", visible }]);
+      void mapEngine.showNames(visible);
+    },
+    setMapTheme: (theme: MapTheme) => {
+      void mapEngine.setTheme(theme);
+    },
+    zoomAbout: (x: number, y: number, steps: number) => {
+      void mapEngine.zoomAbout(x, y, steps);
+    },
+    fitMap: () => {
+      void mapEngine.fitMap();
     },
 
     startHoverTracking: () => mapEngine.startHoverTracking(),
@@ -426,13 +427,7 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       hoverDisplayCallback = callback;
     },
 
-    onSelectionUpdate: (
-      callback: (
-        data: SelectionSummaryData,
-        gradient?: GradientConfig,
-        fromTimeline?: boolean,
-      ) => void,
-    ) => {
+    onSelectionUpdate: (callback: SelectionListener) => {
       selectionCallback = callback;
     },
 
@@ -449,19 +444,29 @@ function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu
       if (lastViewport !== null) callback(lastViewport);
     },
 
-    jumpToLocation: async (locationIdx: number, insets: WasmViewportInsets) => {
-      // Like a command, a jump on a released save does nothing.
-      if (isReleased) return;
-      const colorId = await save.getLocationColorId(locationIdx);
-      if (colorId != null) {
-        await mapEngine.jumpToColorId(colorId, insets);
-      }
-    },
+    jumpToLocation: (locationIdx: number, insets: WasmViewportInsets) =>
+      inOrder(async () => {
+        // Like a command, a jump on a released save does nothing.
+        if (isReleased) return;
+        const colorId = await save.getLocationColorId(locationIdx);
+        if (colorId != null) {
+          await mapEngine.jumpToColorId(colorId, insets);
+        }
+      }),
 
-    frameSelection: async (insets: WasmViewportInsets) => {
+    mapView: () => inOrder(async () => mapEngine.view()),
+
+    returnToView: (view: WasmCameraView) => inOrder(async () => mapEngine.returnToView(view)),
+
+    frameSubject: (insets: WasmViewportInsets) =>
+      inOrder(async () => {
+        if (isReleased) return;
+        await mapEngine.frameLand(await save.getSubjectLandGroups(), insets);
+      }),
+
+    revealPress: async (at: CanvasPoint, insets: WasmViewportInsets) => {
       if (isReleased) return;
-      const land = await save.getSelectedLandGroups();
-      await mapEngine.frameLand(land, insets);
+      await mapEngine.revealPress(at, insets);
     },
   };
 }

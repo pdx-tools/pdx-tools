@@ -3,11 +3,8 @@ name = "eu5app"
 version = "0.1.0"
 edition = "2024"
 
-[lints]
-workspace = true
-
 [features]
-game-install = ["dep:image", "dep:regex", "dep:walkdir", "jomini/syntax"]
+game-install = ["dep:image", "dep:regex", "jomini/syntax"]
 track-parse = []
 tsify = ["dep:tsify", "dep:wasm-bindgen", "campaign-analysis/tsify"]
 
@@ -22,7 +19,7 @@ eu5save = { workspace = true }
 highway = { workspace = true }
 image = { workspace = true, features = ["png"], optional = true }
 jomini = { workspace = true, features = ["zstd_c"] }
-pdx-map = { workspace = true, default-features = false }
+pdx-map = { workspace = true, default-features = false, features = ["bundle"] }
 pdx-zstd = { workspace = true }
 rawzip = { workspace = true }
 regex = { workspace = true, optional = true }
@@ -30,12 +27,7 @@ serde = { workspace = true, features = ["derive"] }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tsify = { workspace = true, optional = true }
-walkdir = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true, optional = true }
-
-[[test]]
-name = "it"
-path = "tests/it/main.rs"
 
 [dev-dependencies]
 bytemuck = { workspace = true }
@@ -47,3 +39,10 @@ pdx-save-codec = { workspace = true }
 rstest = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

@@ -3,9 +3,6 @@ name = "wasm-pdx-core"
 version = "0.1.0"
 edition = "2024"
 
-[lints]
-workspace = true
-
 [features]
 
 [dependencies]
@@ -20,3 +17,6 @@ web-sys = { workspace = true, features = ["Blob", "BlobPropertyBag", "DomExcepti
 
 [dev-dependencies]
 wasm-bindgen-test = { workspace = true }
+
+[lints]
+workspace = true

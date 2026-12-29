@@ -87,6 +87,19 @@ describe("withCore", () => {
     );
   });
 
+  it("does not report an error after the client disconnects", async () => {
+    const error = vi.spyOn(log, "error").mockImplementation(() => {});
+    const client = new AbortController();
+    const request = new Request("https://pdx.tools/api/saves", { signal: client.signal });
+    const upload = withCore(async () => {
+      client.abort();
+      throw new Error("Network connection lost.");
+    });
+
+    await expect(upload({ ...args(), request })).rejects.toBeInstanceOf(Response);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it("maps a non-error throw to a 500", async () => {
     const error = vi.spyOn(log, "error").mockImplementation(() => {});
     const thrown = (await thrownBy({ status: 500, clone() {} })) as Response;

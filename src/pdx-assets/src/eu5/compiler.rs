@@ -5,10 +5,12 @@ use crate::images::{
 use crate::{FileProvider, ImageProcessor};
 use anyhow::Result;
 use eu5app::game_data::{
-    BUNDLE_WINDOW_LOG_MAX, GoodsData, LocalizationsData, TILES_ENTRY, WorldMetadata,
+    GoodsData, LocalizationsData,
     game_install::{GameFileSource, RawGameData},
 };
-use pdx_map::WorldTiles;
+use pdx_map::{
+    BUNDLE_WINDOW_LOG_MAX, TILES_ENTRY, WORLD_METADATA_ENTRY, WorldMetadata, WorldTiles,
+};
 use rawzip::CompressionMethod;
 use rayon::prelude::*;
 use std::io::Write;
@@ -118,7 +120,7 @@ where
 
     let textures = texture_builder.build()?;
 
-    let topology = textures.textures().world().build_topology_index();
+    let topology = textures.world().build_topology_index();
 
     // Create location data with color awareness
     let locations = textures.location_aware(raw_game_data.locations);
@@ -172,14 +174,14 @@ where
         let writer = std::io::BufWriter::new(output);
         let mut archive = rawzip::ZipArchiveWriter::new(writer);
 
-        let max_location_index = textures.textures().world().max_location_index().value();
+        let max_location_index = textures.world().max_location_index().value();
         write_entry(
             &mut archive,
-            "world_meta.bin",
+            WORLD_METADATA_ENTRY,
             &bitcode::encode(&WorldMetadata::new(max_location_index)),
         )?;
 
-        let tiles = WorldTiles::from_rows(textures.textures().world().as_rows());
+        let tiles = WorldTiles::from_rows(textures.world().as_rows());
         write_entry(&mut archive, TILES_ENTRY, &tiles.to_le_bytes())?;
 
         archive.finish()?

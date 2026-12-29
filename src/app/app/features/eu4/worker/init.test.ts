@@ -4,7 +4,6 @@ vi.mock("./common", async () => {
   const { createWasmGame } = await import("@/lib/wasm");
   return { wasm: createWasmGame({} as never, "", "") };
 });
-vi.mock("./timeline", () => ({ resetTimelineCursor: () => {} }));
 import { wasm } from "./common";
 import { eu4Reparse } from "./init";
 import type { LocalSaveRef, PlaythroughId } from "@/features/campaign/types";

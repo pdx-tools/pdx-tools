@@ -27,19 +27,8 @@ pub enum GameDataError {
     #[error("Named color alias cycle: {}", .0.join(" -> "))]
     ColorAliasCycle(Vec<String>),
 
-    #[error("Invalid map: {0}")]
-    InvalidTiles(#[from] pdx_map::InvalidTiles),
-
-    #[error(
-        "Invalid map: {} has an invalid size of {size} bytes",
-        super::optimized::TILES_ENTRY
-    )]
-    TilesSize { size: u64 },
-
-    #[error(
-        "Invalid map: world_meta.bin gives {metadata} as the highest location, but the map's highest is {map}"
-    )]
-    LocationCount { metadata: u16, map: usize },
+    #[error(transparent)]
+    Map(#[from] pdx_map::MapBundleError),
 
     #[cfg(feature = "game-install")]
     #[error("Failed to decode locations.png: {0}")]

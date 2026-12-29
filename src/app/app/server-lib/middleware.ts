@@ -39,7 +39,7 @@ function toResponse(err: unknown): Response {
 }
 
 function logFailure(request: Request, err: unknown, status: number) {
-  if (status < 400) return;
+  if (request.signal.aborted || status < 400) return;
 
   const fields = { ...requestLogFields(request), status };
   if (status < 500) {

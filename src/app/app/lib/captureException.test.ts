@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DownloadError } from "./download";
 import { SaveExistsError } from "./saveExistsError";
 import { UnsupportedEnvironmentError } from "./unsupportedEnvironment";
 
@@ -112,6 +113,20 @@ it("prompts instead of reporting failed asset loads of a replaced build", async 
   expect(capture).not.toHaveBeenCalled();
 });
 
+it.each([
+  "Failed to fetch dynamically imported module: https://pdx.tools/assets/Eu5Ui-a.js",
+  "error loading dynamically imported module: https://pdx.tools/assets/Eu5Ui-a.js",
+  "Importing a module script failed.",
+  "Unable to preload CSS for /assets/Eu5Ui-a.css",
+])("prompts when a replaced build cannot import code: %s", async (message) => {
+  vi.stubGlobal("fetch", serverBuild("build-b"));
+  const { captureException, capture } = await setup();
+  captureException(new TypeError(message));
+  await settle();
+  expect(mocks.toast).toHaveBeenCalledOnce();
+  expect(capture).not.toHaveBeenCalled();
+});
+
 it("asks to drop an open save again after a reload", async () => {
   vi.stubGlobal("fetch", serverBuild("build-b"));
   mocks.saveLoaded = true;
@@ -154,6 +169,12 @@ it("does not report a file that is not a save", async () => {
 it("does not report an upload of a save that is already uploaded", async () => {
   const { captureException, capture } = await setup();
   captureException(new SaveExistsError("l3mDIfueYIB-gjB0gOliK"));
+  expect(capture).not.toHaveBeenCalled();
+});
+
+it("does not report a connection that dropped during a download", async () => {
+  const { captureException, capture } = await setup();
+  captureException(new DownloadError("Failed to fetch"));
   expect(capture).not.toHaveBeenCalled();
 });
 

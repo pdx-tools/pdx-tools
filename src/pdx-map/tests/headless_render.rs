@@ -4,10 +4,11 @@
 
 use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
-    GpuColor, GpuContext, HeadlessMapRenderer, HemisphereLength, HemisphereSize, LocationArrays,
-    LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder, ViewportBounds,
+    GpuColor, GpuContext, GpuLocationIdx, HeadlessMapRenderer, HemisphereLength, HemisphereSize,
+    LocationArrays, LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder,
     WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
 };
+use std::sync::OnceLock;
 
 const HEMI_W: u32 = 32;
 const HEMI_H: u32 = 24;
@@ -146,20 +147,9 @@ fn lighten(rgb: [u8; 3], delta: f64) -> [u8; 3] {
 
 /// Land out of the selection: a narrow band of lightness with a trace of
 /// its hue
-fn dimmed_lab(rgb: [u8; 3]) -> [f64; 3] {
-    let [l, a, b] = to_oklab(rgb);
-    [0.28 + l * 0.14, a * 0.32, b * 0.32]
-}
-
 fn dimmed(rgb: [u8; 3]) -> [u8; 3] {
-    from_oklab(dimmed_lab(rgb))
-}
-
-/// The selection around a focused location: half way to the dimmed color
-fn softened(rgb: [u8; 3]) -> [u8; 3] {
-    let lab = to_oklab(rgb);
-    let dim = dimmed_lab(rgb);
-    from_oklab([0, 1, 2].map(|i| (lab[i] + dim[i]) / 2.0))
+    let [l, a, b] = to_oklab(rgb);
+    from_oklab([0.28 + l * 0.14, a * 0.32, b * 0.32])
 }
 
 /// Location border: the fill darkened a little
@@ -209,23 +199,28 @@ fn soft_edge(fill: [u8; 3]) -> [u8; 3] {
 /// The tests crashed with SIGSEGV on the Mesa software drivers in Linux CI. The
 /// probable cause is that many devices were alive at the same time. Thus, the
 /// tests make one device and share it.
-async fn shared_gpu() -> Option<GpuContext> {
-    static GPU: tokio::sync::OnceCell<Option<GpuContext>> = tokio::sync::OnceCell::const_new();
-    GPU.get_or_init(|| async { GpuContext::new().await.ok() })
-        .await
-        .clone()
+fn shared_gpu() -> Option<GpuContext> {
+    static GPU: OnceLock<Option<GpuContext>> = OnceLock::new();
+    GPU.get_or_init(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(GpuContext::new())
+            .ok()
+    })
+    .clone()
 }
 
-async fn render(
+fn render(
     surface: PhysicalSize<u32>,
     rect: WorldRect<u32>,
     location_borders: bool,
     owner_borders: bool,
 ) -> Option<Frame> {
-    render_scaled(surface, rect, location_borders, owner_borders, 1.0).await
+    render_scaled(surface, rect, location_borders, owner_borders, 1.0)
 }
 
-async fn render_scaled(
+fn render_scaled(
     surface: PhysicalSize<u32>,
     rect: WorldRect<u32>,
     location_borders: bool,
@@ -241,10 +236,9 @@ async fn render_scaled(
         scale_factor,
         flags,
     )
-    .await
 }
 
-async fn render_flagged(
+fn render_flagged(
     surface: PhysicalSize<u32>,
     rect: WorldRect<u32>,
     location_borders: bool,
@@ -252,52 +246,66 @@ async fn render_flagged(
     scale_factor: f32,
     flags: [LocationFlags; LOCATIONS],
 ) -> Option<Frame> {
-    let mut renderer =
-        headless(&hemisphere(0), &hemisphere(HEMI_W), &location_arrays(flags)).await?;
+    render_arrays(
+        &location_arrays(flags),
+        surface,
+        rect,
+        location_borders,
+        owner_borders,
+        scale_factor,
+    )
+}
+
+fn render_arrays(
+    arrays: &LocationArrays,
+    surface: PhysicalSize<u32>,
+    rect: WorldRect<u32>,
+    location_borders: bool,
+    owner_borders: bool,
+    scale_factor: f32,
+) -> Option<Frame> {
+    let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), arrays)?;
     renderer.set_location_borders(location_borders);
     renderer.set_owner_borders(owner_borders);
     renderer.set_scale_factor(scale_factor);
 
-    let bounds = ViewportBounds::new(rect);
-    let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
+    Some(capture(&mut renderer, rect.as_f32(), surface))
+}
+
+/// Draw the view on a surface and read the frame back.
+fn capture(
+    renderer: &mut HeadlessMapRenderer,
+    rect: WorldRect<f32>,
+    surface: PhysicalSize<u32>,
+) -> Frame {
+    let buffer = renderer.capture_viewport(rect, surface).unwrap();
     let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-    buffer.finish();
-    Some(Frame {
+    Frame {
         width: surface.width,
         rgba,
-    })
+    }
 }
 
 /// A renderer for a world of two hemispheres, or `None` without a GPU
-async fn headless(
-    west: &[R16],
-    east: &[R16],
-    arrays: &LocationArrays,
-) -> Option<HeadlessMapRenderer> {
-    let gpu = shared_gpu().await?;
+fn headless(west: &[R16], east: &[R16], arrays: &LocationArrays) -> Option<HeadlessMapRenderer> {
+    let gpu = shared_gpu()?;
     let tiles = gpu.upload_world_tiles(&WorldTiles::from_rows(WorldRows::new(
         0, west, east, HEMI_WIDTH,
     )));
-    let mut renderer = HeadlessMapRenderer::new(gpu, tiles).unwrap();
+    let mut renderer = HeadlessMapRenderer::new(gpu, tiles);
     renderer.update_locations(arrays);
     Some(renderer)
-}
-
-fn block_on<T>(fut: impl std::future::Future<Output = T>) -> T {
-    tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(fut)
 }
 
 fn full_world() -> WorldRect<u32> {
     Rect::new(WorldPoint::new(0, 0), WorldSize::new(HEMI_W * 2, HEMI_H))
 }
 
-macro_rules! frame_or_skip {
+/// The value, or an early return from the test without a GPU
+macro_rules! or_skip {
     ($e:expr) => {
-        match block_on($e) {
-            Some(frame) => frame,
+        match $e {
+            Some(value) => value,
             None if std::env::var("PDX_REQUIRE_GPU").as_deref() == Ok("1") => {
                 panic!("no GPU adapter, and PDX_REQUIRE_GPU=1 requires one");
             }
@@ -309,9 +317,90 @@ macro_rules! frame_or_skip {
     };
 }
 
+/// A renderer reuses the edges of its last frame while they hold. After each
+/// change, its picture must be the one that a new renderer draws.
+#[test]
+fn a_reused_renderer_shows_no_stale_edges() {
+    struct State {
+        arrays: LocationArrays,
+        location_borders: bool,
+        owner_borders: bool,
+        scale_factor: f32,
+        rect: WorldRect<u32>,
+        size: PhysicalSize<u32>,
+    }
+
+    fn draw(renderer: &mut HeadlessMapRenderer, state: &State) -> Vec<u8> {
+        renderer.update_locations(&state.arrays);
+        renderer.set_interaction_mask(LocationFlags::INTERACTION);
+        renderer.set_location_borders(state.location_borders);
+        renderer.set_owner_borders(state.owner_borders);
+        renderer.set_scale_factor(state.scale_factor);
+        let view = renderer
+            .capture_viewport(state.rect.as_f32(), state.size)
+            .unwrap();
+        view.rows().flatten().copied().collect()
+    }
+
+    let mut state = State {
+        arrays: location_arrays([LocationFlags::empty(); LOCATIONS]),
+        location_borders: true,
+        owner_borders: true,
+        scale_factor: 1.0,
+        rect: Rect::new(WorldPoint::new(0, 0), WorldSize::new(48, HEMI_H)),
+        size: PhysicalSize::new(48, HEMI_H),
+    };
+    let new_renderer = || headless(&hemisphere(0), &hemisphere(HEMI_W), &LocationArrays::new());
+    let mut reused = or_skip!(new_renderer());
+    let mut before = draw(&mut reused, &state);
+
+    let green = palette()[1];
+    type Change<'a> = (&'a str, &'a dyn Fn(&mut State));
+    let changes: [Change; 11] = [
+        ("hover", &|s| {
+            let mut location = s.arrays.get_mut(GpuLocationIdx::new(1));
+            location.flags_mut().set(LocationFlags::HIGHLIGHTED);
+        }),
+        ("owner", &|s| {
+            let mut location = s.arrays.get_mut(GpuLocationIdx::new(1));
+            location.set_border_color(green);
+        }),
+        ("terrain", &|s| {
+            let mut location = s.arrays.get_mut(GpuLocationIdx::new(1));
+            location.flags_mut().set(LocationFlags::WATER);
+        }),
+        ("owner borders off", &|s| s.owner_borders = false),
+        ("all borders off", &|s| s.location_borders = false),
+        ("location borders on", &|s| s.location_borders = true),
+        ("owner borders on", &|s| s.owner_borders = true),
+        ("display scale", &|s| s.scale_factor = 2.0),
+        ("pan", &|s| s.rect.origin.x = 10),
+        ("zoom", &|s| s.rect.size = WorldSize::new(24, HEMI_H / 2)),
+        ("resize", &|s| s.size = PhysicalSize::new(96, HEMI_H * 2)),
+    ];
+    for (what, change) in changes {
+        change(&mut state);
+        let expected = draw(&mut or_skip!(new_renderer()), &state);
+        assert!(expected != before, "{what}: the picture must change");
+        assert!(draw(&mut reused, &state) == expected, "{what}: stale");
+
+        // A world capture shares the targets of the viewport
+        let strip = Rect::new(
+            WorldPoint::new(5, 0),
+            WorldSize::new(state.size.width, state.size.height),
+        );
+        reused.capture_world(strip).unwrap();
+        assert!(
+            draw(&mut reused, &state) == expected,
+            "{what}: stale after a world capture"
+        );
+        before = expected;
+    }
+}
+
 #[test]
 fn zoom_one_borders_match_world_pixels() {
-    let frame = frame_or_skip!(render(
+    let frame = or_skip!(render(
         PhysicalSize::new(HEMI_W * 2, HEMI_H),
         full_world(),
         true,
@@ -346,7 +435,7 @@ fn coasts_line_the_water_side() {
     // and no owner border on either.
     let mut flags = [LocationFlags::empty(); LOCATIONS];
     flags[1] = LocationFlags::WATER;
-    let frame = frame_or_skip!(render_flagged(
+    let frame = or_skip!(render_flagged(
         PhysicalSize::new(HEMI_W * 2, HEMI_H),
         full_world(),
         true,
@@ -377,7 +466,7 @@ fn lake_shores_are_not_coasts() {
     // shallows, and no light band on the land side.
     let mut flags = [LocationFlags::empty(); LOCATIONS];
     flags[1] = LocationFlags::LAKE.union(LocationFlags::NO_LOCATION_BORDERS);
-    let frame = frame_or_skip!(render_flagged(
+    let frame = or_skip!(render_flagged(
         PhysicalSize::new(HEMI_W * 2, HEMI_H),
         full_world(),
         true,
@@ -395,8 +484,67 @@ fn lake_shores_are_not_coasts() {
 }
 
 #[test]
+fn owners_across_a_narrow_lake_share_no_border() {
+    // Location 3 is a lake between two owners, two output pixels wide at
+    // this zoom. The far owner is within reach of the light band, but its land
+    // does not touch the near owner's.
+    let colors = palette();
+    let mut flags = [LocationFlags::empty(); LOCATIONS];
+    flags[3] = LocationFlags::LAKE;
+    let mut arrays = location_arrays(flags);
+    arrays.set_border_colors(&colors);
+
+    let surface = PhysicalSize::new(HEMI_W, HEMI_H / 2);
+    let frame = or_skip!(render_arrays(
+        &arrays,
+        surface,
+        full_world(),
+        false,
+        true,
+        2.0,
+    ));
+
+    frame.assert_px(30, 8, GREEN, "green fill west of the lake");
+    frame.assert_px(1, 8, RED, "red fill east of the lake");
+    // The border between red and blue ends at the lake, opposite green
+    frame.assert_px(30, 2, GREEN, "green fill across from blue");
+    frame.assert_px(30, 3, GREEN, "green fill across from red");
+    let owner_border = shift_lightness(RED, -0.28 * 0.7);
+    frame.assert_px(15, 8, owner_border, "owner border where the land meets");
+}
+
+#[test]
+fn filled_impassable_terrain_takes_no_outline_from_its_neighbors() {
+    // Location 2 is impassable and shows the red of the country around it.
+    // Location 3 is impassable with a color of its own, so its edge with the
+    // red land is an outline. On a 2x display that edge is within an outline's
+    // width of (4, 11), where all three meet, but it is not location 2's.
+    let mut flags = [LocationFlags::empty(); LOCATIONS];
+    flags[2] = LocationFlags::IMPASSABLE;
+    flags[3] = LocationFlags::IMPASSABLE;
+    let mut colors = palette();
+    colors[2] = colors[0];
+    let mut arrays = location_arrays(flags);
+    arrays.set_primary_colors(&colors);
+    arrays.set_secondary_colors(&colors);
+
+    let surface = PhysicalSize::new(HEMI_W * 4, HEMI_H * 2);
+    let frame = or_skip!(render_arrays(
+        &arrays,
+        surface,
+        full_world(),
+        false,
+        true,
+        2.0,
+    ));
+
+    frame.assert_px(4, 11, RED, "filled terrain");
+    frame.assert_px(3, 12, soft_edge(YELLOW), "outline of the other terrain");
+}
+
+#[test]
 fn screen_edges_are_not_borders() {
-    let frame = frame_or_skip!(render(
+    let frame = or_skip!(render(
         PhysicalSize::new(HEMI_W * 2, HEMI_H),
         full_world(),
         true,
@@ -416,7 +564,7 @@ fn view_wraps_around_the_world() {
     // View starts at world x 48 and spans 32 pixels, so screen x 16 is
     // world x 64, which wraps to 0.
     let rect = Rect::new(WorldPoint::new(48, 0), WorldSize::new(32, HEMI_H));
-    let frame = frame_or_skip!(render(PhysicalSize::new(32, HEMI_H), rect, false, false));
+    let frame = or_skip!(render(PhysicalSize::new(32, HEMI_H), rect, false, false));
 
     frame.assert_px(13, 12, GREEN, "world x 61");
     frame.assert_px(14, 12, YELLOW, "world x 62");
@@ -436,14 +584,14 @@ fn borders_continue_across_tile_seams() {
     for height in [HEMI_H, 8192] {
         let surface = PhysicalSize::new(HEMI_W, height);
         let west = Rect::new(WorldPoint::new(0, 0), WorldSize::new(HEMI_W, height));
-        let west = frame_or_skip!(render(surface, west, true, true));
+        let west = or_skip!(render(surface, west, true, true));
         west.assert_px(30, 12, RED, "red fill");
         west.assert_px(31, 12, location_border(RED), "red location border at seam");
         west.assert_px(0, 12, glow(YELLOW), "yellow glow at wrap");
         west.assert_px(1, 12, owner_border(YELLOW), "yellow owner border at wrap");
 
         let east = Rect::new(WorldPoint::new(HEMI_W, 0), WorldSize::new(HEMI_W, height));
-        let east = frame_or_skip!(render(surface, east, true, true));
+        let east = or_skip!(render(surface, east, true, true));
         east.assert_px(
             0,
             12,
@@ -464,7 +612,7 @@ fn borders_continue_across_tile_seams() {
 #[test]
 fn borders_scale_with_the_display_scale_factor() {
     // Twice the physical pixels at the same logical size is a 2x display
-    let frame = frame_or_skip!(render_scaled(
+    let frame = or_skip!(render_scaled(
         PhysicalSize::new(HEMI_W * 4, HEMI_H * 2),
         full_world(),
         true,
@@ -497,9 +645,27 @@ fn borders_scale_with_the_display_scale_factor() {
 }
 
 #[test]
+fn borders_leave_the_fill_alone_on_a_dense_display() {
+    // The light band ends 18 physical pixels in, past the farthest edge that
+    // the shader can measure. Land without an edge near still has none.
+    let scale = 6;
+    let frame = or_skip!(render_scaled(
+        PhysicalSize::new(HEMI_W * 2 * scale, HEMI_H * scale),
+        full_world(),
+        true,
+        true,
+        scale as f32,
+    ));
+
+    frame.assert_px(8 * scale + 5, 6, owner_border(RED), "red owner border");
+    frame.assert_px(8 * scale + 6, 6, glow(RED), "red glow");
+    frame.assert_px(20 * scale, 12 * scale, RED, "red fill");
+}
+
+#[test]
 fn borders_keep_their_width_when_zoomed_out() {
     // Half the physical pixels: two world pixels per screen pixel
-    let frame = frame_or_skip!(render(
+    let frame = or_skip!(render(
         PhysicalSize::new(HEMI_W, HEMI_H / 2),
         full_world(),
         true,
@@ -559,14 +725,14 @@ fn zoom_one_shows_every_world_column() {
     arrays.set_border_colors(&colors);
 
     for width in [1200, 8177] {
-        let frame = frame_or_skip!(async {
-            let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
+        let frame = {
+            let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
             renderer.set_location_borders(false);
             renderer.set_owner_borders(false);
             let rect = Rect::new(WorldPoint::new(0, 0), WorldSize::new(width, HEMI_H));
-            let rgba = renderer.capture_world(rect).await.unwrap();
-            Some(Frame { width, rgba })
-        });
+            let rgba = renderer.capture_world(rect).unwrap();
+            Frame { width, rgba }
+        };
 
         for x in 0..width {
             frame.assert_px(x, 12, rgb(x % columns), "world column");
@@ -575,53 +741,13 @@ fn zoom_one_shows_every_world_column() {
 }
 
 #[test]
-fn focused_outline_looks_past_the_owner_edge() {
-    // On a 2x display, the focused corner block and the red land below it
-    // share a stripe color, so in the stripe their edge is not a location
-    // border. Physical (5, 11) is next to red and two pixels from yellow:
-    // the owner edge is one ring in, the location border two. (6, 10) has
-    // only red within two pixels.
-    let stripe = GpuColor::from_rgb(120, 60, 160);
-    let colors = palette();
-    let mut flags = [LocationFlags::empty(); LOCATIONS];
-    flags[2] = LocationFlags::FOCUSED;
-    let mut arrays = location_arrays(flags);
-    arrays.set_secondary_colors(&[stripe, colors[1], stripe, colors[3]]);
-
-    for owner_borders in [true, false] {
-        let frame = frame_or_skip!(async {
-            let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
-            renderer.set_interaction_mask(LocationFlags::FOCUSED);
-            renderer.set_owner_borders(owner_borders);
-            renderer.set_scale_factor(2.0);
-            let bounds = ViewportBounds::new(full_world());
-            let surface = PhysicalSize::new(HEMI_W * 4, HEMI_H * 2);
-            let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
-            let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-            buffer.finish();
-            Some(Frame {
-                width: surface.width,
-                rgba,
-            })
-        });
-
-        frame.assert_px(5, 11, [255, 255, 255], "focused outline");
-        if owner_borders {
-            frame.assert_px(6, 10, owner_border(BLUE), "owner border, same stripe");
-        }
-    }
-}
-
-#[test]
-fn selection_dims_softens_and_shades_owner_borders() {
-    // Red land is out of the selection, green land is the selection around
-    // the focused blue block. Red and green share the red owner, so the
-    // owner border of green shows that a line takes the fill, not the
-    // border color.
+fn filter_dims_what_it_leaves_out_and_borders_take_the_fill() {
+    // A filter washes out red land and leaves the rest as it is. Red and
+    // green share the red owner, so the owner border on green shows that a
+    // line takes the fill, not the border color, and goes lighter on a dark
+    // fill.
     let mut flags = [LocationFlags::empty(); LOCATIONS];
     flags[0] = LocationFlags::DIMMED;
-    flags[1] = LocationFlags::SOFTENED;
-    flags[2] = LocationFlags::FOCUSED;
     // A green so dark that a darker line would not show
     let dark_green = [10, 30, 10];
     for green in [GREEN, dark_green] {
@@ -631,25 +757,17 @@ fn selection_dims_softens_and_shades_owner_borders() {
         let fills = [colors[0], GpuColor::from_rgb(r, g, b), colors[2], colors[3]];
         arrays.set_primary_colors(&fills);
         arrays.set_secondary_colors(&fills);
-        let frame = frame_or_skip!(async {
-            let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
+        let frame = {
+            let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
             renderer.set_interaction_mask(LocationFlags::INTERACTION);
             renderer.set_location_borders(false);
-            let bounds = ViewportBounds::new(full_world());
             let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
-            let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
-            let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-            buffer.finish();
-            Some(Frame {
-                width: surface.width,
-                rgba,
-            })
-        });
+            capture(&mut renderer, full_world().as_f32(), surface)
+        };
 
         frame.assert_px(20, 15, dimmed(RED), "dimmed land");
-        frame.assert_px(45, 15, softened(green), "softened land");
-        frame.assert_px(4, 2, glow(BLUE), "focused land keeps its color");
-        // Out of the selection, an edge has half its strength
+        frame.assert_px(45, 15, green, "land the filter keeps has its color");
+        // Washed out, an edge has half its strength
         frame.assert_px(
             2,
             15,
@@ -657,11 +775,11 @@ fn selection_dims_softens_and_shades_owner_borders() {
             "dimmed owner border",
         );
         let line = if green == GREEN {
-            owner_border(softened(GREEN))
+            owner_border(GREEN)
         } else {
-            shift_lightness(softened(green), 0.28)
+            shift_lightness(green, 0.28)
         };
-        frame.assert_px(61, 15, line, "softened owner border");
+        frame.assert_px(61, 15, line, "owner border on land the filter keeps");
     }
 }
 
@@ -671,19 +789,12 @@ fn dimmed_sea_stays_below_dimmed_land() {
     let mut flags = [LocationFlags::DIMMED; LOCATIONS];
     flags[3] = LocationFlags::DIMMED.union(LocationFlags::WATER);
     let arrays = location_arrays(flags);
-    let frame = frame_or_skip!(async {
-        let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
+    let frame = {
+        let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
         renderer.set_interaction_mask(LocationFlags::INTERACTION);
-        let bounds = ViewportBounds::new(full_world());
         let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
-        let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
-        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        buffer.finish();
-        Some(Frame {
-            width: surface.width,
-            rgba,
-        })
-    });
+        capture(&mut renderer, full_world().as_f32(), surface)
+    };
 
     let [land, ..] = to_oklab(frame.px(20, 15));
     let [sea, ..] = to_oklab(frame.px(63, 15));
@@ -723,20 +834,19 @@ fn locations_past_the_first_texture_row_keep_their_colors() {
     arrays.set_secondary_colors(&colors);
     arrays.set_border_colors(&colors);
 
-    let frame = frame_or_skip!(async {
-        let gpu = shared_gpu().await?;
-        let mut renderer =
-            HeadlessMapRenderer::new(gpu.clone(), gpu.upload_world_tiles(&tiles)).unwrap();
+    let frame = {
+        let gpu = or_skip!(shared_gpu());
+        let mut renderer = HeadlessMapRenderer::new(gpu.clone(), gpu.upload_world_tiles(&tiles));
         renderer.update_locations(&arrays);
         renderer.set_location_borders(false);
         renderer.set_owner_borders(false);
         let rect = Rect::new(WorldPoint::new(0, 0), WorldSize::new(WIDTH * 2, HEIGHT));
-        let rgba = renderer.capture_world(rect).await.unwrap();
-        Some(Frame {
+        let rgba = renderer.capture_world(rect).unwrap();
+        Frame {
             width: WIDTH * 2,
             rgba,
-        })
-    });
+        }
+    };
 
     for y in 0..HEIGHT {
         for x in 0..WIDTH * 2 {
@@ -748,7 +858,7 @@ fn locations_past_the_first_texture_row_keep_their_colors() {
 
 /// Draw a map of `id` with location fills only, zoomed in to `scale`
 /// screen pixels per world pixel, with the view's corner at `(x, y)`.
-async fn upscaled(id: fn(u32, u32) -> u16, x: f32, y: f32, scale: u32) -> Option<Frame> {
+fn upscaled(id: fn(u32, u32) -> u16, x: f32, y: f32, scale: u32) -> Option<Frame> {
     const VIEW: u32 = 12;
     let half = |offset: u32| -> Vec<R16> {
         (0..HEMI_H)
@@ -756,24 +866,15 @@ async fn upscaled(id: fn(u32, u32) -> u16, x: f32, y: f32, scale: u32) -> Option
             .collect()
     };
     let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
-    let mut renderer = headless(&half(0), &half(HEMI_W), &arrays).await?;
+    let mut renderer = headless(&half(0), &half(HEMI_W), &arrays)?;
     renderer.set_location_borders(false);
     renderer.set_owner_borders(false);
-    let bounds = ViewportBounds {
-        rect: Rect::new(
-            WorldPoint::new(x, y),
-            WorldSize::new(VIEW as f32, VIEW as f32),
-        ),
-        zoom_level: 1.0,
-    };
+    let rect = Rect::new(
+        WorldPoint::new(x, y),
+        WorldSize::new(VIEW as f32, VIEW as f32),
+    );
     let surface = PhysicalSize::new(VIEW * scale, VIEW * scale);
-    let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
-    let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-    buffer.finish();
-    Some(Frame {
-        width: surface.width,
-        rgba,
-    })
+    Some(capture(&mut renderer, rect, surface))
 }
 
 /// Location 1 below the diagonal, 0 above it
@@ -789,7 +890,7 @@ fn upscaled_views_smooth_the_map() {
     // between the centers of their pixels. As blocks, it would be off by up
     // to half a world pixel.
     for (origin, edge) in [(8.0, 4), (8.25, 2), (8.5, 0)] {
-        let frame = frame_or_skip!(upscaled(diagonal, origin, 8.0, 8));
+        let frame = or_skip!(upscaled(diagonal, origin, 8.0, 8));
         for y in 0..frame.width - 8 {
             let red = (0..frame.width).filter(|&x| frame.px(x, y) == RED).count() as i32;
             let expected = y as i32 + edge;
@@ -818,13 +919,13 @@ const SMALL_ZOOMS: [(u32, f32, f32); 6] = [
 fn a_one_pixel_location_shows_at_every_zoom() {
     let id = |x, y| if (x, y) == (20, 4) { 2 } else { 0 };
     for (scale, x, y) in SMALL_ZOOMS {
-        let frame = frame_or_skip!(upscaled(id, x, y, scale));
+        let frame = or_skip!(upscaled(id, x, y, scale));
         let shown = frame.rgba.chunks(4).filter(|p| p[..3] == BLUE).count();
         assert!(shown > 0, "lost at {scale}x from ({x}, {y})");
     }
 
     // Closer, it is a dot, not a speck
-    let frame = frame_or_skip!(upscaled(id, 14.0, 0.0, 8));
+    let frame = or_skip!(upscaled(id, 14.0, 0.0, 8));
     let shown = frame.rgba.chunks(4).filter(|p| p[..3] == BLUE).count();
     assert!(shown >= 12, "{shown} pixels at 8x");
 }
@@ -842,7 +943,7 @@ fn a_one_pixel_diagonal_stays_connected() {
         }
     };
     for (scale, x, y) in SMALL_ZOOMS.into_iter().chain([(8, 14.0, 6.0)]) {
-        let frame = frame_or_skip!(upscaled(id, x, y, scale));
+        let frame = or_skip!(upscaled(id, x, y, scale));
         let width = frame.width;
         let blue: Vec<bool> = frame.rgba.chunks(4).map(|p| p[..3] == BLUE).collect();
         let Some(start) = blue.iter().position(|&b| b) else {
@@ -896,7 +997,7 @@ fn picks_land_on_the_drawn_location() {
         (4, 14.125, 0.375),
         (6, 6.4, 7.7),
     ] {
-        let frame = frame_or_skip!(upscaled(id, x, y, scale));
+        let frame = or_skip!(upscaled(id, x, y, scale));
         let view = WorldRect::new(WorldPoint::new(x, y), WorldSize::new(12.0, 12.0));
         let surface = PhysicalSize::new(frame.width, frame.width);
         for py in 0..frame.width {
@@ -932,28 +1033,19 @@ fn labels_stand_in_the_world() {
         picture: [40.0, 100.0, 16.0, 8.0],
     };
 
-    let frame = frame_or_skip!(async {
+    let frame = {
         let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
-        let mut renderer = headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays).await?;
+        let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
         renderer.add_layer(layer.clone());
         layer.show(vec![
             label(20.0, 0.0),
             label(40.0, std::f32::consts::FRAC_PI_2),
         ]);
         // A view that starts inside the world, at two pixels per world pixel
-        let bounds = ViewportBounds {
-            rect: Rect::new(WorldPoint::new(10.0, 4.0), WorldSize::new(40.0, 16.0)),
-            zoom_level: 2.0,
-        };
+        let rect = Rect::new(WorldPoint::new(10.0, 4.0), WorldSize::new(40.0, 16.0));
         let surface = PhysicalSize::new(80, 32);
-        let buffer = renderer.capture_viewport(bounds, surface).await.unwrap();
-        let rgba: Vec<u8> = buffer.rows().flat_map(|r| r.iter().copied()).collect();
-        buffer.finish();
-        Some(Frame {
-            width: surface.width,
-            rgba,
-        })
-    });
+        capture(&mut renderer, rect, surface)
+    };
 
     // The world's (20, 12) is at (20, 16), and the size of a label does not zoom.
     frame.assert_px(18, 16, [255; 3], "left half");

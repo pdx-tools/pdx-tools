@@ -1,3 +1,4 @@
+import { captureException } from "@sentry/cloudflare";
 import { toErrorWithMessage } from "@/lib/getErrorMessage";
 
 export type LogMessage = {
@@ -36,10 +37,15 @@ class Log {
     console.error(line);
   }
 
+  /**
+   * Log an error and report it to Sentry. `withSentry` in `server.ts` only
+   * reports what escapes the worker, and every error is caught before then.
+   */
   public exception(err: unknown, data: LogMessage) {
     const error = toErrorWithMessage(err);
     const stack = error.stack ?? new Error().stack ?? "no stack available";
     this.error({ ...data, error: error.message, stack });
+    captureException(err, { extra: data });
   }
 }
 

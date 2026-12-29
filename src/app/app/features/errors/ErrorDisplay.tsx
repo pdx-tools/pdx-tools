@@ -4,7 +4,7 @@ import { cx } from "class-variance-authority";
 import ExclamationTriangleIcon from "@heroicons/react/24/outline/ExclamationTriangleIcon";
 import { Button } from "@/components/Button";
 import { Collapsible } from "@/components/Collapsible";
-import { captureException } from "@/lib/captureException";
+import { captureException, isAssetLoadFailure } from "@/lib/captureException";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { DISCORD_INVITE_URL } from "@/lib/links";
 import { Link } from "@/components/Link";
@@ -38,7 +38,24 @@ const SUPPORT_LINKS = [
   },
 ];
 
-export const ErrorDisplay = ({
+/**
+ * Show an error and a way out of it. For code or data that did not load, that
+ * is a reload: `lazy` keeps a failed import, so rendering again cannot help.
+ */
+export const ErrorDisplay = (props: ErrorDisplayProps) =>
+  isAssetLoadFailure(props.error) ? (
+    <ErrorCard
+      {...props}
+      title="Part of PDX Tools did not load"
+      message={<p>The connection dropped or PDX Tools was updated. Reload to continue.</p>}
+      onReset={() => window.location.reload()}
+      resetLabel="Reload"
+    />
+  ) : (
+    <ErrorCard {...props} />
+  );
+
+const ErrorCard = ({
   title,
   message,
   error,

@@ -1,40 +1,40 @@
 [workspace]
 resolver = "2"
 members = [
-  "src/api",
-  "src/applib",
-  "src/bench",
-  "src/campaign-analysis",
-  "src/eu4-achievements",
-  "src/eu4app",
-  "src/eu4game",
-  "src/eu4game-data",
-  "src/eu5app",
-  "src/eu5native",
-  "src/pdx-admin-cli",
-  "src/pdx-assets",
-  "src/pdx-fixtures",
-  "src/pdx-fun-cli",
-  "src/pdx-map",
-  "src/pdx-map-cli",
-  "src/pdx-save-codec",
-  "src/pdx-screenshot",
-  "src/pdx-tokenize-cli",
-  "src/pdx-tokens",
-  "src/pdx-zstd",
-  "src/rawbmp",
-  "src/wasm-app",
-  "src/wasm-ck3",
-  "src/wasm-compress",
-  "src/wasm-eu4",
-  "src/wasm-eu5",
-  "src/wasm-eu5-diagnostics",
-  "src/wasm-eu5-map",
-  "src/wasm-hoi4",
-  "src/wasm-imperator",
-  "src/wasm-pdx-core",
-  "src/wasm-pdx-map",
-  "src/wasm-vic3",
+    "src/api",
+    "src/applib",
+    "src/bench",
+    "src/campaign-analysis",
+    "src/eu4-achievements",
+    "src/eu4app",
+    "src/eu4game",
+    "src/eu4game-data",
+    "src/eu5app",
+    "src/pdx-admin-cli",
+    "src/pdx-assets",
+    "src/pdx-fixtures",
+    "src/pdx-fun-cli",
+    "src/pdx-map",
+    "src/pdx-map-cli",
+    "src/pdx-save-codec",
+    "src/pdx-screenshot",
+    "src/pdx-tokenize-cli",
+    "src/pdx-tokens",
+    "src/pdx-zstd",
+    "src/rawbmp",
+    "src/wasm-app",
+    "src/wasm-ck3",
+    "src/wasm-compress",
+    "src/wasm-eu4",
+    "src/wasm-eu4-diagnostics",
+    "src/wasm-eu5",
+    "src/wasm-eu5-diagnostics",
+    "src/wasm-hoi4",
+    "src/wasm-imperator",
+    "src/wasm-pdx-core",
+    "src/wasm-pdx-map",
+    "src/wasm-tokens",
+    "src/wasm-vic3",
 ]
 
 [workspace.dependencies]
@@ -68,20 +68,19 @@ hoi4save = { git = "https://github.com/rakaly/jomini.git" }
 image = { version = "0.25.10", default-features = false }
 image-extras = { version = "0.1.1", default-features = false }
 image_dds = { version = "0.7", default-features = false, features = [
-  "ddsfile",
-  "image",
+    "ddsfile",
+    "image",
 ] }
 imperator-save = { git = "https://github.com/rakaly/jomini.git" }
 insta = { version = "1.49", features = ["json"] }
 jomini = { version = "0.39.3", features = ["envelope"] }
 js-sys = "0.3.107"
-nu-ansi-term = "0.50.3"
 opentelemetry = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = [
-  "http-proto",
-  "reqwest-blocking-client",
-  "reqwest-rustls",
-  "trace",
+    "http-proto",
+    "reqwest-blocking-client",
+    "reqwest-rustls",
+    "trace",
 ] }
 opentelemetry_sdk = { version = "0.33", features = ["trace"] }
 pdx-assets = { path = "src/pdx-assets" }
@@ -98,9 +97,9 @@ rayon = "1.12"
 regex = "1.13"
 rstest = "0.29.1"
 serde = "1.0.230"
+serde-wasm-bindgen = "0.6.5"
 serde_json = "1.0.157"
 serde_path_to_error = "0.1"
-serde-wasm-bindgen = "0.6.5"
 sha1_smol = "1.0.1"
 specta = "1.0.5"
 tempfile = "3.27"
@@ -117,7 +116,7 @@ wasm-bindgen = { version = "0.2.130", default-features = false }
 wasm-bindgen-futures = "0.4.80"
 wasm-bindgen-test = "0.3.80"
 wasm-pdx-core = { path = "src/wasm-pdx-core" }
-wasm-pdx-map = { path = "src/wasm-pdx-map" }
+wasm-tokens = { path = "src/wasm-tokens" }
 web-sys = "0.3.107"
 webp = "0.3"
 wgpu = { version = "31.0" }
@@ -177,6 +176,16 @@ codegen-units = 1
 [profile.wasm-dev]
 inherits = "release"
 codegen-units = 16
+
+# The crates that take the most time to read a save in the local API server.
+# The test profile inherits these, so they are as optimized as the rest of it.
+# Workspace crates are left out: CI does not cache them, so each run would pay.
+[profile.dev.package]
+eu4save = { opt-level = 3 }
+highway = { opt-level = 3 }
+jomini = { opt-level = 3 }
+serde_core = { opt-level = 3 }
+zlib-rs = { opt-level = 3 }
 
 [profile.bench]
 debug = true

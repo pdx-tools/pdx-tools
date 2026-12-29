@@ -4,9 +4,6 @@ use jomini::{TextDeserializer, Utf8Encoding};
 use wasm_bindgen::prelude::*;
 use wasm_pdx_core::blob::BlobReader;
 
-mod tokens;
-pub use tokens::set_tokens;
-
 /// Retry EU5 gamestate deserialization with breadcrumb error tracking.
 ///
 /// This intentionally lives in a separately loaded Wasm module instead of `wasm-eu5`.
@@ -56,7 +53,7 @@ fn diagnose_save_impl(save: web_sys::Blob) -> Result<(), String> {
         let game_content = file
             .gamestate()
             .map_err(|error| format!("Unable to extract gamestate: {error}"))?;
-        let resolver = SaveResolver::from_file(&file, tokens::get_tokens())
+        let resolver = SaveResolver::from_file(&file, wasm_tokens::get_tokens())
             .map_err(|error| format!("Unable to parse string lookup: {error}"))?;
 
         match game_content {

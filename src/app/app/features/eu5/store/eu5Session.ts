@@ -1,4 +1,5 @@
 import { CanvasCourierHost } from "@/lib/canvas_courier";
+import { mapTheme } from "@/components/atlas/colorScheme";
 import type { CanvasCourierSurface, CanvasCourierTransport } from "@/lib/canvas_courier";
 import { captureException } from "@/lib/captureException";
 import { emitEvent } from "@/lib/events";
@@ -19,7 +20,15 @@ import type { Eu5SessionSnapshot } from "./eu5SessionState";
 
 export type { Eu5LoadingState, Eu5SessionSnapshot } from "./eu5SessionState";
 
-const CANVAS_CLASS = "h-full w-full touch-none outline-none";
+// A finger held on iOS would select the text near the canvas, or open a callout.
+const CANVAS_CLASS =
+  "h-full w-full touch-none select-none outline-none [-webkit-touch-callout:none]";
+
+/**
+ * The part of the progress bar for the download of an uploaded save. On a slow
+ * connection the download takes most of the load.
+ */
+const DOWNLOAD_PERCENT = 60;
 
 /** Allow a short gap between page owners before releasing the session. */
 const UNCLAIMED_MS = 1_000;
@@ -212,19 +221,39 @@ class Eu5Session {
       this.shown()?.getState().appState.mapNamesVisible ?? this.mapNamesVisible;
     this.update({ status: "pending", progress: { percent: 0, stage: "Starting workers" } });
 
-    const source = readSaveData(save);
+    const downloadPercent = save.kind === "server" ? DOWNLOAD_PERCENT : 0;
+    let downloaded = 0;
+    let prepared = 0;
+    const report = (stage: string) => {
+      if (!this.isCurrent(generation) || this.snapshot.status !== "pending") return;
+      const percent = Math.floor(
+        downloaded * downloadPercent + (prepared / 100) * (100 - downloadPercent),
+      );
+      const { progress } = this.snapshot;
+      if (percent === progress.percent && stage === progress.stage) return;
+      this.update({ status: "pending", progress: { percent, stage } });
+    };
+
+    const source = readSaveData(save, ({ received, total }) => {
+      downloaded = received / total;
+      report(`Downloading ${Math.ceil(total / 1e6)} MB`);
+    }).then((data) => {
+      // Without a length from the server, the download reported no progress.
+      downloaded = 1;
+      return data;
+    });
     const game = await workers.start(
       {
         canvas: surface.offscreen,
         namesVisible: this.mapNamesVisible,
         display: transport.currentSize(),
         inputConfig: transport.inputConfig,
+        theme: mapTheme(),
         save: source,
       },
       (increment, stage) => {
-        if (!this.isCurrent(generation) || this.snapshot.status !== "pending") return;
-        const percent = Math.min(100, this.snapshot.progress.percent + increment);
-        this.update({ status: "pending", progress: { percent, stage } });
+        prepared += increment;
+        report(stage);
       },
     );
 
@@ -242,9 +271,7 @@ class Eu5Session {
       return;
     }
 
-    const view = carry
-      ? { insightPanelOpen: carry.insightPanel.open, insightPanelWidth: carry.insightPanel.width }
-      : undefined;
+    const view = carry ? { insetOpen: carry.insetOpen } : undefined;
     const { save: saveInput } = await source;
     this.show(createEu5Store({ opened, input: save, saveInput, view, openedOnPlayers }), {
       reload,

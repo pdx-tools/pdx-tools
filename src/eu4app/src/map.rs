@@ -481,8 +481,8 @@ impl Eu4Workspace<'_> {
                 let prep_date = final_date
                     .add_days(-365)
                     .max(self.query.save().game.start_date);
-                let _ = timelapse.advance_to(prep_date);
-                return timelapse.advance_to(final_date);
+                let _ = timelapse.advance_to(self, prep_date);
+                return timelapse.advance_to(self, final_date);
             }
 
             MapPayloadKind::Technology => {

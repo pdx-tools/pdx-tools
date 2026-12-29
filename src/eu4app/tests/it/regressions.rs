@@ -7,8 +7,8 @@ use eu4save::{CountryTag, ProvinceId, models::WarEvent};
 const GRAY: [u8; 4] = [94, 94, 94, 128];
 const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
-fn timelapse_end(ws: &Eu4Workspace, kind: TimelineKind) -> Vec<u8> {
-    ws.timeline_cursor(kind).advance_to(ws.total_days()).data
+fn timelapse_end(mut ws: Eu4Workspace, kind: TimelineKind) -> Vec<u8> {
+    ws.timeline_advance(kind, ws.total_days()).data
 }
 
 #[test]
@@ -44,17 +44,17 @@ fn battle_losses_count_both_sides_and_only_paint_on_the_map() {
     };
 
     let ws = Eu4Workspace::embedded(out.save.clone(), out.encoding);
-    let unedited = timelapse_end(&ws, TimelineKind::Battles);
+    let unedited = timelapse_end(ws, TimelineKind::Battles);
     let [attacker, defender] = [(1_000_000, 0), (0, 1_000_000)].map(|(attacker, defender)| {
         let ws = with_battle_in(223, attacker, defender);
         let strip = ws.timeline(TimelineKind::Battles);
         assert_eq!(strip.change_counts.last(), Some(&1_000_000));
-        timelapse_end(&ws, TimelineKind::Battles)
+        timelapse_end(ws, TimelineKind::Battles)
     });
     assert!(attacker != unedited);
     assert!(attacker == defender);
     let ws = with_battle_in(10000, 1_000_000, 0);
-    assert!(timelapse_end(&ws, TimelineKind::Battles) == unedited);
+    assert!(timelapse_end(ws, TimelineKind::Battles) == unedited);
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn religion_timelapse_without_religion_data() {
 
     let edited = Eu4Workspace::embedded(save, out.encoding);
     let unedited = Eu4Workspace::embedded(out.save, out.encoding);
-    let unedited = timelapse_end(&unedited, TimelineKind::Religion);
+    let unedited = timelapse_end(unedited, TimelineKind::Religion);
     let religion_bytes = unedited.len() / 3 * 2;
     let expected: Vec<u8> = unedited
         .chunks(4)
@@ -113,5 +113,5 @@ fn religion_timelapse_without_religion_data() {
         .copied()
         .collect();
     assert!(expected != unedited);
-    assert!(timelapse_end(&edited, TimelineKind::Religion) == expected);
+    assert!(timelapse_end(edited, TimelineKind::Religion) == expected);
 }

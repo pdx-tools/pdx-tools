@@ -135,7 +135,7 @@ export class CanvasCourierTransport {
     surface.canvas.addEventListener(
       "pointerdown",
       (event) => {
-        surface.canvas.focus({ preventScroll: true });
+        surface.canvas.focus({ preventScroll: true, focusVisible: false });
         surface.canvas.setPointerCapture(event.pointerId);
         this.inputQueue.writer.enqueuePointer(event, SharedCanvasEventAction.Down);
       },
@@ -162,6 +162,15 @@ export class CanvasCourierTransport {
       "pointercancel",
       (event) => {
         this.inputQueue.writer.enqueuePointerLeave(event);
+      },
+      listenerOptions,
+    );
+
+    // A finger held on Windows opens the menu of a right click.
+    surface.canvas.addEventListener(
+      "contextmenu",
+      (event) => {
+        if (event.pointerType === "touch") event.preventDefault();
       },
       listenerOptions,
     );

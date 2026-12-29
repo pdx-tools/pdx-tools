@@ -5,9 +5,6 @@ authors = ["Nick Babcock <nbabcock19@hotmail.com>"]
 edition = "2024"
 publish = false
 
-[lints]
-workspace = true
-
 [lib]
 doctest = false
 crate-type = ["cdylib", "rlib"]
@@ -18,8 +15,11 @@ js-sys = { workspace = true }
 pdx-save-codec = { workspace = true }
 pdx-zstd = { workspace = true }
 rawzip = { workspace = true }
-serde = { features = ["derive"] , workspace = true }
-tsify = { default-features = false, features = ["js"] , workspace = true }
+serde = { features = ["derive"], workspace = true }
+tsify = { default-features = false, features = ["js"], workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-pdx-core = { workspace = true }
 web-sys = { workspace = true, features = ["Blob"] }
+
+[lints]
+workspace = true

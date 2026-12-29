@@ -16,14 +16,17 @@ function themeRoot(): HTMLElement {
   return document.querySelector<HTMLElement>("[data-game-theme]") ?? document.body;
 }
 
+const DARK_LINE = "rgba(255, 255, 255, 0.1)";
+
 /**
  * Read the design tokens out of the document so the film is painted in the
  * same colors as the app rather than in a second set that drifts from it.
  *
  * The browser resolves each token to a plain color, which is what a canvas
- * can paint with.
+ * can paint with. A themed plate names the token of its rule line; without
+ * one, the line is the faint white of the always-dark EU4 plate.
  */
-export function readDatePlateColors(): DatePlateColors {
+export function readDatePlateColors(lineToken?: string): DatePlateColors {
   const probe = document.createElement("span");
   probe.style.display = "none";
   themeRoot().appendChild(probe);
@@ -38,7 +41,7 @@ export function readDatePlateColors(): DatePlateColors {
   try {
     return {
       panel: resolve("--game-panel", "#12161b"),
-      line: "rgba(255, 255, 255, 0.1)",
+      line: lineToken ? resolve(lineToken, DARK_LINE) : DARK_LINE,
       year: resolve("--game-ink-100", "#f0ebe3"),
       month: resolve("--game-ink-300", "#cdc6bb"),
     };

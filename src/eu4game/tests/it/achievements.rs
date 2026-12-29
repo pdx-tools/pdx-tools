@@ -5,7 +5,7 @@ use eu4save::{CountryTag, Encoding, Eu4Date, ProvinceId, query::Query};
 use rstest::rstest;
 
 fn completed(save: Eu4Save, encoding: Encoding) -> Option<Vec<i32>> {
-    let game = Game::new(&save.meta.savegame_version);
+    let game = Game::new(&save.meta);
     let query = Query::from_save(save);
     let hunter = AchievementHunter::new(encoding, &query, &game)?;
     let mut ids: Vec<_> = hunter

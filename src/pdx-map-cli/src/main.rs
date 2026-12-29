@@ -192,15 +192,6 @@ fn load_and_split_image(path: &PathBuf) -> Result<SplitImageData> {
 
 fn main() -> Result<()> {
     let args = Args::parse();
-
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .context("Failed to build single-threaded Tokio runtime")?;
-
-    rt.block_on(async { main_async(args).await })
-}
-
-async fn main_async(args: Args) -> anyhow::Result<()> {
     let start = Instant::now();
     let records = if args.input == "-" {
         println!("Reading location data from stdin...");
@@ -227,8 +218,10 @@ async fn main_async(args: Args) -> anyhow::Result<()> {
     );
 
     let start = Instant::now();
-    let gpu = pdx_map::GpuContext::new()
-        .await
+    let gpu = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .context("Failed to build single-threaded Tokio runtime")?
+        .block_on(pdx_map::GpuContext::new())
         .context("Failed to initialize GPU context")?;
     println!(
         "Initialized GPU context ({:.2}s)",
@@ -243,7 +236,7 @@ async fn main_async(args: Args) -> anyhow::Result<()> {
         start.elapsed().as_secs_f64()
     );
     let start = Instant::now();
-    let mut renderer = pdx_map::HeadlessMapRenderer::new(gpu, tiles)?;
+    let mut renderer = pdx_map::HeadlessMapRenderer::new(gpu, tiles);
     renderer.update_locations(&location_arrays);
     renderer.set_location_borders(!args.no_location_borders);
     renderer.set_owner_borders(!args.no_owner_borders);
@@ -251,7 +244,7 @@ async fn main_async(args: Args) -> anyhow::Result<()> {
 
     let start = Instant::now();
     let rect = WorldRect::new(WorldPoint::new(0, 0), world_size);
-    let rgba = renderer.capture_world(rect).await?;
+    let rgba = renderer.capture_world(rect)?;
     println!(
         "Rendered and read back the world ({:.2}s)",
         start.elapsed().as_secs_f64()

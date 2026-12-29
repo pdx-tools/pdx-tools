@@ -12,8 +12,8 @@ use crate::{
     workspace::{Eu4Workspace, country_hex_color},
 };
 use eu4save::{
-    CountryTag, PdsDate, ProvinceId,
-    models::{Country, CountryEvent, ProvinceEvent, ProvinceEventValue},
+    CountryTag, PdsDate, ProvinceId, TagHistory,
+    models::{Country, ProvinceEvent, ProvinceEventValue},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -31,17 +31,15 @@ impl Eu4Workspace<'_> {
 
         let mut country_details = countries
             .map(|(tag, country)| {
-                let dev_breakdown = country
-                    .history
-                    .events
-                    .iter()
-                    .filter_map(|(_, event)| match event {
-                        CountryEvent::ChangedTagFrom(tag) => Some(*tag),
-                        _ => None,
-                    })
-                    .chain(std::iter::once(tag))
-                    .map(|tag| (tag, 0))
-                    .collect::<Vec<_>>();
+                let history = TagHistory::new(tag, country);
+                let mut dev_breakdown: Vec<(CountryTag, usize)> = Vec::new();
+                let held = history.switches().map(|switch| switch.from);
+                for tag in held.chain(std::iter::once(history.latest())) {
+                    // A country can return to a tag it held before
+                    if !dev_breakdown.iter().any(|(seen, _)| *seen == tag) {
+                        dev_breakdown.push((tag, 0));
+                    }
+                }
                 CountryManaDetails {
                     tag,
                     country,
@@ -70,13 +68,14 @@ impl Eu4Workspace<'_> {
         for prov in self.query.save().game.provinces.values() {
             seen.clear();
 
-            for (tag, amt) in &prov.country_improve_count {
+            // The game keeps an improvement under the tag that the country held
+            // at the time, also after the country changes its tag.
+            for (recorded_tag, amt) in &prov.country_improve_count {
                 if *amt < 0 {
                     continue;
                 }
 
-                // The tag that is recorded in the country improvement count could now be stored in multiple
-                let Some(devs) = devs.get(tag) else {
+                let Some(devs) = devs.get(recorded_tag) else {
                     continue;
                 };
 
@@ -88,7 +87,7 @@ impl Eu4Workspace<'_> {
                     let Some((_, improvements)) = details
                         .dev_breakdown
                         .iter_mut()
-                        .find(|(tag, _)| tag == dev_tag)
+                        .find(|(tag, _)| tag == recorded_tag)
                     else {
                         continue;
                     };

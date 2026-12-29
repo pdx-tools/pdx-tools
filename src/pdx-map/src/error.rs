@@ -14,9 +14,7 @@ impl RenderError {
 /// Surface texture acquisition errors
 #[derive(Debug)]
 pub enum SurfaceError {
-    Timeout,
-    Occluded,
-    Outdated,
+    /// The surface is gone, and the map needs a renderer on a new one
     Lost,
     Validation,
 }
@@ -24,9 +22,6 @@ pub enum SurfaceError {
 impl fmt::Display for SurfaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SurfaceError::Timeout => write!(f, "timeout acquiring surface texture"),
-            SurfaceError::Occluded => write!(f, "surface is occluded"),
-            SurfaceError::Outdated => write!(f, "surface configuration is outdated"),
             SurfaceError::Lost => write!(f, "surface has been lost"),
             SurfaceError::Validation => write!(f, "surface validation error"),
         }
@@ -48,7 +43,7 @@ pub enum RenderErrorKind {
     RequestAdapter(wgpu::RequestAdapterError),
     /// Buffer mapping operation failed
     BufferAsync(wgpu::BufferAsyncError),
-    /// Async operation was canceled
+    /// The GPU dropped an operation before it finished
     OperationCanceled,
     /// Device polling failed
     DevicePoll(wgpu::PollError),
@@ -69,7 +64,7 @@ impl fmt::Display for RenderError {
             RenderErrorKind::RequestDevice(e) => write!(f, "Failed to request GPU device: {e}"),
             RenderErrorKind::RequestAdapter(e) => write!(f, "Failed to request GPU adapter: {e}"),
             RenderErrorKind::BufferAsync(e) => write!(f, "Buffer mapping failed: {e}"),
-            RenderErrorKind::OperationCanceled => write!(f, "Async operation was canceled"),
+            RenderErrorKind::OperationCanceled => write!(f, "GPU operation was canceled"),
             RenderErrorKind::DevicePoll(e) => write!(f, "Device polling failed: {e}"),
             RenderErrorKind::MapRange(e) => write!(f, "Buffer range mapping failed: {e}"),
             RenderErrorKind::TargetSize { size, max } => write!(
@@ -102,6 +97,12 @@ impl std::error::Error for RenderError {
     }
 }
 
+impl From<SurfaceError> for RenderError {
+    fn from(err: SurfaceError) -> Self {
+        Self::new(RenderErrorKind::Surface(err))
+    }
+}
+
 impl From<wgpu::CreateSurfaceError> for RenderError {
     fn from(err: wgpu::CreateSurfaceError) -> Self {
         Self::new(RenderErrorKind::CreateSurface(err))
@@ -126,8 +127,8 @@ impl From<wgpu::BufferAsyncError> for RenderError {
     }
 }
 
-impl From<futures_channel::oneshot::Canceled> for RenderError {
-    fn from(_: futures_channel::oneshot::Canceled) -> Self {
+impl From<std::sync::mpsc::RecvError> for RenderError {
+    fn from(_: std::sync::mpsc::RecvError) -> Self {
         Self::new(RenderErrorKind::OperationCanceled)
     }
 }

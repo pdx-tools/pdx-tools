@@ -8,7 +8,13 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
     if crate::skip_without_assets() {
         return;
     }
-    let ws = workspace("Basileus.eu4");
+    let mut ws = workspace("Basileus.eu4");
+    let total_days = ws.total_days();
+    let political = ws.timeline_advance(TimelineKind::Political, total_days);
+    let religion = ws.timeline_advance(TimelineKind::Religion, total_days);
+    let part = political.data.len() / political.layers;
+    assert_eq!(religion.data.len() / religion.layers, part);
+    let (political, religion) = (political.data, religion.data);
     let save = &ws.query().save().game;
     let index = color_index(&ws);
     let country_color = |tag: Option<CountryTag>| {
@@ -28,15 +34,6 @@ fn political_and_religion_timelapses_end_at_the_save_state() {
         [color[0], color[1], color[2], 255]
     };
 
-    let political = ws
-        .timeline_cursor(TimelineKind::Political)
-        .advance_to(ws.total_days())
-        .data;
-    let religion = ws
-        .timeline_cursor(TimelineKind::Religion)
-        .advance_to(ws.total_days())
-        .data;
-    let part = political.len() / 2;
     let pixel = |data: &[u8], part_index: usize, id: usize| {
         let offset = part_index * part + index[id] * 4;
         <[u8; 4]>::try_from(&data[offset..offset + 4]).unwrap()
@@ -126,13 +123,10 @@ fn religion_timelapse_matches_an_earlier_save_of_the_campaign() {
         return;
     }
     let early = workspace("ita2.eu4");
-    let late = workspace("ita2_later13.eu4");
+    let mut late = workspace("ita2_later13.eu4");
     let index = color_index(&late);
     let days = late.start_date().days_until(&early.meta().date);
-    let religion = late
-        .timeline_cursor(TimelineKind::Religion)
-        .advance_to(days)
-        .data;
+    let religion = late.timeline_advance(TimelineKind::Religion, days).data;
 
     let mut checked = 0;
     for province in late.game().provinces().filter(|x| x.is_habitable()) {
@@ -163,13 +157,10 @@ fn political_timelapse_colors_match_an_earlier_save_of_the_campaign() {
     // Aden forms Yemen, and the save moves the color history of each tag
     // into the slot of the other.
     let early = parse("arda-shahansha.eu4").save;
-    let late = workspace("arda-persia.eu4");
+    let mut late = workspace("arda-persia.eu4");
     let index = color_index(&late);
     let days = late.start_date().days_until(&early.meta.date);
-    let political = late
-        .timeline_cursor(TimelineKind::Political)
-        .advance_to(days)
-        .data;
+    let political = late.timeline_advance(TimelineKind::Political, days).data;
 
     let mut checked = 0;
     for province in late.game().provinces().filter(|x| x.is_habitable()) {
@@ -200,7 +191,7 @@ fn political_map_shows_each_fort_fall_on_its_day() {
     }
     // The war report's chart axis seeks to a fort's fall, so the map's
     // occupation stripe must change on that day and not the day before
-    let ws = workspace("gra.eu4");
+    let mut ws = workspace("gra.eu4");
     let index = color_index(&ws);
     let filter = TagFilter {
         players: TagsState::All,
@@ -219,14 +210,35 @@ fn political_map_shows_each_fort_fall_on_its_day() {
         let offset = data.len() / 2 + index[usize::from(id.as_u16())] * 4;
         <[u8; 4]>::try_from(&data[offset..offset + 4]).unwrap()
     };
-    let mut cursor = ws.timeline_cursor(TimelineKind::Political);
     for falls in falls.chunk_by(|a, b| a.date == b.date) {
         let day = ws.start_date().days_until(&falls[0].date);
-        let before = cursor.advance_to(day - 1).data;
-        let on = cursor.advance_to(day).data;
+        let before = ws.timeline_advance(TimelineKind::Political, day - 1).data;
+        let on = ws.timeline_advance(TimelineKind::Political, day).data;
         for fall in falls {
             let id = fall.province_id;
             assert_ne!(stripe(&before, id), stripe(&on, id), "{}", fall.name);
         }
     }
+}
+
+#[test]
+fn battle_stripes_cover_the_days_since_the_previous_frame() {
+    if crate::skip_without_assets() {
+        return;
+    }
+    let mut ws = workspace("gra.eu4");
+    let end = ws.total_days();
+    let jump = ws.timeline_advance(TimelineKind::Battles, end);
+    let _ = ws.timeline_advance(TimelineKind::Battles, end - 365);
+    let step = ws.timeline_advance(TimelineKind::Battles, end).data;
+
+    // Only the stripes differ: a jump shows the battles of the last 90 days
+    let part = jump.data.len() / jump.layers;
+    let jump = jump.data;
+    assert!(step[..part] == jump[..part]);
+    let stripes = |data: &[u8]| {
+        let (pixels, _) = data[part..part * 2].as_chunks::<4>();
+        pixels.iter().filter(|x| **x == [15, 23, 42, 255]).count()
+    };
+    assert!(stripes(&step) > stripes(&jump));
 }

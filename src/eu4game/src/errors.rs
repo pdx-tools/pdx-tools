@@ -10,9 +10,6 @@ pub enum Eu4GameError {
     Parse(#[from] Eu4Error),
 
     #[error("eu4 deserialization error: {0}")]
-    DeserializeDebug(String),
-
-    #[error("eu4 deserialization error: {0}")]
     Deserialize(#[from] jomini::Error),
 
     #[error("eu4 binary save requires ironman token data")]

@@ -902,7 +902,6 @@ pub enum GovernmentStrength {
 pub struct CountryMonarch {
     pub name: String,
     pub ascended: Eu4Date,
-    pub reign_years: i32,
     pub age: i32,
     pub culture: String,
     pub religion: String,

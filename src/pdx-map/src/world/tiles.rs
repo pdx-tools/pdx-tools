@@ -44,6 +44,16 @@ impl WorldTiles {
         builder.finish()
     }
 
+    /// The most words that the tiles of a world can take: a table entry for
+    /// each, and the block of a tile with 256 locations. Its 8-bit indices
+    /// and full palette are larger than a block of 16-bit pixels.
+    pub(crate) fn max_words(hemisphere: HemisphereSize<u32>) -> u64 {
+        let world = hemisphere.world();
+        let tile = TILE as u32;
+        let tiles = u64::from(world.width.div_ceil(tile)) * u64::from(world.height.div_ceil(tile));
+        tiles * (1 + 64 + 128)
+    }
+
     /// Tiles from their words, as [`WorldTiles::words`] gave them. The table
     /// is checked here, and every pixel when the tiles are decoded.
     pub fn from_words(
@@ -517,22 +527,22 @@ mod tests {
 
         let mut bytes = tiles.to_le_bytes();
         bytes.pop();
-        assert!(WorldTiles::from_le_bytes(size, &bytes).is_err());
+        WorldTiles::from_le_bytes(size, &bytes).unwrap_err();
 
         let short_table = words[..3].to_vec();
-        assert!(WorldTiles::from_words(size, short_table).is_err());
+        WorldTiles::from_words(size, short_table).unwrap_err();
 
         let mut bad_code = words.clone();
         bad_code[0] |= 7;
-        assert!(WorldTiles::from_words(size, bad_code).is_err());
+        WorldTiles::from_words(size, bad_code).unwrap_err();
 
         let mut block_in_table = words.clone();
         block_in_table[0] &= 7;
-        assert!(WorldTiles::from_words(size, block_in_table).is_err());
+        WorldTiles::from_words(size, block_in_table).unwrap_err();
 
         // The last tile's palette is cut short, which only decoding finds
         let truncated = words[..words.len() - 1].to_vec();
         let truncated = WorldTiles::from_words(size, truncated).unwrap();
-        assert!(truncated.for_each_band(|_| {}).is_err());
+        truncated.for_each_band(|_| {}).unwrap_err();
     }
 }

@@ -17,5 +17,5 @@ pub use modifiers::{
     Assume, Certainty, DISCIPLINE, GroupDef, LAND_MORALE, LineSource, Stat, StatBase, StatDef,
 };
 pub use tag_filter::{AiTagsState, TagFilter, TagsState};
-pub use timeline::{Eu4DateComponents, TimelapseItem, TimelineCursor, TimelineData, TimelineNote};
+pub use timeline::{Eu4DateComponents, TimelapseItem, TimelineData, TimelineNote};
 pub use workspace::Eu4Workspace;

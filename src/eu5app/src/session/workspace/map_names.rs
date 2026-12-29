@@ -11,16 +11,16 @@ const FIRST_GREAT_POWERS: i32 = 10;
 impl<'bump> Eu5Workspace<'bump> {
     /// The names to set on the map, the most important first. A map of
     /// religions or markets names those. Other maps name the realms of the
-    /// map date. A selection that is not empty limits the names to its land.
-    pub(crate) fn map_names(&self, selection: &SelectionState) -> MapNamesSource {
+    /// map date. A filter that is not empty limits the names to its land.
+    pub(crate) fn map_names(&self, filter: &SelectionState) -> MapNamesSource {
         let names = match self.current_map_mode {
             MapMode::Religion => self.category_names(
-                selection,
+                filter,
                 |_, location| location.religion,
                 MapNameText::Religion,
             ),
             MapMode::Markets => self.category_names(
-                selection,
+                filter,
                 |idx, location| {
                     if self.location_terrain(idx).is_water() {
                         return None;
@@ -29,11 +29,11 @@ impl<'bump> Eu5Workspace<'bump> {
                     let center = self.gamestate.market_manager.get(market)?.center;
                     let center = self.gamestate.locations.get(center)?;
                     // A market is in scope by its center, as in the list of markets.
-                    (selection.is_empty() || selection.contains(center)).then_some(center)
+                    (filter.is_empty() || filter.contains(center)).then_some(center)
                 },
                 MapNameText::Market,
             ),
-            _ => self.realm_names(selection),
+            _ => self.realm_names(filter),
         };
         // A name stands on the main body of its land, so that an enclave or
         // land overseas does not stretch it across land of another realm.
@@ -62,14 +62,14 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     /// The categories of the land in scope, the largest first. A category
-    /// that the selection only touches is named for that land only.
+    /// that the filter only touches is named for that land only.
     fn category_names<K: Copy + Ord>(
         &self,
-        selection: &SelectionState,
+        filter: &SelectionState,
         category_of: impl Fn(LocationIdx, &eu5save::models::Location<'_>) -> Option<K>,
         text: impl Fn(K) -> MapNameText,
     ) -> Vec<(MapNameText, Vec<ColorIdx>)> {
-        let mut groups = self.land_by(selection, category_of);
+        let mut groups = self.land_by(filter, category_of);
         // Locations come in order, so the first one breaks a tie the same way each time.
         groups.sort_by_key(|(_, locations)| (Reverse(locations.len()), locations[0]));
         groups
@@ -81,12 +81,12 @@ impl<'bump> Eu5Workspace<'bump> {
     /// The realms of the map date. The players come first, then the great
     /// powers, each by rank, then the realms with the most land. A past date
     /// has no ranks, because the save keeps only the ranks of the save date.
-    fn realm_names(&self, selection: &SelectionState) -> Vec<(MapNameText, Vec<ColorIdx>)> {
+    fn realm_names(&self, filter: &SelectionState) -> Vec<(MapNameText, Vec<ColorIdx>)> {
         let on_save_date = self.is_timeline_live();
         let players: FnvHashSet<CountryIdx> = self.players().map(|player| player.country).collect();
 
-        // With a selection, a realm is named for its land in the selection.
-        let land = self.land_by(selection, |idx, _| {
+        // With a filter, a realm is named for its land in the filter.
+        let land = self.land_by(filter, |idx, _| {
             let owner = self.owner_at_timeline_date(idx);
             (!owner.is_dummy()).then_some(owner)
         });

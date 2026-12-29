@@ -621,6 +621,7 @@ impl LocationBitset {
     }
 }
 
+#[derive(Debug)]
 pub struct Drain<'a> {
     words: &'a mut [u64],
     word_idx: usize,
@@ -1153,7 +1154,7 @@ mod tests {
 
         let too_wide = world_from_halves(vec![0; 32768], vec![1; 32768], 32768);
         let built = std::panic::catch_unwind(|| too_wide.build_spatial_index());
-        assert!(built.is_err());
+        built.unwrap_err();
     }
 
     #[test]
@@ -1203,22 +1204,22 @@ mod tests {
 
         let mut builder = SpatialIndexBuilder::new(size);
         builder.push(top);
-        assert!(std::panic::catch_unwind(|| builder.finish()).is_err());
+        std::panic::catch_unwind(|| builder.finish()).unwrap_err();
 
         let mut builder = SpatialIndexBuilder::new(size);
         let out_of_order = std::panic::catch_unwind(move || builder.push(bottom));
-        assert!(out_of_order.is_err());
+        out_of_order.unwrap_err();
 
         let mut builder = SpatialIndexBuilder::new(size);
         builder.push(world.as_rows());
         let extra = std::panic::catch_unwind(move || builder.push(top));
-        assert!(extra.is_err());
+        extra.unwrap_err();
 
         let rows = world.as_rows();
         let partial_row = std::panic::catch_unwind(|| {
             WorldRows::new(0, &rows.west()[..3], &rows.east()[..3], rows.width())
         });
-        assert!(partial_row.is_err());
+        partial_row.unwrap_err();
     }
 
     #[test]

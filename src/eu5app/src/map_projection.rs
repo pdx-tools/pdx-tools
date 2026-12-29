@@ -3,6 +3,7 @@ use crate::{SaveCheckSummer, subject_color, timeline::CountryIdentities};
 use eu5save::hash::FxHashMap;
 use eu5save::models::{CountryId, Gamestate, Location, LocationId, Locations, Metadata};
 use pdx_map::GpuColor;
+use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, io::Write};
 
 pub const FRACTION_SCALE: f64 = u16::MAX as f64;
@@ -68,9 +69,7 @@ impl Metric {
             Metric::RgoLevel => location.rgo_level,
             Metric::Wealth => location.possible_tax,
             Metric::UnrealizedTaxBase => (location.possible_tax - location.tax).max(0.0),
-            Metric::PopulationGrowth => {
-                crate::population::location_reproduction_rate(game, location)
-            }
+            Metric::PopulationGrowth => crate::population::location_natural_rate(game, location),
         }
     }
 }
@@ -326,7 +325,19 @@ impl MapProjection {
     }
 }
 
-pub fn world_summary(game: &Gamestate<'_>) -> crate::insights::WorldSummary {
+/// The size of the owned world at the save date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, bitcode::Encode, bitcode::Decode)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct WorldSummary {
+    /// Owned locations.
+    pub location_count: u32,
+    /// Countries that own at least one location.
+    pub country_count: u32,
+    pub total_population: u32,
+}
+
+pub fn world_summary(game: &Gamestate<'_>) -> WorldSummary {
     let mut owners = std::collections::HashSet::new();
     let mut location_count = 0u32;
     let mut total_population = 0u32;
@@ -339,7 +350,7 @@ pub fn world_summary(game: &Gamestate<'_>) -> crate::insights::WorldSummary {
         location_count += 1;
         total_population += game.location_population(loc) as u32;
     }
-    crate::insights::WorldSummary {
+    WorldSummary {
         location_count,
         country_count: owners.len() as u32,
         total_population,
@@ -471,7 +482,7 @@ pub fn extract(game: &Gamestate<'_>) -> Result<MapProjection, MapProjectionError
         religions.row(id.value(), || {
             [game
                 .religion_manager
-                .lookup(id)
+                .get(id)
                 .map(|r| GpuColor::from(r.color.0).packed())
                 .unwrap_or(GpuColor::DEBUG.packed())]
         })
@@ -535,7 +546,7 @@ pub fn extract(game: &Gamestate<'_>) -> Result<MapProjection, MapProjectionError
                 .get(id)
                 .and_then(|idx| game.countries.index(idx).data())
                 .and_then(|c| c.primary_religion)
-                .filter(|id| game.religion_manager.lookup(*id).is_some());
+                .filter(|id| game.religion_manager.get(*id).is_some());
             // The table keeps the religion ID, and the religion gets a row.
             if let Some(primary) = primary {
                 religion(primary)?;

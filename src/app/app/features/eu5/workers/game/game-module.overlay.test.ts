@@ -2,12 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Eu5Snapshot } from "../../history/analysisTypes";
 import { serveFrames } from "@/features/campaign/analysis/framePort";
 import type { GradientConfig } from "@/wasm/wasm_eu5";
-import type { LocationClickChangeEvent, LocationHoverChangeEvent } from "../map/map-module";
-import type { BoxSelectCommitEvent } from "../../types/box-select";
+import type { LocationClickChangeEvent, LocationHoverChangeEvent } from "@/features/map/map-module";
+import type { BoxSelectCommitEvent } from "@/features/map/boxSelect";
 
 const mocks = vi.hoisted(() => ({
   app: {} as Record<string, ReturnType<typeof vi.fn> | (() => unknown)>,
   map: {
+    describeWorld: vi.fn(),
     syncSave: vi.fn(),
     syncMapData: vi.fn(),
     syncGroupingTable: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("@/wasm/wasm_eu5", () => ({
   default: async () => ({ memory: { buffer: new ArrayBuffer(0) } }),
   set_tokens: vi.fn(),
   setup_eu5_wasm: vi.fn(),
+  map_settings: vi.fn(),
   palette_stops: () => [],
   SaveLoader: {
     open: async () => ({
@@ -97,8 +99,9 @@ beforeEach(() => {
     handle_location_hover: vi.fn(),
     get_hover_data: vi.fn(),
     click: vi.fn(change),
+    is_map_scoped: () => false,
     clear_focus_or_selection: vi.fn(change),
-    change_selection: vi.fn(change),
+    change_area: vi.fn(change),
   };
   mocks.map.syncSave.mockResolvedValue(undefined);
   mocks.map.syncMapData.mockResolvedValue(undefined);
@@ -182,7 +185,7 @@ it("keeps hover, click and box select away from the save during a preview", asyn
   input.click(click);
 
   expect(mocks.app.handle_location_hover).not.toHaveBeenCalled();
-  expect(mocks.app.change_selection).not.toHaveBeenCalled();
+  expect(mocks.app.change_area).not.toHaveBeenCalled();
   expect(mocks.app.click).not.toHaveBeenCalled();
   expect(onClick).toHaveBeenCalledExactlyOnceWith(click);
 
@@ -192,13 +195,12 @@ it("keeps hover, click and box select away from the save during a preview", asyn
   expect(onClick).toHaveBeenCalledOnce();
 });
 
-it("names the whole map for a recording, whatever the player selects meanwhile", async () => {
-  const { save, input } = await open();
+it("names the whole map for a recording, whatever the player filters meanwhile", async () => {
+  const { save } = await open();
   const shown = () => mocks.map.syncMapData.mock.lastCall?.[0].names.names[0].text;
-  input.click({ kind: "update", locationIdx: 1, modifiers: 0 });
-  expect(shown()).toBe("selected");
   await save.setRecording(true);
   expect(shown()).toBe("all");
+  mocks.app.is_map_scoped = () => true;
   await save.clearFocusOrSelection();
   expect(shown()).toBe("all");
   await save.setRecording(false);

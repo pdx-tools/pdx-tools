@@ -2,6 +2,7 @@
 //! columns. Text labels are interned in per-snapshot dictionaries and shared
 //! across snapshots in the store.
 
+use crate::map_measurements::{great_power_points_recorded, great_power_rank};
 use crate::population::POP_SIZE_SCALE;
 use campaign_analysis::{
     ColumnError, Columns, DecodeError, Decoder, Encoder, NullableColumn, PayloadError, PrefixKey,
@@ -579,7 +580,7 @@ impl Analytics {
         let mut market_centers = HashMap::<MarketId, LocationId>::new();
         let mut seen_centers = HashSet::<LocationId>::new();
         let mut raw_market_goods = BTreeMap::<(&str, MarketId), MarketGoodValues>::new();
-        for (market_id, market) in game.market_manager.database.iter_with_id() {
+        for (market_id, market) in game.market_manager.database.iter() {
             if game.locations.get(market.center).is_none() || !seen_centers.insert(market.center) {
                 continue;
             }
@@ -593,7 +594,8 @@ impl Analytics {
                 raw_market_goods.insert(
                     (good.good.to_str(), market_id),
                     MarketGoodValues {
-                        price: finite_f32(good.price),
+                        // The parser gives 0 where the save has no price.
+                        price: finite_f32(good.price).filter(|&price| price > 0.0),
                         total_taken: finite_f32(good.total_taken),
                         supply: finite_f32(good.supply),
                         demand: finite_f32(good.demand),
@@ -603,6 +605,7 @@ impl Analytics {
             }
         }
 
+        let points_recorded = great_power_points_recorded(game);
         let mut totals = BTreeMap::<CountryId, CountryAccumulator<'_>>::new();
         // Sum the breakdowns by the save's own keys, and look up their text
         // once per key at the end. A text key costs a string comparison at
@@ -634,7 +637,7 @@ impl Analytics {
                         .and_then(finite)
                         .unwrap_or(0.0),
                     great_power_rank: data
-                        .and_then(|d| (d.great_power_rank > 0).then_some(d.great_power_rank)),
+                        .and_then(|country| great_power_rank(country, points_recorded)),
                     ..Default::default()
                 }
             });
@@ -642,12 +645,12 @@ impl Analytics {
             let mut location_pop = 0.0;
             location_religions.clear();
             for &id in location.population.pops {
-                let Some(pop) = game.population.database.lookup(id) else {
+                let Some(pop) = game.population.database.get(id) else {
                     continue;
                 };
                 let size = (pop.size * POP_SIZE_SCALE).floor();
                 location_pop += size;
-                if game.religion_manager.lookup(pop.religion).is_some() {
+                if game.religion_manager.get(pop.religion).is_some() {
                     let size = finite(size).unwrap_or(0.0);
                     if size > 0.0 {
                         match location_religions
@@ -788,7 +791,7 @@ impl Analytics {
         // Key the breakdowns by text. Two save keys with one text add up.
         let mut religion_texts = BTreeMap::<(CountryId, &str), f64>::new();
         for ((country, id), size) in religions {
-            if let Some(religion) = game.religion_manager.lookup(id) {
+            if let Some(religion) = game.religion_manager.get(id) {
                 *religion_texts
                     .entry((country, religion.key.to_str()))
                     .or_default() += size;

@@ -177,7 +177,7 @@ dependencies = [
 [[package]]
 name = "arena-serde"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "arena-serde-derive",
  "bumpalo",
@@ -187,7 +187,7 @@ dependencies = [
 [[package]]
 name = "arena-serde-derive"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -616,7 +616,7 @@ dependencies = [
 [[package]]
 name = "ck3save"
 version = "0.4.3"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "jomini",
  "serde",
@@ -1108,7 +1108,6 @@ dependencies = [
  "base64 0.23.1",
  "bitcode",
  "csv",
- "erased-serde",
  "eu4-achievements",
  "eu4game-data",
  "eu4save",
@@ -1122,7 +1121,6 @@ dependencies = [
  "regex",
  "rstest",
  "serde",
- "serde_path_to_error",
  "thiserror 2.0.21",
  "tracing",
  "tsify",
@@ -1136,7 +1134,7 @@ version = "0.1.0"
 [[package]]
 name = "eu4save"
 version = "0.8.2"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "flate2",
  "jomini",
@@ -1178,32 +1176,13 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tsify",
- "walkdir 3.1.1",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "eu5native"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "bumpalo",
- "clap",
- "eu5app",
- "eu5save",
- "image",
- "nu-ansi-term",
- "pdx-map",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "winit",
 ]
 
 [[package]]
 name = "eu5save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "arena-serde",
  "bumpalo",
@@ -1655,7 +1634,7 @@ checksum = "9040319a6910b901d5d49cbada4a99db52836a1b63228a05f7e2b7f8feef89b1"
 [[package]]
 name = "hoi4save"
 version = "0.4.0"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "jomini",
  "serde",
@@ -1917,7 +1896,7 @@ dependencies = [
 [[package]]
 name = "imperator-save"
 version = "0.4.2"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "jomini",
  "serde",
@@ -3081,6 +3060,7 @@ dependencies = [
  "clap",
  "eu4app",
  "eu4game",
+ "eu4game-data",
  "eu4save",
  "image",
  "pdx-assets",
@@ -3099,11 +3079,16 @@ dependencies = [
  "bitcode",
  "bytemuck",
  "futures-channel",
+ "image",
+ "pdx-zstd",
+ "rawzip",
  "serde",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
  "wasm-bindgen",
  "wgpu",
+ "winit",
 ]
 
 [[package]]
@@ -4818,7 +4803,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "vic3save"
 version = "0.1.0"
-source = "git+https://github.com/rakaly/jomini.git#c94a04f4ec345b09f667edcec07d0076eb768d56"
+source = "git+https://github.com/rakaly/jomini.git#79b65e3316bec69b76810774e462fa6ad680de00"
 dependencies = [
  "getrandom 0.3.4",
  "jomini",
@@ -4992,12 +4977,11 @@ name = "wasm-ck3"
 version = "0.1.0"
 dependencies = [
  "ck3save",
- "pdx-tokens",
- "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5036,14 +5020,28 @@ dependencies = [
  "eu4game",
  "eu4save",
  "js-sys",
- "pdx-tokens",
  "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "tsify",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
+]
+
+[[package]]
+name = "wasm-eu4-diagnostics"
+version = "0.1.0"
+dependencies = [
+ "erased-serde",
+ "eu4save",
+ "jomini",
+ "pdx-tokens",
+ "pdx-zstd",
+ "serde",
+ "serde_path_to_error",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -5065,6 +5063,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5076,27 +5075,11 @@ dependencies = [
  "bumpalo",
  "eu5save",
  "jomini",
- "pdx-tokens",
  "pdx-zstd",
  "rawzip",
  "wasm-bindgen",
  "wasm-pdx-core",
- "web-sys",
-]
-
-[[package]]
-name = "wasm-eu5-map"
-version = "0.1.0"
-dependencies = [
- "eu5app",
- "eu5save",
- "js-sys",
- "pdx-map",
- "tsify",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-pdx-core",
- "wasm-pdx-map",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5105,12 +5088,11 @@ name = "wasm-hoi4"
 version = "0.1.0"
 dependencies = [
  "hoi4save",
- "pdx-tokens",
- "pdx-zstd",
  "serde",
  "tsify",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5119,12 +5101,11 @@ name = "wasm-imperator"
 version = "0.1.0"
 dependencies = [
  "imperator-save",
- "pdx-tokens",
- "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 
@@ -5165,7 +5146,18 @@ dependencies = [
  "tsify",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-pdx-core",
  "web-sys",
+]
+
+[[package]]
+name = "wasm-tokens"
+version = "0.1.0"
+dependencies = [
+ "jomini",
+ "pdx-tokens",
+ "pdx-zstd",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -5173,14 +5165,13 @@ name = "wasm-vic3"
 version = "0.1.0"
 dependencies = [
  "jomini",
- "pdx-tokens",
- "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",
  "tsify",
  "vic3save",
  "wasm-bindgen",
  "wasm-pdx-core",
+ "wasm-tokens",
  "web-sys",
 ]
 

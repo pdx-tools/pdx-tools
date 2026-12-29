@@ -247,9 +247,8 @@ fn main() {
     let mut ws = Eu5Workspace::new(game, Arc::new(game_data));
     s.end();
     let s = stage("grouping table");
-    let table = ws.build_grouping_table();
+    let groups = ws.build_grouping_table();
     s.end();
-    let groups: Vec<u32> = table.iter().map(|(_, g)| g.raw()).collect();
     let arrays: &[u32] = ws.location_arrays().as_data();
     eprintln!(
         "  grouping digest={:016x} location arrays digest={:016x}",
@@ -322,10 +321,13 @@ fn main() {
             digest(&json)
         );
 
-        let s = stage("political scoreboard");
-        let scoreboard = presenter.political_world_scoreboard();
+        let s = stage("country, location and pop tables");
+        let people = (
+            presenter.country_table().id.len(),
+            presenter.location_table().location.len(),
+            presenter.pop_table().people.len(),
+        );
         s.end();
-        let json = serde_json::to_vec(&scoreboard).unwrap();
-        eprintln!("  scoreboard digest={:016x}", digest(&json));
+        eprintln!("  rows={people:?}");
     }
 }

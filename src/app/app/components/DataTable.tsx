@@ -56,7 +56,6 @@ const usePageSize = () => usePaginationStore((state) => state.pageSize);
 const usePaginationActions = () => usePaginationStore((state) => state.setPageSize);
 
 type DataTableProps<TData extends RowData> = {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   columns: AppColumnDef<TData, any>[];
   data: TData[];
   pagination?: boolean;
@@ -260,7 +259,6 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
                   <Table.Head
                     colSpan={header.colSpan}
                     className={cx(
-                      // eslint-disable-next-line @typescript-eslint/no-explicit-any
                       (header.column.columnDef?.meta as any)?.headClassName,
                       header.colSpan > 1 && "border-r border-l text-center dark:border-gray-600",
                       enableColumnReordering && "relative",
@@ -501,7 +499,6 @@ function footerClassName(className: unknown): string | undefined {
 function cellClassName<TData extends RowData>(cell: AppCell<TData, unknown>): string | undefined {
   let cz = "";
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const className = (cell.column.columnDef?.meta as any)?.className;
   if (typeof className === "function") {
     // Don't add sorted clsas name if the controller

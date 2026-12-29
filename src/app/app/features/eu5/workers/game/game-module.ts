@@ -1,54 +1,40 @@
 import type { Eu5Snapshot, Eu5SnapshotDescriptor } from "../../history/analysisTypes";
 import { LatestRequest } from "../../history/latestRequest";
 import { FrameReader } from "@/features/campaign/analysis/framePort";
-import { captureSelection, clickChange, restoreCampaignView } from "./restoreCampaignView";
+import { clickChange, restoreCampaignView } from "./restoreCampaignView";
 import type { Eu5Carry } from "../../campaignCarry";
 import { fetchOk } from "@/lib/fetch";
-import type { Eu5MapHoverTarget } from "../../useEu5MapHoverTarget";
 import type {
-  Eu5MapEndpoint,
+  MapEndpoint,
   LocationClickChangeEvent,
   LocationHoverChangeEvent,
   MapDataSync,
   MapNames,
-} from "../map/map-module";
-import type { BoxSelectCommitEvent } from "../../types/box-select";
+  CanvasPoint,
+} from "@/features/map/map-module";
+import type { BoxSelectCommitEvent } from "@/features/map/boxSelect";
+import { drawScreenshotCaption } from "./screenshotCaption";
 import { eu5SaveFileUrl } from "../../store/types";
 import type { Eu5ParsedSave } from "../../store/types";
 import { timeAsync, timeSync } from "@/lib/timeit";
 import { streamGamestate } from "@/lib/gamestate_stream";
-import { findCarriedCountry } from "../../carriedCountry";
-import type { CountryIdentity } from "../../carriedCountry";
+import { fold } from "@/lib/fold";
 import init, * as wasm_eu5 from "../../../../wasm/wasm_eu5";
+import type { Columns, Scope, TableName, Tables } from "../../tables/types";
 import type {
-  SelectionKind,
+  CountryDetail,
+  MarketGoodDetail,
+  PriceHistory,
+  FilterSubjectData,
   SelectionOp,
-  SelectionTargetData,
+  UiCountryId,
   MapMode,
+  MapSubjectData,
   DisplayData,
+  LastingFilter,
   GradientConfig,
   GradientPalette,
-  StateEfficacyInsightData,
   SelectionSummaryData,
-  CountryPopulationProfile,
-  CountryProfile,
-  MarketProfile,
-  LocationProfile,
-  MarketProductionLocationSummary,
-  DevelopmentInsightData,
-  WealthInsightData,
-  WealthScope,
-  UnrealizedTaxBaseInsightData,
-  UnrealizedTaxBaseScope,
-  MarketInsightData,
-  ScopedGoodSummary,
-  PopulationInsightData,
-  PopulationGrowthInsightData,
-  BuildingLevelsInsightData,
-  ReligionInsightData,
-  RgoInsightData,
-  ControlInsightData,
-  PoliticalWorldScoreboard,
   Eu5DateComponents,
   TimelineChange,
   TimelineData,
@@ -120,9 +106,33 @@ function openBundles(source: GameBundleSource): OpenedBundles {
   return opened;
 }
 
+/**
+ * What changed the selection, when a command did not: a new date or map mode, which can leave its
+ * land as it was, or a press on the map.
+ */
+export type SelectionCause =
+  | { kind: "view"; hasNewLand: boolean }
+  | { kind: "press"; at: CanvasPoint };
+
+export type SelectionListener = (
+  data: SelectionSummaryData,
+  gradient?: GradientConfig,
+  cause?: SelectionCause,
+) => void | Promise<void>;
+
+/** A figure of each market, which the map shows in place of the markets' own colors */
+export interface MarketTones {
+  /** The keys of the markets. Land of any other is gray, as land that nobody owns. */
+  markets: Uint32Array;
+  /** Packed, one for each market */
+  colors: Uint32Array;
+  /** What a picture of the map says of it */
+  caption: Pick<wasm_eu5.ScreenshotOverlayData, "title" | "body">;
+}
+
 type MapEvents = {
   hover: (event: LocationHoverChangeEvent) => void;
-  click: (event: LocationClickChangeEvent) => void;
+  click: (event: LocationClickChangeEvent, at: CanvasPoint) => void;
   boxSelect: (event: BoxSelectCommitEvent) => Promise<void>;
 };
 
@@ -163,8 +173,14 @@ function closeSave() {
 
 type SearchIndexes = {
   countries: ReturnType<wasm_eu5.Eu5App["get_countries"]>["countries"];
-  locations: ReturnType<wasm_eu5.Eu5App["get_locations"]>["locations"];
+  /** What a query finds, by its folded texts: the countries with land, and all locations */
+  entries: { country: SearchEntry[]; location: SearchEntry[] };
 };
+type SearchEntry = { result: SearchResult; name: string; tag?: string };
+export type SearchResult =
+  | { kind: "country"; id: UiCountryId; name: string; tag: string }
+  | { kind: "location"; id: number; name: string };
+
 // Indexes follow their parsed save without preventing eviction.
 const indexes = new WeakMap<wasm_eu5.Eu5App, SearchIndexes>();
 
@@ -178,16 +194,78 @@ function mapNames(app: wasm_eu5.Eu5App, all: boolean): MapNames {
   }
 }
 
+/** Copy every column of a table out of wasm memory, and free the table there. */
+function readColumns<T extends { free: () => void }>(table: T): Columns<T> {
+  try {
+    const getters = Object.entries(
+      Object.getOwnPropertyDescriptors(Object.getPrototypeOf(table) as T),
+    ).filter(([, property]) => property.get);
+    const columns = Object.fromEntries(
+      getters.map(([name]) => [name, table[name as keyof T] as unknown]),
+    );
+    const buffers = Object.values(columns).filter(ArrayBuffer.isView);
+    return transfer(
+      columns as Columns<T>,
+      buffers.map((column) => column.buffer as ArrayBuffer),
+    );
+  } finally {
+    table.free();
+  }
+}
+
+const readTable: { [K in TableName]: (app: wasm_eu5.Eu5App) => Tables[K] } = {
+  countries: (app) => readColumns(app.country_table()),
+  locations: (app) => readColumns(app.location_table()),
+  pops: (app) => readColumns(app.pop_table()),
+  buildings: (app) => readColumns(app.building_table()),
+  trade: (app) => readColumns(app.trade_table()),
+  countryGoods: (app) => readColumns(app.country_goods_table()),
+  records: (app) => readColumns(app.record_table()),
+  ownership: (app) => readColumns(app.ownership_table()),
+  populationChange: (app) => readColumns(app.population_change_table()),
+  flows: (app) => readColumns(app.flow_table()),
+  wars: (app) => app.wars(),
+  hegemons: (app) => app.hegemons(),
+};
+
 function searchIndexes(app: wasm_eu5.Eu5App) {
   let index = indexes.get(app);
   if (!index) {
+    const { countries } = timeSync("Build country index", () => app.get_countries());
+    const { locations } = timeSync("Build location index", () => app.get_locations());
     index = {
-      countries: timeSync("Build country index", () => app.get_countries().countries),
-      locations: timeSync("Build location index", () => app.get_locations().locations),
+      countries,
+      entries: {
+        // A country without land has nothing to select on the map.
+        country: countries
+          .filter(({ landed }) => landed)
+          .map(({ country: { name }, id, tag }) => ({
+            result: { kind: "country", id, name, tag },
+            name: fold(name),
+            tag: fold(tag),
+          })),
+        location: locations.map(({ location: { key: id, name } }) => ({
+          result: { kind: "location", id, name },
+          name: fold(name),
+        })),
+      },
     };
     indexes.set(app, index);
   }
   return index;
+}
+
+/** An exact tag or name comes first, then the names that start with the query. */
+function find(entries: readonly SearchEntry[], wanted: string): SearchResult[] {
+  const exact: SearchResult[] = [];
+  const starts: SearchResult[] = [];
+  const contains: SearchResult[] = [];
+  for (const { result, name, tag } of entries) {
+    if (name === wanted || tag === wanted) exact.push(result);
+    else if (name.startsWith(wanted)) starts.push(result);
+    else if (name.includes(wanted) || tag?.includes(wanted)) contains.push(result);
+  }
+  return [...exact, ...starts, ...contains];
 }
 
 let workQueue: Promise<unknown> = Promise.resolve();
@@ -310,7 +388,7 @@ const loadSaveInner = async (
   const app = await parseApp(saveData, gameBundle, onProgress, async (workspace) => {
     if (!hold) {
       map
-        .open_view(workspace.opening_view())
+        .openView(workspace.opening_location())
         .catch((error: unknown) => console.warn("Failed to open the map view", error));
       await syncSave(workspace);
     }
@@ -319,13 +397,14 @@ const loadSaveInner = async (
   let held = hold;
 
   // Search indexes belong only to the currently open save.
-  const { countries: countryIndex, locations: locationIndex } = searchIndexes(app);
+  const { entries } = searchIndexes(app);
 
   // Render each palette into a CSS gradient string once. The palette stops
   // come from Rust (single source of truth with the shader); the FE only ever
   // sees opaque CSS strings keyed by palette tag.
   const paletteGradients: Record<GradientPalette, string> = {
     eu5: paletteToCss("eu5"),
+    change: paletteToCss("change"),
   };
 
   const cloneBuffer = (buffer: { ptr(): number; len(): number }) => {
@@ -341,25 +420,31 @@ const loadSaveInner = async (
     );
     return map.syncMapData(transfer(data, buffers));
   };
-  /** A film does not show the selection, so its names are not only of that. */
+  /** A film does not show the filter, so its names are not only of that. */
   let recording = false;
+  /** Whether the names that the map has are only those of its scope. */
+  let namesScoped = false;
+  const currentNames = () => {
+    namesScoped = app.is_map_scoped();
+    return mapNames(app, recording);
+  };
   // The first sync had no names, because the save's text was not loaded yet.
   // A held save gets its names when it shows.
-  if (!held) void syncMapData({ names: mapNames(app, recording) });
+  if (!held) void syncMapData({ names: currentNames() });
 
   const syncFlagData = () => syncMapData({ flags: cloneBuffer(app.location_flag_data()) });
 
-  const syncChangedData = (change: MapChangeData) => {
+  const syncChangedData = (change: MapChangeData, { names = true } = {}) => {
     // A held save shows nothing yet, and `show` sends all of it.
     if (held || (!change.colorsChanged && !change.flagsChanged)) {
       return Promise.resolve();
     }
-    // New colors or flags come with a new date, mode or selection, which
-    // can change the names. They go together, so that they show on one frame.
+    // A new date, mode or filter can change the names. They go with the
+    // colors and flags, so that they show on one frame.
     return syncMapData({
       colors: change.colorsChanged ? cloneBuffer(app.location_color_data()) : undefined,
       flags: change.flagsChanged ? cloneBuffer(app.location_flag_data()) : undefined,
-      names: mapNames(app, recording),
+      names: names ? currentNames() : undefined,
     });
   };
 
@@ -378,14 +463,18 @@ const loadSaveInner = async (
   // Push selection state and the gradient produced by the most recent mutation
   // back to the UI. `gradient` is undefined when the mode produces no gradient
   // (e.g. political, markets, religion).
-  const pushSelection = (gradient?: GradientConfig, fromTimeline?: boolean) =>
-    selectionCallback?.(app.get_selection_summary(), gradient, fromTimeline);
+  const pushSelection = (gradient?: GradientConfig, cause?: SelectionCause) =>
+    selectionCallback?.(app.get_selection_summary(), gradient, cause);
 
   // Run a selection mutation, sync GPU buffers, and push the new state. The
   // push has its own channel, so wait for it: a caller that awaits a command
   // then reads the new selection.
-  const afterMutation = async (change: MapChangeData) => {
-    await Promise.all([syncChangedData(change), pushSelection(change.gradient ?? undefined)]);
+  const afterMutation = async (change: MapChangeData, cause?: SelectionCause) => {
+    await Promise.all([
+      // A pick leaves the names as they are, and to place them again has a cost.
+      syncChangedData(change, { names: app.is_map_scoped() !== namesScoped }),
+      pushSelection(change.gradient ?? undefined, cause),
+    ]);
   };
 
   const events: MapEvents = {
@@ -404,12 +493,12 @@ const loadSaveInner = async (
       syncFlagData();
     },
 
-    click: (event) => {
-      afterMutation(clickChange(app, event));
+    click: (event, at) => {
+      afterMutation(clickChange(app, event), { kind: "press", at });
     },
 
     boxSelect: (event) => {
-      const change = app.change_selection(event.operation, "locations", event.locationIdxs);
+      const change = app.change_area(event.operation, event.locationIdxs);
       // The map keeps the area highlight until these flags show. They include
       // the hover, so that the highlight does not go off for a frame.
       app.clear_highlights();
@@ -421,6 +510,7 @@ const loadSaveInner = async (
     },
   };
 
+  let marketCaption: MarketTones["caption"] | undefined;
   let frameSource: { id: string; reader: FrameReader<Eu5Snapshot> } | undefined;
   const opened: OpenSave = {
     events: held ? null : events,
@@ -452,7 +542,7 @@ const loadSaveInner = async (
     show: async (): Promise<void> => {
       if (!held || openSave !== opened) return;
       held = false;
-      await syncSave(app, mapNames(app, recording));
+      await syncSave(app, currentNames());
       if (openSave === opened) opened.events = events;
     },
     getMapLayoutKey: () => {
@@ -471,13 +561,16 @@ const loadSaveInner = async (
       const change = app.set_map_mode(mode);
       await syncAll(change);
       if (openSave !== opened) throw new DOMException("Save changed", "AbortError");
-      pushSelection(change.gradient ?? undefined);
+      pushSelection(change.gradient ?? undefined, {
+        kind: "view",
+        hasNewLand: change.selectionChanged,
+      });
       return change;
     },
-    /** The names of the whole map come, also with a selection, until the recording ends. */
+    /** The names of the whole map come, also with a filter, until the recording ends. */
     setRecording: (next: boolean) => {
       recording = next;
-      return syncMapData({ names: mapNames(app, recording) });
+      return syncMapData({ names: currentNames() });
     },
     getTimeline: (): TimelineData => {
       return app.get_timeline();
@@ -489,32 +582,27 @@ const loadSaveInner = async (
       // other; a move inside one mode repaints locations only.
       if (change.mapMode !== before) {
         await syncAll(change);
-        pushSelection(change.gradient ?? undefined);
+        pushSelection(change.gradient ?? undefined, {
+          kind: "view",
+          hasNewLand: change.selectionChanged,
+        });
       } else {
         // Push before the await, in order with the pushes of later clicks.
-        if (change.selectionChanged) pushSelection(change.gradient ?? undefined, true);
+        if (change.selectionChanged) {
+          pushSelection(change.gradient ?? undefined, { kind: "view", hasNewLand: true });
+        }
         // New owners regroup the locations for box selection.
         await (change.colorsChanged ? syncAll(change) : syncChangedData(change));
       }
       return change;
     },
-    getMapMode: () => {
-      return app.get_map_mode();
-    },
     getPaletteGradients: () => paletteGradients,
     getSaveMetadata: () => app.meta(),
-    canHighlightLocation: (locationId: number) => {
-      return app.can_highlight_location(locationId);
-    },
-    getOverlayData: () => {
-      return app.get_overlay_data();
-    },
-    getLocationArrays: (): Blob => {
-      const buffer = app.location_arrays();
-      const locationArray = new Uint32Array(wasm.memory.buffer, buffer.ptr(), buffer.len());
-      // Create a copy of the data since the original is tied to WASM memory
-      const dataArray = new Uint32Array(locationArray);
-      return new Blob([dataArray.buffer], { type: "application/octet-stream" });
+    drawScreenshotCaption: (fullResolution: boolean) => {
+      const { height } = wasm_eu5.map_settings();
+      const data = { ...app.get_overlay_data(), ...marketCaption };
+      const caption = drawScreenshotCaption(data, fullResolution, height);
+      return transfer(caption, [caption]);
     },
     melt: async (): Promise<Blob> => {
       // We re-read the save file so that we don't have to keep a potentially
@@ -525,174 +613,74 @@ const loadSaveInner = async (
     onHoverDisplayUpdate: (callback: (data: DisplayData) => void) => {
       hoverDisplayCallback = callback;
     },
-    onSelectionUpdate: (
-      callback: (
-        data: SelectionSummaryData,
-        gradient?: GradientConfig,
-        fromTimeline?: boolean,
-      ) => void,
-    ) => {
+    onSelectionUpdate: (callback: SelectionListener) => {
       selectionCallback = callback;
     },
-    changeSelection: (op: SelectionOp, kind: SelectionKind, ids: number[]) =>
-      afterMutation(app.change_selection(op, kind, Uint32Array.from(ids))),
+    changeFilter: (op: SelectionOp, subject: FilterSubjectData) =>
+      afterMutation(app.change_filter(op, subject)),
+    /** Take a part out, as if it was never asked for. */
+    dropFilterPart: (subject: FilterSubjectData) => afterMutation(app.drop_filter_part(subject)),
     setFocusedLocation: (locationIdx: number) =>
       afterMutation(app.set_focused_location(locationIdx)),
     clearFocus: () => afterMutation(app.clear_focus()),
     clearFocusOrSelection: () => afterMutation(app.clear_focus_or_selection()),
-    selectPlayers: () => afterMutation(app.select_players()),
+    selectPlayers: () => afterMutation(app.change_filter("replace", { kind: "players" })),
     clearSelection: () => afterMutation(app.clear_selection()),
-    highlightMapHoverTarget: (target: Eu5MapHoverTarget) => {
-      app.clear_highlights();
-      switch (target.kind) {
-        case "location":
-          app.highlight_location(target.locationIdx);
-          break;
-        case "country":
-          app.highlight_country(target.countryIdx);
-          break;
-        case "market":
-          app.highlight_market(target.marketId);
-          break;
-      }
+    highlightMapHoverTarget: (target: MapSubjectData) => {
+      app.highlight(target);
       return syncFlagData();
     },
     clearMapHoverHighlight: () => {
       app.clear_highlights();
       return syncFlagData();
     },
-    getStateEfficacy: (): StateEfficacyInsightData => {
-      return app.get_state_efficacy();
+    /** Show only these locations in full, or all with null, until the selection changes. */
+    narrowMap: (locationIdxs: Uint32Array | null) =>
+      syncChangedData(app.narrow_map(locationIdxs), { names: false }),
+    /** Paint the markets in these colors, or in their own with null, until the map mode changes. */
+    toneMarkets: (tones: MarketTones | null) => {
+      marketCaption = tones?.caption;
+      return syncChangedData(app.tone_markets(tones?.markets, tones?.colors), { names: false });
     },
+    /** Move the stroke of the selection to this subject, or give it back with null, until the selection changes. */
+    outline: (subject: MapSubjectData | null) =>
+      syncChangedData(app.outline(subject), { names: false }),
+    getTable: (name: TableName): Tables[TableName] =>
+      timeSync(`Read ${name} table`, () => readTable[name](app)),
+    getScope: (): Scope => readColumns(app.scope()),
+    getCountryDetail: (countryRow: number): CountryDetail => app.country_detail(countryRow),
+    getMarketGoodDetail: (marketRow: number, goodRow: number): MarketGoodDetail | null =>
+      app.market_good_detail(marketRow, goodRow) ?? null,
+    getPriceHistories: (marketRows: readonly number[]): PriceHistory[] =>
+      app.price_histories(Uint32Array.from(marketRows)),
 
-    getSelectionTarget: (): SelectionTargetData | null => app.selection_target() ?? null,
-    getCarriedSelection: () => captureSelection(app, countryIndex),
+    getLastingFilter: (): LastingFilter => app.lasting_filter(),
     restoreCampaignView: async (carry: Eu5Carry) => {
-      const restored = restoreCampaignView(app, countryIndex, carry);
+      const restored = restoreCampaignView(app, carry);
       await syncAll(restored.change);
       return restored;
     },
-    getCountryProfile: (countryIdx: number): CountryProfile | null => {
-      return timeSync("Get country profile", () => app.get_country_profile(countryIdx) ?? null);
-    },
-    getCountryPopulationProfile: (countryIdx: number): CountryPopulationProfile | null => {
-      return app.get_country_population_profile(countryIdx) ?? null;
-    },
-    getMarketProfile: (marketId: number): MarketProfile | null => {
-      return app.get_market_profile(marketId) ?? null;
-    },
-    getMarketGoodsProfile: (marketId: number): ScopedGoodSummary[] => {
-      return app.get_market_goods_profile(marketId);
-    },
-    getMarketLocationsProfile: (marketId: number): MarketProductionLocationSummary[] => {
-      return app.get_market_locations_profile(marketId);
-    },
-    getLocationProfile: (locationIdx: number): LocationProfile | null => {
-      return app.get_location_profile(locationIdx) ?? null;
-    },
 
-    getDevelopmentInsight: (): DevelopmentInsightData => {
-      return app.get_development_insight();
-    },
-    getWealthInsight: (): WealthInsightData => {
-      return app.get_wealth_insight();
-    },
-    getWealthScope: (): WealthScope => {
-      return app.get_wealth_scope();
-    },
-    getUnrealizedTaxBaseInsight: (): UnrealizedTaxBaseInsightData => {
-      return app.get_unrealized_tax_base_insight();
-    },
-    getUnrealizedTaxBaseScope: (): UnrealizedTaxBaseScope => {
-      return app.get_unrealized_tax_base_scope();
-    },
-    getMarketInsight: (): MarketInsightData => {
-      return app.get_market_insight();
-    },
-    getPopulationInsight: (): PopulationInsightData => {
-      return app.get_population_insight();
-    },
-    getPopulationGrowthInsight: (): PopulationGrowthInsightData => {
-      return app.get_population_growth_insight();
-    },
-    getBuildingLevelsInsight: (): BuildingLevelsInsightData => {
-      return app.get_building_levels_insight();
-    },
-    getReligionInsight: (): ReligionInsightData => {
-      return app.get_religion_insight();
-    },
-    getRgoInsight: (): RgoInsightData => {
-      return app.get_rgo_insight();
-    },
-    getControlInsight: (): ControlInsightData => {
-      return app.get_control_insight();
-    },
-    getPoliticalWorldScoreboard: (): PoliticalWorldScoreboard => {
-      return app.get_political_world_scoreboard();
-    },
-
-    searchEntities: (query: string) => {
-      const lower = query.toLowerCase();
-      const countries = countryIndex
-        .filter(
-          (c) =>
-            c.capital !== null &&
-            c.capital !== undefined &&
-            (c.country.name.toLowerCase().includes(lower) || c.tag.toLowerCase().includes(lower)),
-        )
-        .map((c) => ({
-          kind: "country" as const,
-          id: c.country.key,
-          name: c.country.name,
-          tag: c.tag,
-          locationIdx: c.capital!,
-        }));
-
-      const locations = locationIndex
-        .filter((entry) => entry.location.name.toLowerCase().includes(lower))
-        .map((entry) => ({
-          kind: "location" as const,
-          id: entry.location.key,
-          name: entry.location.name,
-          locationIdx: entry.location.key,
-        }));
-
-      return [...countries, ...locations].slice(0, 20);
-    },
-
-    getCountryIdentity: (countryIdx: number): CountryIdentity | null => {
-      const entry = countryIndex.find((c) => c.country.key === countryIdx);
-      return entry ? { id: entry.id, tag: entry.tag } : null;
-    },
-
-    findCountry: (country: CountryIdentity): number | null => {
-      return findCarriedCountry(countryIndex, country);
+    searchEntities: (query: string): SearchResult[] => {
+      const wanted = fold(query);
+      if (!wanted) return [];
+      return [...find(entries.country, wanted), ...find(entries.location, wanted)].slice(0, 20);
     },
 
     getLocationColorId: (locationIdx: number): number | null => {
       return app.center_at(locationIdx) ?? null;
     },
 
-    getSelectedLandGroups: () => app.selected_land_groups(),
-
-    getPoliticalDefaultCountryAnchor: (): number | null => {
-      return app.political_default_country_anchor() ?? null;
-    },
+    getSubjectLandGroups: () => app.subject_land_groups(),
   });
 };
 
-let mapEndpoint: Eu5MapEndpoint | null = null;
+let mapEndpoint: MapEndpoint | null = null;
 let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
-let selectionCallback:
-  | ((
-      data: SelectionSummaryData,
-      gradient?: GradientConfig,
-      fromTimeline?: boolean,
-    ) => void | Promise<void>)
-  | null = null;
+let selectionCallback: SelectionListener | null = null;
 
 export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
-  const map = wrap<Eu5MapEndpoint>(port);
+  const map = wrap<MapEndpoint>(port);
   mapEndpoint = map;
 
   // Keep input handlers stable while changing the active save.
@@ -702,7 +690,7 @@ export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
     }),
   );
   map.onLocationClickUpdate(
-    proxy((event) => (previewClick ? previewClick(event) : openSave?.events?.click(event))),
+    proxy((event, at) => (previewClick ? previewClick(event) : openSave?.events?.click(event, at))),
   );
   map.onBoxSelectCommit(
     proxy((event) => (previewClick ? undefined : openSave?.events?.boxSelect(event))),
@@ -710,4 +698,5 @@ export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
 
   await initialized;
   timeSync("Setup EU5 Wasm", () => wasm_eu5.setup_eu5_wasm(level));
+  void map.describeWorld(wasm_eu5.map_settings());
 }

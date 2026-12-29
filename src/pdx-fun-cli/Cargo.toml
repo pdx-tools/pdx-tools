@@ -8,14 +8,12 @@ publish = false
 name = "pdx-fun"
 path = "src/main.rs"
 
-[lints]
-workspace = true
-
 [dependencies]
 anyhow = { workspace = true }
 clap = { features = ["derive", "env"], workspace = true }
 eu4app = { workspace = true, features = ["embedded"] }
 eu4game = { workspace = true, default-features = false, features = ["embedded", "game-install"] }
+eu4game-data = { workspace = true }
 eu4save = { workspace = true, default-features = false, features = ["serialize"] }
 image = { workspace = true, features = ["png", "bmp"] }
 pdx-assets = { workspace = true }
@@ -25,3 +23,6 @@ rayon = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 walkdir = { workspace = true }
+
+[lints]
+workspace = true

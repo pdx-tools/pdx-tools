@@ -1,4 +1,5 @@
 use super::color::GpuColor;
+use crate::R16;
 use bytemuck::{Pod, Zeroable};
 
 /// An application specific unique identifier for a location. It is not used for
@@ -20,6 +21,22 @@ impl LocationId {
     }
 }
 
+/// What a location belongs to, such as a country or a market. An area selection
+/// takes in every location of the groups that it touches. The game chooses the
+/// numbers, which mean something only among the groups that it gives together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Pod, Zeroable)]
+#[repr(transparent)]
+pub struct GroupId(u32);
+
+impl GroupId {
+    /// The group of a location that is in none, such as unowned land
+    pub const NONE: Self = Self(u32::MAX);
+
+    pub fn new(id: u32) -> Self {
+        Self(id)
+    }
+}
+
 /// Bitfield flags for location state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Pod, Zeroable)]
 #[repr(transparent)]
@@ -28,17 +45,26 @@ pub struct LocationFlags(u32);
 impl LocationFlags {
     pub const NO_LOCATION_BORDERS: Self = Self(1 << 0); // Bit 0: opt out of location border drawing
     pub const HIGHLIGHTED: Self = Self(1 << 1); // Bit 1: location is highlighted
-    pub const FOCUSED: Self = Self(1 << 2); // Bit 2: location is the focused single tile
-    pub const DIMMED: Self = Self(1 << 3); // Bit 3: location is outside the active selection
+    /// Bit 2: location has the stroke of [`PICKED`](Self::PICKED) all round,
+    /// also where it meets the rest of the pick
+    pub const FOCUSED: Self = Self(1 << 2);
+    pub const DIMMED: Self = Self(1 << 3); // Bit 3: location is washed out, as land that a filter leaves out
     pub const PREVIEW: Self = Self(1 << 4); // Bit 4: location is inside a box-select drag
     pub const WATER: Self = Self(1 << 5); // Bit 5: location is water, so its edge with land is a coast
     pub const IMPASSABLE: Self = Self(1 << 6); // Bit 6: location is impassable terrain, which no one owns
     pub const UNOWNED: Self = Self(1 << 7); // Bit 7: location is land that no country owns
     pub const LAKE: Self = Self(1 << 8); // Bit 8: location is a lake, which has no coast
-    pub const SOFTENED: Self = Self(1 << 9); // Bit 9: location is selected, but another location has the focus
+    /// Bit 9: location is in the pick, which has a double stroke inside its
+    /// edge: the theme's ink, then its paper. Without a theme it is white,
+    /// then black.
+    pub const PICKED: Self = Self(1 << 9);
     pub const INTERACTION: Self = Self(
-        Self::HIGHLIGHTED.0 | Self::FOCUSED.0 | Self::DIMMED.0 | Self::PREVIEW.0 | Self::SOFTENED.0,
+        Self::HIGHLIGHTED.0 | Self::FOCUSED.0 | Self::DIMMED.0 | Self::PREVIEW.0 | Self::PICKED.0,
     );
+    /// The flags that decide the terrain class of a location, and so where
+    /// owner borders and coasts run. Matches `terrain_class` in shade.wgsl.
+    pub const TERRAIN: Self =
+        Self(Self::WATER.0 | Self::IMPASSABLE.0 | Self::UNOWNED.0 | Self::LAKE.0);
 
     #[inline]
     pub const fn new() -> Self {
@@ -69,6 +95,12 @@ impl LocationFlags {
     #[inline]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
+    }
+
+    /// The flags that are in both sets
+    #[inline]
+    pub const fn intersection(self, other: Self) -> Self {
+        Self(self.0 & other.0)
     }
 
     #[inline]
@@ -242,6 +274,12 @@ impl GpuLocationIdx {
     }
 }
 
+impl From<R16> for GpuLocationIdx {
+    fn from(location: R16) -> Self {
+        GpuLocationIdx(location.value())
+    }
+}
+
 /// A GPU-optimized data structure using fixed-size and indexed arrays
 #[derive(Debug, Default, Clone)]
 pub struct LocationArrays {
@@ -386,6 +424,7 @@ impl LocationArrays {
     }
 }
 
+#[derive(Debug)]
 pub struct LocationArraysIterMut<'a> {
     data: &'a mut LocationData,
     index: GpuLocationIdx,
@@ -410,6 +449,7 @@ impl<'a> LocationArraysIterMut<'a> {
     }
 }
 
+#[derive(Debug)]
 pub struct LocationState<'a> {
     data: &'a mut LocationData,
     index: GpuLocationIdx,
@@ -641,7 +681,7 @@ mod tests {
                 | LocationFlags::HIGHLIGHTED.bits()
                 | LocationFlags::FOCUSED.bits()
                 | LocationFlags::PREVIEW.bits()
-                | LocationFlags::SOFTENED.bits()
+                | LocationFlags::PICKED.bits()
         );
         assert!(!LocationFlags::INTERACTION.contains(LocationFlags::NO_LOCATION_BORDERS));
     }
@@ -651,12 +691,12 @@ mod tests {
         let colors = create_test_colors();
         let mut arrays = LocationArrays::from_locations(&colors);
 
-        // Set some primary colors
-        {
-            let mut iter = arrays.iter_mut();
-            let mut location = iter.next_location().unwrap();
-            location.set_primary_color(GpuColor::from_rgb(111, 222, 123));
-        }
+        // Set a primary color
+        arrays
+            .iter_mut()
+            .next_location()
+            .unwrap()
+            .set_primary_color(GpuColor::from_rgb(111, 222, 123));
 
         // Copy primary to secondary
         arrays.copy_primary_to_secondary();

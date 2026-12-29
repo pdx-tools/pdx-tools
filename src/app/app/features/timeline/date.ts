@@ -33,8 +33,14 @@ export function dayNumber(date: DateComponents): number {
   return date.year * DAYS_PER_YEAR + DAYS_BEFORE_MONTH[date.month] + (date.day - 1);
 }
 
+/** The year of a day number */
+export const yearOf = (dayNumber: number) => Math.floor(dayNumber / DAYS_PER_YEAR);
+
+/** The day number of the first of January */
+export const startOfYear = (year: number) => year * DAYS_PER_YEAR;
+
 export function dateFromDayNumber(dayNumber: number): DateComponents {
-  const year = Math.floor(dayNumber / DAYS_PER_YEAR);
+  const year = yearOf(dayNumber);
   let remainder = dayNumber - year * DAYS_PER_YEAR;
   let month = 1;
   while (month < 12 && remainder >= DAYS_IN_MONTH[month]) {
@@ -98,4 +104,25 @@ export function parseDate(text: string): DateComponents | null {
 /** `1346 Jun 26`: year first, the order the timeline readout shows. */
 export function formatLongDate(date: DateComponents): string {
   return `${date.year} ${MONTH_ABBR[date.month]} ${date.day}`;
+}
+
+const MONTH_NAMES = [
+  "",
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** `26 June 1346`: the date as a plate's date block prints it. */
+export function formatPlateDate(date: DateComponents): string {
+  return `${date.day} ${MONTH_NAMES[date.month]} ${date.year}`;
 }

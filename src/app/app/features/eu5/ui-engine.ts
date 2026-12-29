@@ -1,6 +1,7 @@
-import type { CarriedSelection, Eu5Carry } from "./campaignCarry";
+import type { MapTheme } from "@/components/atlas/colorScheme";
+import type { Eu5Carry } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
-import type { LocationClickChangeEvent } from "./workers/map/map-module";
+import type { LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type {
   BoxSelectOverlayRect,
   CursorHint,
@@ -38,9 +39,10 @@ import type {
 } from "@/features/timeline/controller";
 import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
-import { fetchOk } from "@/lib/fetch";
-import type { MapMode, WorldSummary, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
-import type { WasmViewportInsets } from "@/wasm/wasm_eu5_map";
+import { download } from "@/lib/download";
+import type { DownloadProgress } from "@/lib/download";
+import type { MapMode, Eu5DateComponents, Eu5PlayerData, LastingFilter } from "@/wasm/wasm_eu5";
+import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";
@@ -135,6 +137,8 @@ export interface AppState {
   selectionRevision: number;
   /** Bumps when the user changes the selection, not when the timeline moves it. */
   userSelectionRevision: number;
+  /** Where on the canvas a press on the map made the selection. Null when anything else made it. */
+  selectionPress: CanvasPoint | null;
   boxSelectRect: BoxSelectOverlayRect | null;
   cursorHint: CursorHint;
   timeline: TimelineData;
@@ -158,22 +162,6 @@ export interface AppState {
 }
 
 export type AppStateListener = (state: AppState) => void;
-export type AppStateSelector<T> = (state: AppState) => T;
-
-export type SearchResult =
-  | {
-      kind: "country";
-      id: number;
-      name: string;
-      tag: string;
-      locationIdx: number;
-    }
-  | {
-      kind: "location";
-      id: number;
-      name: string;
-      locationIdx: number;
-    };
 
 export interface AppTriggers {
   connectMapFrames(id: string, port: MessagePort | null): Promise<void>;
@@ -189,8 +177,8 @@ export interface AppTriggers {
   clearOverlay(token: number): Promise<void>;
   /** Send map clicks to `onClick`, and ignore hover and box select. Null ends this. */
   setInputGate(onClick: ((event: LocationClickChangeEvent) => void) | null): Promise<void>;
-  /** The selection by values that the next save of the campaign can find. */
-  getCarriedSelection(): Promise<CarriedSelection | null>;
+  /** The filter by values that the next save of the campaign can find. */
+  getLastingFilter(): Promise<LastingFilter>;
   restoreCampaignView(carry: Eu5Carry): Promise<void>;
   selectMapMode(mode: MapMode): Promise<void>;
   /**
@@ -218,11 +206,23 @@ export interface AppTriggers {
   /** Stop a recording in progress and discard what it had encoded. */
   stopTimelapse(): void;
   generateScreenshot(fullResolution: boolean): Promise<Blob>;
-  toggleOwnerBorders(): Promise<void>;
+  setOwnerBorders(visible: boolean): void;
   setMapNamesVisible(visible: boolean): void;
+  /** Print the map on the page's paper, sea and ink. Game colors do not change. */
+  setMapTheme(theme: MapTheme): void;
+  /** Zoom in (positive steps) or out about a point of the canvas, in CSS pixels. */
+  zoomMap(point: { x: number; y: number }, steps: number): void;
+  /** Show the whole map. */
+  fitWholeMap(): void;
   jumpToLocation(locationIdx: number, insets: WasmViewportInsets): Promise<void>;
-  /** Show all of the selected land in the region that the insets leave. */
-  frameSelection(insets: WasmViewportInsets): Promise<void>;
+  /** Where the map looks, for the way back from a jump. */
+  mapView(): Promise<WasmCameraView>;
+  /** Undo the jumps since `view`. The map stays where it is if the reader has moved it since. */
+  returnToView(view: WasmCameraView): Promise<void>;
+  /** Frame the focused location, else the main land of the selection. */
+  frameSubject(insets: WasmViewportInsets): Promise<void>;
+  /** Bring the point of the canvas a press was at into the clear area, unless it is there already. */
+  revealPress(at: CanvasPoint, insets: WasmViewportInsets): Promise<void>;
 
   fitWorldRect(rect: MapViewport["viewport"]): Promise<void>;
 }
@@ -285,6 +285,7 @@ export class Eu5UIEngine implements AppEngine {
       selectionState: null,
       selectionRevision: 0,
       userSelectionRevision: 0,
+      selectionPress: null,
       boxSelectRect: null,
       cursorHint: "default",
       timeline,
@@ -306,12 +307,14 @@ export class Eu5UIEngine implements AppEngine {
       }));
     });
 
-    this.gameInstance.onSelectionUpdate((data, gradient, fromTimeline) => {
+    this.gameInstance.onSelectionUpdate((data, gradient, cause) => {
       this.updateState((state) => ({
         selectionState: data,
-        selectionRevision: state.selectionRevision + 1,
-        // The timeline keeps the selected entity, so the panel keeps its place.
-        userSelectionRevision: state.userSelectionRevision + (fromTimeline ? 0 : 1),
+        selectionRevision:
+          state.selectionRevision + (cause?.kind === "view" && !cause.hasNewLand ? 0 : 1),
+        // A new date or map mode keeps the selected entity, so the panel keeps its place.
+        userSelectionRevision: state.userSelectionRevision + (cause?.kind === "view" ? 0 : 1),
+        selectionPress: cause?.kind === "press" ? cause.at : null,
         mapModeGradient: gradient ?? null,
       }));
     });
@@ -342,7 +345,7 @@ export class Eu5UIEngine implements AppEngine {
     stopOverlay: () => this.gameInstance.stopOverlay(),
     clearOverlay: (token) => this.gameInstance.clearOverlay(token),
     setInputGate: (onClick) => this.gameInstance.setInputGate(onClick),
-    getCarriedSelection: () => this.gameInstance.getCarriedSelection(),
+    getLastingFilter: () => this.gameInstance.getLastingFilter(),
     restoreCampaignView: async (carry) => {
       const restored = await this.gameInstance.restoreCampaignView(carry);
       this.updateState((state) => ({
@@ -352,6 +355,9 @@ export class Eu5UIEngine implements AppEngine {
         mapModeGradient: restored.change.gradient ?? null,
         selectionState: restored.selection,
         selectionRevision: state.selectionRevision + 1,
+        // A click on a snapshot is the reader's pick; a carried view is not.
+        userSelectionRevision: state.userSelectionRevision + (carry.inspection?.click ? 1 : 0),
+        selectionPress: null,
       }));
     },
     selectMapMode: (mode) => this.handleSelectMapMode(mode),
@@ -364,15 +370,24 @@ export class Eu5UIEngine implements AppEngine {
     recordSavedDates: (options, recording) => this.handleRecordSavedDates(options, recording),
     stopTimelapse: () => this.handleStopTimelapse(),
     generateScreenshot: (fullResolution) => this.handleGenerateScreenshot(fullResolution),
-    toggleOwnerBorders: () => this.handleToggleOwnerBorders(),
+    setOwnerBorders: (visible) => {
+      this.gameInstance.setOwnerBorders(visible);
+      this.updateState(() => ({ ownerBordersEnabled: visible }));
+    },
     setMapNamesVisible: (visible) => {
       // The map worker can outlive this engine, and then it follows the next one.
       if (this.destroyed) return;
       this.gameInstance.showMapNames(visible);
       this.updateState(() => ({ mapNamesVisible: visible }));
     },
+    setMapTheme: (theme) => this.gameInstance.setMapTheme(theme),
+    zoomMap: (point, steps) => this.gameInstance.zoomAbout(point.x, point.y, steps),
+    fitWholeMap: () => this.gameInstance.fitMap(),
     jumpToLocation: (locationIdx, insets) => this.gameInstance.jumpToLocation(locationIdx, insets),
-    frameSelection: (insets) => this.gameInstance.frameSelection(insets),
+    mapView: () => this.gameInstance.mapView(),
+    returnToView: (view) => this.gameInstance.returnToView(view),
+    frameSubject: (insets) => this.gameInstance.frameSubject(insets),
+    revealPress: (at, insets) => this.gameInstance.revealPress(at, insets),
     fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),
   };
 
@@ -716,7 +731,7 @@ export class Eu5UIEngine implements AppEngine {
       await this.gameInstance.beginTimelapseRecording({
         framing: options.framing,
         output,
-        colors: readDatePlateColors(),
+        colors: readDatePlateColors("--game-line-strong"),
         fonts: readDatePlateFonts(),
       });
 
@@ -775,12 +790,6 @@ export class Eu5UIEngine implements AppEngine {
     }
   }
 
-  private async handleToggleOwnerBorders(): Promise<void> {
-    const newEnabled = !this._state.ownerBordersEnabled;
-    this.gameInstance.setOwnerBorders(newEnabled);
-    this.updateState(() => ({ ownerBordersEnabled: newEnabled }));
-  }
-
   private async handleGenerateScreenshot(fullResolution: boolean): Promise<Blob> {
     if (this._state.isGeneratingScreenshot) {
       throw new Error("Screenshot generation already in progress");
@@ -806,20 +815,20 @@ export type OpenedSave = {
   multiplayer: boolean;
   /** Human players in save order. Empty for observer games. */
   players: Eu5PlayerData[];
-  world: WorldSummary;
 };
 
 /**
  * Read a save in full. A file handle is read once into a `File`, so that
  * the save is parsed and later uploaded from one snapshot.
  */
-export async function readSaveData(input: Eu5SaveInput): Promise<Eu5SaveData> {
+export async function readSaveData(
+  input: Eu5SaveInput,
+  onDownload?: (progress: DownloadProgress) => void,
+): Promise<Eu5SaveData> {
   const save: Eu5ParsedSave =
     input.kind === "handle" ? { kind: "file", file: await input.file.getFile() } : input;
   const data =
-    save.kind === "file"
-      ? save.file
-      : await fetchOk(eu5SaveFileUrl(save.saveId)).then((response) => response.blob());
+    save.kind === "file" ? save.file : await download(eu5SaveFileUrl(save.saveId), onDownload);
   return { save, data };
 }
 
@@ -841,6 +850,5 @@ export async function openEngine(
     playthroughName: metadata.playthroughName,
     multiplayer: metadata.multiplayer,
     players: metadata.players,
-    world: metadata.world,
   };
 }

@@ -1,32 +1,17 @@
 use eu5app::Eu5SaveMetadata;
 use eu5app::TableCell as Eu5TableCell;
-use eu5app::entity_profile::{
-    ActiveProfileIdentity, CountryPopulationProfile, CountryProfile, LocationProfile, MarketProfile,
-};
+use eu5app::entity_profile::ActiveProfileIdentity;
 use eu5app::entity_profile::{CountriesData, LocationsData};
 use eu5app::game_data::GameData;
 use eu5app::game_data::Localization;
 use eu5app::game_data::{OptimizedGameBundle, OptimizedLocalizationBundle};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
-use eu5app::insights::buildings::presentation::BuildingLevelsInsightData;
-use eu5app::insights::control::presentation::{ControlInsightData, PoliticalWorldScoreboard};
-use eu5app::insights::development::presentation::DevelopmentInsightData;
-use eu5app::insights::markets::presentation::{
-    MarketInsightData, MarketProductionLocationSummary, ScopedGoodSummary,
-};
-use eu5app::insights::population::presentation::PopulationInsightData;
-use eu5app::insights::population_growth::presentation::PopulationGrowthInsightData;
-use eu5app::insights::religion::presentation::ReligionInsightData;
-use eu5app::insights::rgo::presentation::RgoInsightData;
-use eu5app::insights::state_efficacy::presentation::StateEfficacyInsightData;
-use eu5app::insights::tax::presentation::{UnrealizedTaxBaseInsightData, WealthInsightData};
-use eu5app::insights::{UnrealizedTaxBaseScope, WealthScope, WorldSummary};
 use eu5app::{
     CanvasDimensions, Eu5DateComponents, LandGroups, MapChange, MapDirty, MapMode as Eu5MapMode,
-    OpeningView, UiCountryIdx,
+    OpeningView, UiCountryId, UiCountryIdx,
 };
 use eu5app::{Eu5AnySaveLoader, Eu5LoadedSave};
-use eu5app::{SelectionOp, SelectionSet, SelectionTarget};
+use eu5app::{FilterSubject, LastingFilter, MapSubject, SelectionOp};
 use eu5save::models::Gamestate;
 use eu5save::{Eu5ErrorKind, Eu5Melt};
 use eu5save::{FailedResolveStrategy, MeltOptions};
@@ -44,13 +29,6 @@ where
     T: Serialize + Tsify,
 {
     value.into_ts().map_err(JsError::from)
-}
-
-fn option_into_ts<T>(value: Option<T>) -> Result<Option<Ts<T>>, JsError>
-where
-    T: Serialize + Tsify,
-{
-    value.map(into_ts).transpose()
 }
 
 fn vec_into_ts<T>(value: Vec<T>) -> Result<Vec<Ts<T>>, JsError>
@@ -77,44 +55,44 @@ pub enum MapMode {
     PopulationGrowth,
 }
 
-/// The kind of ids in a selection change.
+/// What a part of the filter is about. A country goes by its id in the save,
+/// because one that is gone has no index.
 #[derive(Debug, Clone, Copy, tsify::Tsify, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SelectionKind {
-    Countries,
-    Markets,
-    Locations,
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum FilterSubjectData {
+    World,
+    Players,
+    Country { id: UiCountryId },
+    Market { id: u32 },
+    Location { idx: u32 },
 }
 
-/// The selection in a form that a replace selects again.
-#[derive(Debug, Clone, tsify::Tsify, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum SelectionTargetData {
-    Players,
-    Countries { ids: Vec<u32> },
-    Markets { ids: Vec<u32> },
-    Locations { ids: Vec<u32> },
+/// A location, a country or a market on the map
+#[derive(Debug, Clone, Copy, tsify::Tsify, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum MapSubjectData {
+    Location { location_idx: u32 },
+    Country { country_idx: u32 },
+    Market { market_id: u32 },
 }
 
 #[derive(Debug, Clone, tsify::Tsify, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SelectionSummaryData {
-    pub entity_count: u32,
-    pub location_count: u32,
     pub is_empty: bool,
-    pub total_population: u32,
-    pub preset: Option<String>,
+    /// The filter is the players and nothing else.
+    pub is_players: bool,
     /// Raw location index of the focused single tile, or `None`.
     pub focused_location: Option<u32>,
     /// Display name of the focused location, if any.
     pub focused_location_display_name: Option<String>,
-    /// Representative location of the single entity the filter resolves to, if any.
-    pub derived_entity_anchor: Option<u32>,
-    /// Display name of the single entity the filter resolves to, if any.
+    /// Name of the country or the market that the filter is.
     pub scope_display_name: Option<String>,
-    /// First selected location index, set when exactly one location is selected and no entity anchor exists.
-    pub first_location_idx: Option<u32>,
-    /// Typed profile identity that the current selection naturally opens in the insight panel.
+    /// The country, market or location that the selection resolves to.
     pub active_profile: Option<ActiveProfileIdentity>,
 }
 
@@ -157,8 +135,7 @@ impl From<Eu5MapMode> for MapMode {
 }
 
 mod analysis;
-mod tokens;
-pub use tokens::set_tokens;
+mod tables;
 use wasm_pdx_core::blob::{BlobReader, BlobWriter, read_blob_start};
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
@@ -350,8 +327,6 @@ pub struct Eu5AppMetadata {
     pub multiplayer: bool,
     /// Human players in save order. Empty for observer games.
     pub players: Vec<Eu5PlayerData>,
-    /// The whole map, the scope of every insight when nothing is selected.
-    pub world: WorldSummary,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
@@ -477,7 +452,7 @@ impl ImportLoader {
         let parser = Eu5AnySaveLoader::open_at_with(
             reader,
             size,
-            tokens::get_tokens(),
+            wasm_tokens::get_tokens(),
             eu5app::SaveCheckSummer::new(),
         )
         .map_err(|e| JsError::new(&format!("Failed to parse save file: {e}")))?;
@@ -558,7 +533,7 @@ impl SaveLoader {
             .await
             .map_err(|e| JsError::new(&format!("Failed to read save file: {e}")))?;
         let size = reader.size();
-        let parser = Eu5AnySaveLoader::open_at(reader, size, tokens::get_tokens())
+        let parser = Eu5AnySaveLoader::open_at(reader, size, wasm_tokens::get_tokens())
             .map_err(|e| JsError::new(&format!("Failed to parse save file: {e}")))?;
 
         Ok(SaveLoader { parser })
@@ -622,7 +597,7 @@ fn read_metadata(save: web_sys::Blob) -> Result<Rc<Eu5SaveMetadata>, eu5app::Eu5
     let reader =
         BlobReader::streaming_with_window(save, 1024 * 1024).map_err(eu5app::Eu5LoadError::Read)?;
     let size = reader.size();
-    let meta = eu5app::read_metadata_at(reader, size, tokens::get_tokens())?;
+    let meta = eu5app::read_metadata_at(reader, size, wasm_tokens::get_tokens())?;
     Ok(Rc::new(meta))
 }
 
@@ -745,15 +720,18 @@ impl Eu5WasmWorkspace {
     /// Initial grouping table for the default map mode.
     #[wasm_bindgen]
     pub fn grouping_table(&self) -> js_sys::Uint32Array {
-        let table = self.app.build_grouping_table();
-        let raw: Vec<u32> = table.iter().map(|(_, g)| g.raw()).collect();
-        js_sys::Uint32Array::from(raw.as_slice())
+        let groups = self.app.build_grouping_table();
+        js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
-    /// Where the map opens for this save.
+    /// The map color id of the capital that the map opens on for this save.
+    /// None opens it on the whole world.
     #[wasm_bindgen]
-    pub fn opening_view(&self) -> Result<Ts<OpeningView>, JsError> {
-        into_ts(self.app.opening_view())
+    pub fn opening_location(&self) -> Option<u16> {
+        match self.app.opening_view() {
+            OpeningView::Capital { color_id } => Some(color_id.value()),
+            OpeningView::World => None,
+        }
     }
 
     /// Join a localization bundle to produce the final localized [`Eu5App`].
@@ -800,6 +778,40 @@ impl Eu5App {
             .ok_or_else(|| JsError::new(&format!("No country has index {idx}")))
     }
 
+    fn subject(&self, subject: Ts<MapSubjectData>) -> Result<MapSubject, JsError> {
+        Ok(match subject.to_rust()? {
+            MapSubjectData::Location { location_idx } => {
+                MapSubject::Location(self.location(location_idx)?)
+            }
+            MapSubjectData::Country { country_idx } => {
+                MapSubject::Country(self.country(country_idx)?)
+            }
+            MapSubjectData::Market { market_id } => {
+                MapSubject::Market(eu5save::models::MarketId::new(market_id))
+            }
+        })
+    }
+
+    /// `None` for what the save does not have. A country that is gone is still in it.
+    fn filter_subject(&self, subject: FilterSubjectData) -> Option<FilterSubject> {
+        Some(match subject {
+            FilterSubjectData::World => FilterSubject::World,
+            FilterSubjectData::Players => FilterSubject::Players,
+            FilterSubjectData::Country { id } => {
+                let id = eu5save::models::CountryId::new(id.0);
+                FilterSubject::Country(self.app.known_country(id)?)
+            }
+            FilterSubjectData::Market { id } => {
+                let id = eu5save::models::MarketId::new(id);
+                self.app.gamestate().market_manager.get(id)?;
+                FilterSubject::Market(id)
+            }
+            FilterSubjectData::Location { idx } => {
+                FilterSubject::Location(self.app.location_idx(idx)?)
+            }
+        })
+    }
+
     /// Save metadata with the fields that only the parsed gamestate can supply.
     #[wasm_bindgen]
     pub fn meta(&self) -> Result<Ts<Eu5AppMetadata>, JsError> {
@@ -809,7 +821,6 @@ impl Eu5App {
             playthrough_id: self.meta.playthrough_id.clone(),
             playthrough_name: self.meta.playthrough_name.clone(),
             multiplayer: self.app.is_multiplayer(),
-            world: self.app.world_summary(),
             players: self
                 .app
                 .players()
@@ -923,13 +934,6 @@ impl Eu5App {
         })
     }
 
-    /// Check if a location can be highlighted based on its terrain
-    #[wasm_bindgen]
-    pub fn can_highlight_location(&self, location_idx: u32) -> Result<bool, JsError> {
-        let location_idx = self.location(location_idx)?;
-        Ok(self.app().can_highlight_location(location_idx))
-    }
-
     #[wasm_bindgen]
     pub fn handle_location_hover(&mut self, location_idx: u32) -> Result<(), JsError> {
         let location_idx = self.location(location_idx)?;
@@ -942,24 +946,23 @@ impl Eu5App {
         self.app.clear_highlights();
     }
 
+    /// Light up the land of `subject`, in place of what was lit before.
     #[wasm_bindgen]
-    pub fn highlight_location(&mut self, location_idx: u32) -> Result<(), JsError> {
-        let location_idx = self.location(location_idx)?;
-        self.app.highlight_location(location_idx);
+    pub fn highlight(&mut self, subject: Ts<MapSubjectData>) -> Result<(), JsError> {
+        let subject = self.subject(subject)?;
+        self.app.highlight(subject);
         Ok(())
     }
 
+    /// Move the stroke of the selection to `subject`, or give it back. The
+    /// selection stays as it is, and its next change ends this.
     #[wasm_bindgen]
-    pub fn highlight_country(&mut self, country_idx: u32) -> Result<(), JsError> {
-        let country_idx = self.country(country_idx)?;
-        self.app.highlight_country(country_idx);
-        Ok(())
-    }
-
-    #[wasm_bindgen]
-    pub fn highlight_market(&mut self, market_id: u32) {
-        let market_id = eu5save::models::MarketId::new(market_id);
-        self.app.highlight_market(market_id);
+    pub fn outline(
+        &mut self,
+        subject: Option<Ts<MapSubjectData>>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        let subject = subject.map(|subject| self.subject(subject)).transpose()?;
+        map_change_ts(self.app.outline(subject))
     }
 
     /// Change the selection as a click at `location_idx` does. A click at an
@@ -978,64 +981,73 @@ impl Eu5App {
         map_change_ts(change)
     }
 
-    /// Change the selection by whole countries, whole markets or single
-    /// locations. Ids of countries and locations that are not in the save are
-    /// left out.
+    /// Add the whole country or market at `location_idx` to the filter, or take
+    /// it out when the filter has that location.
     #[wasm_bindgen]
-    pub fn change_selection(
+    pub fn toggle(&mut self, location_idx: u32) -> Result<Ts<MapChangeData>, JsError> {
+        let change = match self.app.location_idx(location_idx) {
+            Some(idx) => self.app.toggle(idx),
+            None => self.app.no_map_change(),
+        };
+        map_change_ts(change)
+    }
+
+    /// Change the filter by a whole subject. One that is not in the save
+    /// changes nothing.
+    #[wasm_bindgen]
+    pub fn change_filter(
         &mut self,
         op: Ts<SelectionOp>,
-        kind: Ts<SelectionKind>,
-        ids: Vec<u32>,
+        subject: Ts<FilterSubjectData>,
     ) -> Result<Ts<MapChangeData>, JsError> {
-        let set = match kind.to_rust()? {
-            SelectionKind::Countries => SelectionSet::Countries(
-                ids.into_iter()
-                    .filter_map(|id| self.app.country_idx(id))
-                    .collect(),
-            ),
-            SelectionKind::Markets => SelectionSet::Markets(
-                ids.into_iter()
-                    .map(eu5save::models::MarketId::new)
-                    .collect(),
-            ),
-            SelectionKind::Locations => SelectionSet::Locations(
-                ids.into_iter()
-                    .filter_map(|id| self.app.location_idx(id))
-                    .collect(),
-            ),
-        };
-        map_change_ts(self.app.change_selection(op.to_rust()?, set))
+        let op = op.to_rust()?;
+        map_change_ts(match self.filter_subject(subject.to_rust()?) {
+            Some(subject) => self.app.change_filter(op, vec![subject]),
+            None => self.app.no_map_change(),
+        })
     }
 
-    /// The selection in a form that a replace selects again. None for an
-    /// empty selection.
+    /// Take a part out of the filter, as if it was never asked for. A removal
+    /// with `change_filter` takes out the land of the subject, whichever part it
+    /// is in.
     #[wasm_bindgen]
-    pub fn selection_target(&self) -> Result<Option<Ts<SelectionTargetData>>, JsError> {
-        let Some(target) = self.app().selection_target() else {
-            return Ok(None);
-        };
-        let data = match target {
-            SelectionTarget::Players => SelectionTargetData::Players,
-            SelectionTarget::Set(SelectionSet::Countries(ids)) => SelectionTargetData::Countries {
-                ids: ids.into_iter().map(|idx| idx.value()).collect(),
-            },
-            SelectionTarget::Set(SelectionSet::Markets(ids)) => SelectionTargetData::Markets {
-                ids: ids.into_iter().map(|id| id.value()).collect(),
-            },
-            SelectionTarget::Set(SelectionSet::Locations(ids)) => SelectionTargetData::Locations {
-                ids: ids.into_iter().map(|idx| idx.value()).collect(),
-            },
-        };
-        into_ts(data).map(Some)
+    pub fn drop_filter_part(
+        &mut self,
+        subject: Ts<FilterSubjectData>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        map_change_ts(match self.filter_subject(subject.to_rust()?) {
+            Some(subject) => self.app.drop_filter_part(subject),
+            None => self.app.no_map_change(),
+        })
     }
 
-    /// The id of the location at the center of a market. It stays the same
-    /// across saves.
+    /// Change the filter by the locations in a box on the map.
     #[wasm_bindgen]
-    pub fn market_center_id(&self, market_id: u32) -> Option<u32> {
-        let market = eu5save::models::MarketId::new(market_id);
-        self.app().market_center_id(market).map(|id| id.value())
+    pub fn change_area(
+        &mut self,
+        op: Ts<SelectionOp>,
+        location_idxs: Vec<u32>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        let locations = location_idxs.into_iter();
+        let area = locations.filter_map(|idx| self.app.location_idx(idx));
+        let area = area.collect();
+        map_change_ts(self.app.change_area(op.to_rust()?, area))
+    }
+
+    /// The filter for the next save of the campaign
+    #[wasm_bindgen]
+    pub fn lasting_filter(&self) -> Result<Ts<LastingFilter>, JsError> {
+        into_ts(self.app().lasting_filter())
+    }
+
+    /// Bring in the filter of another save of the campaign. A part that is gone
+    /// from this save leaves it.
+    #[wasm_bindgen]
+    pub fn restore_filter(
+        &mut self,
+        filter: Ts<LastingFilter>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        map_change_ts(self.app.restore_filter(filter.to_rust()?))
     }
 
     /// Clear the current selection and focus.
@@ -1078,18 +1090,6 @@ impl Eu5App {
         map_change_ts(self.app.clear_focus_or_selection())
     }
 
-    /// Display name for the focused location.
-    #[wasm_bindgen]
-    pub fn focused_location_display_name(&self) -> Option<String> {
-        self.presenter().focused_location_display_name()
-    }
-
-    /// Display name for the current derived entity scope.
-    #[wasm_bindgen]
-    pub fn scope_display_name(&self) -> Option<String> {
-        self.presenter().scope_display_name()
-    }
-
     #[wasm_bindgen]
     pub fn map_projection_layout_key(&self) -> String {
         self.app().map_projection_layout_key().to_owned()
@@ -1115,7 +1115,7 @@ impl Eu5App {
         Ok(ProjectionPaintData {
             colors: js_sys::Uint32Array::from(paint.arrays.color_data()),
             flags: js_sys::Uint32Array::from(flags),
-            groups: js_sys::Uint32Array::from(paint.groups.as_slice()),
+            groups: js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&paint.groups)),
             change: MapChange {
                 dirty: MapDirty::ALL,
                 legend: paint.legend,
@@ -1124,61 +1124,24 @@ impl Eu5App {
         })
     }
 
-    /// Return the grouping table for the current map mode as a flat Uint32Array.
-    /// Each element is the raw GroupId for the corresponding GPU location index.
-    /// Sentinel value `u32::MAX` means no group (unowned / no market).
+    /// The `GroupId` of each location for the current map mode, by GPU location
+    /// index.
     #[wasm_bindgen]
     pub fn grouping_table(&self) -> js_sys::Uint32Array {
-        let table = self.app.build_grouping_table();
-        let raw: Vec<u32> = table.iter().map(|(_, g)| g.raw()).collect();
-        js_sys::Uint32Array::from(raw.as_slice())
+        let groups = self.app.build_grouping_table();
+        js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
-    /// Select the land of the countries that people play, without their subjects.
-    #[wasm_bindgen]
-    pub fn select_players(&mut self) -> Result<Ts<MapChangeData>, JsError> {
-        map_change_ts(self.app.select_players())
-    }
-
-    /// Return a summary of the current selection (entity and location counts).
+    /// What is selected, by name.
     #[wasm_bindgen]
     pub fn get_selection_summary(&self) -> Result<Ts<SelectionSummaryData>, JsError> {
         let sel = self.app.selection_state();
-        let summary = sel.entity_summary(&self.app);
-        let total_population: u32 = sel
-            .selected_locations()
-            .iter()
-            .filter_map(|&idx| {
-                if self.app.owner_at_timeline_date(idx).is_dummy() {
-                    return None;
-                }
-                let loc = self.app.gamestate().locations.index(idx).location();
-                Some(self.app.gamestate().location_population(loc) as u32)
-            })
-            .sum();
-        let preset = sel.preset().map(|p| match p {
-            eu5app::SelectionPreset::Players => "players".to_string(),
-        });
-        let derived_entity_anchor = self.app.derived_entity_anchor().map(|idx| idx.value());
-        let first_location_idx = if derived_entity_anchor.is_none() && summary.location_count == 1 {
-            sel.selected_locations()
-                .iter()
-                .next()
-                .map(|idx| idx.value())
-        } else {
-            None
-        };
         into_ts(SelectionSummaryData {
-            entity_count: summary.entity_count as u32,
-            location_count: summary.location_count as u32,
             is_empty: sel.is_empty(),
-            total_population,
-            preset,
+            is_players: sel.filter().is_players(),
             focused_location: sel.focused_location().map(|idx| idx.value()),
             focused_location_display_name: self.presenter().focused_location_display_name(),
-            derived_entity_anchor,
             scope_display_name: self.presenter().scope_display_name(),
-            first_location_idx,
             active_profile: self.presenter().active_profile_identity(),
         })
     }
@@ -1207,10 +1170,11 @@ impl Eu5App {
         })
     }
 
-    /// The selected land that is on the map, by owner, for the map to frame.
+    /// The land of the subject, for the map to frame: the focused location,
+    /// else the selected land by owner.
     #[wasm_bindgen]
-    pub fn selected_land_groups(&self) -> Result<Ts<LandGroups>, JsError> {
-        into_ts(self.app().selected_land_groups())
+    pub fn subject_land_groups(&self) -> Result<Ts<LandGroups>, JsError> {
+        into_ts(self.app().subject_land_groups())
     }
 
     /// Return the GPU color ID needed to center the map at a given location.
@@ -1221,7 +1185,7 @@ impl Eu5App {
         Ok(self.app().center_at(idx).map(|c| c.value() as u32))
     }
 
-    /// Return all countries with their localized identity, tag, and capital location idx.
+    /// Every country with a record in the save, also those that own no land.
     #[wasm_bindgen]
     pub fn get_countries(&self) -> Result<Ts<CountriesData>, JsError> {
         into_ts(self.presenter().country_search_entries())
@@ -1233,23 +1197,14 @@ impl Eu5App {
         into_ts(self.presenter().location_search_entries())
     }
 
-    /// Calculate effective development scores for all nations
+    /// Whether the selection scopes the map, which its names follow.
     #[wasm_bindgen]
-    pub fn get_state_efficacy(&self) -> Result<Ts<StateEfficacyInsightData>, JsError> {
-        into_ts(self.presenter().calculate_state_efficacy_insight())
-    }
-
-    /// Returns the anchor location index for the best default political country,
-    /// without mutating selection state.
-    #[wasm_bindgen]
-    pub fn political_default_country_anchor(&self) -> Option<u32> {
-        self.app()
-            .political_default_country_idx()
-            .map(|idx| idx.value())
+    pub fn is_map_scoped(&self) -> bool {
+        self.app.selection_state().map_scope().is_some()
     }
 
     /// The names to set on the map, the most important first: those of the
-    /// selection when there is one, or all of them.
+    /// scope when there is one, or all of them.
     #[wasm_bindgen]
     pub fn map_names(&self, all: bool) -> Eu5MapNames {
         let presenter = self.presenter();
@@ -1259,167 +1214,37 @@ impl Eu5App {
             presenter.map_names()
         })
     }
+}
 
-    /// Political world scoreboard: top great powers in scope plus player
-    /// countries outside the top tier.
-    #[wasm_bindgen]
-    pub fn get_political_world_scoreboard(&self) -> Result<Ts<PoliticalWorldScoreboard>, JsError> {
-        into_ts(self.presenter().political_world_scoreboard())
-    }
+/// What the map needs to know of EU5 to draw it
+#[derive(Debug, Clone, Copy, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu5MapSettings {
+    pub width: u32,
+    pub height: u32,
+    pub zooms: Eu5MapZooms,
+}
 
-    // ── Entity Profile Endpoints ──────────────────────────────────────────
+#[derive(Debug, Clone, Copy, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu5MapZooms {
+    pub borders: f32,
+    pub jump_below: f32,
+    pub jump: f32,
+}
 
-    /// Full country profile resolved from `country_idx`, independent of current map mode.
-    #[wasm_bindgen]
-    pub fn get_country_profile(
-        &self,
-        country_idx: u32,
-    ) -> Result<Option<Ts<CountryProfile>>, JsError> {
-        let idx = self.country(country_idx)?;
-        option_into_ts(self.presenter().country_profile(idx))
-    }
-
-    /// Population profile resolved from `country_idx`, independent of current map mode.
-    #[wasm_bindgen]
-    pub fn get_country_population_profile(
-        &self,
-        country_idx: u32,
-    ) -> Result<Option<Ts<CountryPopulationProfile>>, JsError> {
-        let idx = self.country(country_idx)?;
-        option_into_ts(self.presenter().country_population_profile(idx))
-    }
-
-    /// The market whose center is the location with this id.
-    #[wasm_bindgen]
-    pub fn market_at_center_id(&self, center_id: u32) -> Option<u32> {
-        let center = eu5save::models::LocationId::new(center_id);
-        self.app().market_at_center_id(center).map(|id| id.value())
-    }
-
-    /// Full market profile resolved from `market_id`, independent of current map mode.
-    #[wasm_bindgen]
-    pub fn get_market_profile(&self, market_id: u32) -> Result<Option<Ts<MarketProfile>>, JsError> {
-        let id = eu5save::models::MarketId::new(market_id);
-        option_into_ts(self.presenter().market_profile(id))
-    }
-
-    /// Full profile for a single location.
-    #[wasm_bindgen]
-    pub fn get_location_profile(
-        &self,
-        location_idx: u32,
-    ) -> Result<Option<Ts<LocationProfile>>, JsError> {
-        let idx = self.location(location_idx)?;
-        option_into_ts(self.presenter().location_profile(idx))
-    }
-
-    /// Development insight data: per-country aggregates for scatter chart and
-    /// top development locations for the table view.
-    #[wasm_bindgen]
-    pub fn get_development_insight(&self) -> Result<Ts<DevelopmentInsightData>, JsError> {
-        into_ts(self.presenter().calculate_development_insight())
-    }
-
-    /// Wealth insight data: per-country realized vs ceiling aggregates
-    /// and top locations by wealth.
-    #[wasm_bindgen]
-    pub fn get_wealth_insight(&self) -> Result<Ts<WealthInsightData>, JsError> {
-        into_ts(self.presenter().calculate_wealth_insight())
-    }
-
-    /// Unrealized-tax-base insight data: per-country realized vs ceiling aggregates and
-    /// top locations by signed gap.
-    #[wasm_bindgen]
-    pub fn get_unrealized_tax_base_insight(
-        &self,
-    ) -> Result<Ts<UnrealizedTaxBaseInsightData>, JsError> {
-        into_ts(self.presenter().calculate_unrealized_tax_base_insight())
-    }
-
-    /// Wealth scope: location count, summed wealth ceiling, and
-    /// summed realized tax base for the active selection or entire world.
-    #[wasm_bindgen]
-    pub fn get_wealth_scope(&self) -> Result<Ts<WealthScope>, JsError> {
-        into_ts(self.app().get_wealth_scope())
-    }
-
-    /// Unrealized-tax-base scope: location count, signed gap, and aggregate realization
-    /// ratio for the active selection or entire world.
-    #[wasm_bindgen]
-    pub fn get_unrealized_tax_base_scope(&self) -> Result<Ts<UnrealizedTaxBaseScope>, JsError> {
-        into_ts(self.app().get_unrealized_tax_base_scope())
-    }
-
-    /// Market insight data: scoped goods pressure, scoped market stress,
-    /// and top production-opportunity locations for the current filter.
-    #[wasm_bindgen]
-    pub fn get_market_insight(&self) -> Result<Ts<MarketInsightData>, JsError> {
-        into_ts(self.presenter().calculate_market_insight())
-    }
-
-    /// Population insight data: scoped country population, concentration curve,
-    /// and top populated locations for the current filter.
-    #[wasm_bindgen]
-    pub fn get_population_insight(&self) -> Result<Ts<PopulationInsightData>, JsError> {
-        into_ts(self.presenter().calculate_population_insight())
-    }
-
-    /// Population growth insight data: yearly births per country, the
-    /// locations that add the most people, and the growth rate histogram.
-    #[wasm_bindgen]
-    pub fn get_population_growth_insight(
-        &self,
-    ) -> Result<Ts<PopulationGrowthInsightData>, JsError> {
-        into_ts(self.presenter().calculate_population_growth_insight())
-    }
-
-    /// Building levels insight data: scoped building type aggregates, foreign owner
-    /// summaries, heatmap cells, and top locations by total levels.
-    #[wasm_bindgen]
-    pub fn get_building_levels_insight(&self) -> Result<Ts<BuildingLevelsInsightData>, JsError> {
-        into_ts(self.presenter().calculate_building_levels_insight())
-    }
-
-    /// Religion insight data: state religions by ruled population and per-religion
-    /// follower/coverage breakdown for the current filter.
-    #[wasm_bindgen]
-    pub fn get_religion_insight(&self) -> Result<Ts<ReligionInsightData>, JsError> {
-        into_ts(self.presenter().calculate_religion_insight())
-    }
-
-    /// RGO insight data: scoped raw-material capacity by material and location,
-    /// profile deltas against global share, and owner-control breakdown.
-    #[wasm_bindgen]
-    pub fn get_rgo_insight(&self) -> Result<Ts<RgoInsightData>, JsError> {
-        into_ts(self.presenter().calculate_rgo_insight())
-    }
-
-    /// Control insight data: per-country lost-development breakdown, concentration
-    /// curve, and top locations by lost development for the current filter.
-    #[wasm_bindgen]
-    pub fn get_control_insight(&self) -> Result<Ts<ControlInsightData>, JsError> {
-        into_ts(self.presenter().calculate_control_insight())
-    }
-
-    /// Goods pressure profile for a specific market entity's full territory.
-    #[wasm_bindgen]
-    pub fn get_market_goods_profile(
-        &self,
-        market_id: u32,
-    ) -> Result<Vec<Ts<ScopedGoodSummary>>, JsError> {
-        let id = eu5save::models::MarketId::new(market_id);
-        vec_into_ts(self.presenter().market_goods_profile(id))
-    }
-
-    /// Production-opportunity locations for a specific market entity's full territory.
-    #[wasm_bindgen]
-    pub fn get_market_locations_profile(
-        &self,
-        market_id: u32,
-    ) -> Result<Vec<Ts<MarketProductionLocationSummary>>, JsError> {
-        let id = eu5save::models::MarketId::new(market_id);
-        vec_into_ts(self.presenter().market_locations_profile(id))
-    }
+#[wasm_bindgen]
+pub fn map_settings() -> Result<Ts<Eu5MapSettings>, JsError> {
+    let world = eu5app::hemisphere_size().world();
+    into_ts(Eu5MapSettings {
+        width: world.width,
+        height: world.height,
+        zooms: Eu5MapZooms {
+            borders: eu5app::LOCATION_BORDER_ZOOM,
+            jump_below: eu5app::JUMP_BELOW_ZOOM,
+            jump: eu5app::JUMP_ZOOM,
+        },
+    })
 }
 
 #[wasm_bindgen]
@@ -1527,7 +1352,7 @@ fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), eu5save::Eu5Error> {
 
     let file = eu5save::Eu5File::from_slice(data).map_err(Eu5ErrorKind::from)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    (&file).melt(options, tokens::get_tokens(), out)?;
+    (&file).melt(options, wasm_tokens::get_tokens(), out)?;
     Ok(())
 }
 

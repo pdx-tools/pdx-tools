@@ -298,7 +298,6 @@ pub enum PayloadError {
 /// Columns that have one value slot for each table row.
 /// Check each aligned field and delegate to nested aligned structs.
 /// Keep dictionaries and tables of other lengths in the payload.
-/// See `examples/market_goods.rs` for nullable and numeric fields.
 pub trait RowColumns: Columns {
     fn table_name() -> &'static str {
         std::any::type_name::<Self>()
@@ -321,8 +320,7 @@ pub fn check_length(actual: usize, expected: usize) -> Result<(), ColumnError> {
 /// A numeric column with one low-order validity bit for each value.
 /// The bitmap must contain exactly `len.div_ceil(8)` bytes. Unused high bits
 /// must be zero. A zero bit marks an absent measurement. Construction writes
-/// a zero placeholder in that slot. See the nullable price in
-/// `examples/market_goods.rs` for table, range, and validation use.
+/// a zero placeholder in that slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NullableColumn<T> {
     values: Vec<T>,

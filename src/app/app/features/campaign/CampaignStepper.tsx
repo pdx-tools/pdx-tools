@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { cx } from "class-variance-authority";
 import ChevronLeftIcon from "@heroicons/react/16/solid/ChevronLeftIcon";
 import ChevronRightIcon from "@heroicons/react/16/solid/ChevronRightIcon";
@@ -14,8 +14,8 @@ import { useCampaignListAction } from "./CampaignListAction";
 import { SaveList } from "./SaveList";
 import { openCampaignSave } from "./openSave";
 import type { CampaignNav } from "./useCampaignNav";
-import { openFailureText, saveProblemText, saveSourceText } from "./saveText";
-import type { CampaignSave, OpenFailure } from "./types";
+import { openFailureText, saveSourceText } from "./saveText";
+import type { CampaignSave } from "./types";
 
 type Direction = "previous" | "next";
 
@@ -34,22 +34,6 @@ function useCampaignKeys(step: (direction: Direction) => void) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
-}
-
-/** Report a step failure to the caller. */
-function useStep(
-  nav: CampaignNav,
-  onResult: (save: CampaignSave, failure: OpenFailure | null) => void,
-) {
-  const step = async (direction: Direction) => {
-    const save = direction === "previous" ? nav.previous : nav.next;
-    if (save === null) return;
-    const result = await openCampaignSave(nav, save);
-    if (result.kind === "failed") onResult(save, result.failure);
-    else if (result.kind === "navigated") onResult(save, null);
-  };
-  useCampaignKeys(step);
-  return step;
 }
 
 function stepLabel(direction: Direction, save: CampaignSave | null): string {
@@ -77,111 +61,51 @@ function campaignNotes(nav: CampaignNav): string[] {
   return notes;
 }
 
-/** Campaign navigation for panels that have no timeline. */
-export function CampaignSection({ className }: { className?: string }) {
+/**
+ * Compact campaign navigation with access to the save list. The long label
+ * ("Save 3 of 8") suits a control line with room for it.
+ */
+export function CampaignStepper({
+  long = false,
+  buttonClass,
+  listRef,
+}: {
+  long?: boolean;
+  /** Added to each button, such as the size a finger needs. */
+  buttonClass?: string;
+  /** The "Save N of M" button, which opens the save list. */
+  listRef?: React.Ref<HTMLButtonElement>;
+}) {
   const nav = useCampaign();
-  if (nav === null) return null;
-  return <CampaignSectionContent nav={nav} className={className} />;
-}
-
-type FailedStep = { save: CampaignSave; failure: OpenFailure };
-
-/** Keep a failure visible while its cause remains. */
-function failedStepNote(nav: CampaignNav, { save, failure }: FailedStep): string | null {
-  if (failure.kind !== "local") {
-    return `${formatLongDate(save.date)}: ${openFailureText(failure)}`;
-  }
-
-  // Use the current file status so a resolved failure does not stay visible.
-  const current = nav.saves.find((x) => x.key === save.key);
-  if (!current?.problem) return null;
-  return `${formatLongDate(current.date)}: ${saveProblemText(current.problem)}`;
-}
-
-function CampaignSectionContent({ nav, className }: { nav: CampaignNav; className?: string }) {
-  const titleId = useId();
-  const [failed, setFailed] = useState<FailedStep | null>(null);
-  const step = useStep(nav, (save, failure) => setFailed(failure && { save, failure }));
-  const failedNote = failed && failedStepNote(nav, failed);
-  const notes = campaignNotes(nav);
-
+  if (nav === null || nav.saves.length < 2) return null;
   return (
-    <section aria-labelledby={titleId} className={cx("px-3.5 py-3", className)}>
-      <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h2 id={titleId} className={sectionLabel}>
-          Campaign
-        </h2>
-        {nav.openIndex >= 0 && nav.saves.length > 1 && (
-          <CampaignListButton nav={nav} className="-mr-1 px-1 text-game-small text-game-ink-500">
-            Save {nav.openIndex + 1} of {nav.saves.length}
-          </CampaignListButton>
-        )}
-      </div>
-
-      {nav.saves.length > 1 && (
-        <div className="grid grid-cols-2 gap-2">
-          {(["previous", "next"] as const).map((direction) => {
-            const save = direction === "previous" ? nav.previous : nav.next;
-            const busy = save !== null && nav.opening === save.key;
-            return (
-              <GameButton
-                key={direction}
-                aria-label={stepLabel(direction, save)}
-                aria-busy={busy || undefined}
-                disabled={save === null || nav.opening !== null}
-                onClick={() => void step(direction)}
-                className={cx(
-                  "w-full min-w-0 px-2",
-                  direction === "previous" ? "justify-start" : "justify-end",
-                )}
-              >
-                {direction === "previous" && (
-                  <ChevronLeftIcon aria-hidden className="size-4 shrink-0" />
-                )}
-                <span className="truncate font-game-num text-game-small tabular-nums">
-                  {busy ? "Opening" : save ? formatLongDate(save.date) : "None"}
-                </span>
-                {direction === "next" && (
-                  <ChevronRightIcon aria-hidden className="size-4 shrink-0" />
-                )}
-              </GameButton>
-            );
-          })}
-        </div>
-      )}
-
-      {failedNote && (
-        <p role="status" className="mt-2 text-game-small leading-[1.4] text-game-warn">
-          {failedNote}
-        </p>
-      )}
-
-      {notes.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-0.5 text-game-small leading-[1.4] text-game-ink-500">
-          {notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <CampaignStepperContent nav={nav} long={long} buttonClass={buttonClass} listRef={listRef} />
   );
 }
 
-/** Compact campaign navigation with access to the save list. */
-export function CampaignStepper() {
-  const nav = useCampaign();
-  if (nav === null || nav.saves.length < 2) return null;
-  return <CampaignStepperContent nav={nav} />;
-}
-
-function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
-  const step = useStep(nav, (save, failure) => {
-    if (failure !== null && failure.kind !== "load") {
+function CampaignStepperContent({
+  nav,
+  long,
+  buttonClass,
+  listRef,
+}: {
+  nav: CampaignNav;
+  long: boolean;
+  buttonClass?: string;
+  listRef?: React.Ref<HTMLButtonElement>;
+}) {
+  const step = async (direction: Direction) => {
+    const save = direction === "previous" ? nav.previous : nav.next;
+    if (save === null) return;
+    const result = await openCampaignSave(nav, save);
+    // openCampaignSave reports load failures itself.
+    if (result.kind === "failed" && result.failure.kind !== "load") {
       toast.error(`Could not open the save of ${formatLongDate(save.date)}`, {
-        description: openFailureText(failure),
+        description: openFailureText(result.failure),
       });
     }
-  });
+  };
+  useCampaignKeys(step);
 
   return (
     <div role="group" aria-label="Campaign saves" className="flex items-center">
@@ -190,6 +114,7 @@ function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
         const button = (
           <GameButton
             variant="icon"
+            className={buttonClass}
             aria-label={stepLabel(direction, save)}
             disabled={save === null || nav.opening !== null}
             onClick={() => void step(direction)}
@@ -217,8 +142,14 @@ function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
           </span>
         );
       })}
-      <CampaignListButton nav={nav} className="px-1 text-game-small text-game-ink-300">
-        {nav.openIndex + 1}/{nav.saves.length}
+      <CampaignListButton
+        nav={nav}
+        buttonRef={listRef}
+        className={cx("px-1 text-game-small text-game-ink-300", buttonClass)}
+      >
+        {long
+          ? `Save ${nav.openIndex + 1} of ${nav.saves.length}`
+          : `${nav.openIndex + 1}/${nav.saves.length}`}
       </CampaignListButton>
     </div>
   );
@@ -226,23 +157,27 @@ function CampaignStepperContent({ nav }: { nav: CampaignNav }) {
 
 function CampaignListButton({
   nav,
+  buttonRef,
   className,
   children,
 }: {
   nav: CampaignNav;
+  buttonRef?: React.Ref<HTMLButtonElement>;
   className?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const action = useCampaignListAction();
+  const notes = campaignNotes(nav);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
+          ref={buttonRef}
           type="button"
           aria-label={`Save ${nav.openIndex + 1} of ${nav.saves.length}, show all saves`}
           className={cx(
-            "rounded-control font-game-num tabular-nums transition-colors hover:bg-game-panel-hover hover:text-game-ink-100",
+            "rounded-control font-game-num whitespace-nowrap tabular-nums transition-colors hover:bg-game-panel-hover hover:text-game-ink-100",
             focusRing,
             className,
           )}
@@ -258,6 +193,13 @@ function CampaignListButton({
       >
         <p className={cx("px-3 pt-3", sectionLabel)}>Campaign</p>
         <SaveList nav={nav} saves={nav.saves} onOpen={() => setOpen(false)} />
+        {notes.length > 0 && (
+          <ul className="flex flex-col gap-0.5 border-t border-game-line px-3 py-2 text-game-small leading-[1.4] text-game-ink-500">
+            {notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
         {action && (
           <div className="border-t border-game-line px-3 py-2">
             <GameButton

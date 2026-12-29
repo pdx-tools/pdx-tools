@@ -9,7 +9,6 @@ use eu4save::{
 use highway::{HighwayHash, HighwayHasher, Key};
 use jomini::{ParserSource, binary::TokenResolver};
 use pdx_tokens::FlatResolver;
-use serde::{Deserializer, de::DeserializeOwned};
 use std::io::Read;
 
 // This file contains code that is shared between the server and wasm, but not strictly relevant to
@@ -405,18 +404,12 @@ pub struct Eu4SaveOutput {
 
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Eu4Parser {
-    debug: bool,
     hash: bool,
 }
 
 impl Eu4Parser {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn with_debug(&mut self, debug: bool) -> &mut Self {
-        self.debug = debug;
-        self
     }
 
     pub fn with_hash(&mut self, hash: bool) -> &mut Self {
@@ -428,24 +421,6 @@ impl Eu4Parser {
     pub fn parse(&self, data: &[u8]) -> Result<Eu4SaveOutput, Eu4GameError> {
         let tokens = pdx_tokens::Eu4FlatTokens::new();
         self.parse_with(data, tokens.resolver())
-    }
-
-    fn deserialize<'de, T, D>(&self, deser: D) -> Result<T, Eu4GameError>
-    where
-        T: DeserializeOwned,
-        D: Deserializer<'de, Error = Eu4Error>,
-    {
-        if self.debug {
-            let mut track = serde_path_to_error::Track::new();
-            let result = {
-                let deser = serde_path_to_error::Deserializer::new(deser, &mut track);
-                let mut erased = <dyn erased_serde::Deserializer>::erase(deser);
-                erased_serde::deserialize(&mut erased)
-            };
-            result.map_err(|e| Eu4GameError::DeserializeDebug(format!("{}: {}", track.path(), e)))
-        } else {
-            Ok(T::deserialize(deser)?)
-        }
     }
 
     pub fn parse_with(
@@ -462,7 +437,7 @@ impl Eu4Parser {
                     hasher: &mut hasher,
                 };
                 let mut modeller = Eu4Modeller::from_reader(&mut reader, resolver);
-                let save: Eu4Save = self.deserialize(&mut modeller)?;
+                let save: Eu4Save = modeller.deserialize()?;
                 let encoding = modeller.encoding();
                 (save, encoding)
             };
@@ -489,7 +464,7 @@ impl Eu4Parser {
                     // Eu4Modeller shares one text model with the zip and zstd paths
                     let mut modeller = Eu4Modeller::from_reader(x.get_ref(), resolver)
                         .with_encoding(Encoding::Text);
-                    let save: Eu4Save = self.deserialize(&mut modeller)?;
+                    let save: Eu4Save = modeller.deserialize()?;
                     Ok(Eu4SaveOutput {
                         save,
                         encoding,
@@ -499,7 +474,7 @@ impl Eu4Parser {
                 Eu4SliceFileKind::Binary(x) => {
                     hasher.append(x.get_ref());
                     let mut modeller = x.deserializer(resolver);
-                    let save: Eu4Save = self.deserialize(&mut modeller)?;
+                    let save: Eu4Save = modeller.deserialize()?;
                     Ok(Eu4SaveOutput {
                         save,
                         encoding,
@@ -514,7 +489,7 @@ impl Eu4Parser {
                             hasher: &mut hasher,
                         };
                         let mut modeller = Eu4Modeller::from_reader(reader, resolver);
-                        self.deserialize(&mut modeller)?
+                        modeller.deserialize()?
                     };
 
                     let gamestate = zip.get(eu4save::file::Eu4FileEntryName::Gamestate)?;
@@ -524,7 +499,7 @@ impl Eu4Parser {
                             hasher: &mut hasher,
                         };
                         let mut modeller = Eu4Modeller::from_reader(reader, resolver);
-                        self.deserialize(&mut modeller)?
+                        modeller.deserialize()?
                     };
 
                     let ai = zip.get(eu4save::file::Eu4FileEntryName::Ai)?;
@@ -553,29 +528,18 @@ impl Eu4Parser {
 
 pub fn parse_meta(data: &[u8], resolver: &FlatResolver) -> Result<Meta, Eu4GameError> {
     if pdx_zstd::is_zstd_compressed(data) {
-        let mut decoder = pdx_zstd::Decoder::from_slice(data)?;
-        let mut modeller = Eu4Modeller::from_reader(&mut decoder, resolver);
-        return Ok(modeller.deserialize()?);
+        let decoder = pdx_zstd::Decoder::from_slice(data)?;
+        return Ok(Eu4Modeller::from_reader(decoder, resolver).deserialize()?);
     }
 
-    {
-        let file = Eu4File::from_slice(data)?;
-        match file.kind() {
-            Eu4SliceFileKind::Zip(zip) => {
-                let meta = zip.get(eu4save::file::Eu4FileEntryName::Meta)?;
-                let mut modeller = Eu4Modeller::from_reader(meta, resolver);
-                let res = serde_path_to_error::deserialize(&mut modeller)
-                    .map_err(|e| Eu4GameError::DeserializeDebug(e.to_string()))?;
-                Ok(res)
-            }
-            _ => {
-                let mut modeller = Eu4Modeller::from_reader(data, resolver);
-                let res = serde_path_to_error::deserialize(&mut modeller)
-                    .map_err(|e| Eu4GameError::DeserializeDebug(e.to_string()))?;
-                Ok(res)
-            }
+    let file = Eu4File::from_slice(data)?;
+    let mut modeller = match file.kind() {
+        Eu4SliceFileKind::Zip(zip) => {
+            Eu4Modeller::from_reader(zip.get(Eu4FileEntryName::Meta)?, resolver)
         }
-    }
+        _ => Eu4Modeller::from_reader(data, resolver),
+    };
+    Ok(modeller.deserialize()?)
 }
 
 #[cfg(test)]

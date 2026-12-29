@@ -1,14 +1,21 @@
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
+use std::fmt;
+use std::iter;
+use std::sync::{Arc, Mutex};
 use wgpu::SurfaceTarget;
 
-use crate::error::{RenderError, RenderErrorKind, SurfaceError};
+use crate::error::{RenderError, SurfaceError};
 use crate::frame_tracker::FrameTracker;
-use crate::image::{StitchedImage, StripPlan};
 use crate::{
-    HemisphereSize, LocationArrays, LocationFlags, PhysicalSize, ViewportBounds, WorldPoint,
-    WorldRect, WorldSize, WorldTiles,
+    GpuColor, HemisphereSize, LocationArrays, LocationFlags, PhysicalSize, ViewportBounds,
+    WorldTiles,
 };
+
+#[cfg(not(target_family = "wasm"))]
+mod headless;
+#[cfg(not(target_family = "wasm"))]
+pub use headless::{HeadlessMapRenderer, PdxBufferView};
 
 /// A drawable layer that can be composed into the main map render pass.
 ///
@@ -47,6 +54,17 @@ impl LayerEntry {
             layer: Box::new(layer),
             visible: true, // Default to visible
         }
+    }
+}
+
+/// Leaves out the layer: `Debug` as a supertrait of [`RenderLayer`] would keep
+/// the formatting code of every layer, and of wgpu, in the wasm.
+impl fmt::Debug for LayerEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LayerEntry")
+            .field("id", &self.id)
+            .field("visible", &self.visible)
+            .finish_non_exhaustive()
     }
 }
 
@@ -143,6 +161,23 @@ pub(crate) struct RenderConfig {
     pub enable_location_borders: bool,
     pub enable_owner_borders: bool,
     pub interaction_mask: LocationFlags,
+    pub theme: Option<MapTheme>,
+}
+
+/// The colors of the page around the map. Without a theme, water keeps each
+/// location's own color, dimmed colors go into a dark band, and the stroke of
+/// the pick is white, then black.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapTheme {
+    /// The page the map is printed on. Dimmed colors fade toward it, by day
+    /// or by night, and it is the inner stroke of the pick.
+    pub paper: GpuColor,
+    /// The outer stroke of the pick
+    pub ink: GpuColor,
+    /// One color in place of [`GpuColor::WATER`], the color of water that
+    /// nothing else fills. A lake painted in the color of the country
+    /// around it keeps that color.
+    pub sea: GpuColor,
 }
 
 impl RenderConfig {
@@ -153,6 +188,7 @@ impl RenderConfig {
             enable_location_borders: true,
             enable_owner_borders: true,
             interaction_mask: LocationFlags::INTERACTION,
+            theme: None,
         }
     }
 
@@ -173,7 +209,7 @@ impl RenderConfig {
 
 /// Uniforms for the resolve pass: the map geometry
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 struct ResolveUniforms {
     tile_width: u32,
     tile_height: u32,
@@ -195,11 +231,12 @@ struct ResolveUniforms {
 /// Physical pixels the resolved target extends past the output on each
 /// side. The shade pass reads neighbors of edge pixels from this band, so
 /// borders continue across the seams of tiled renders and do not pop at
-/// the screen edge while panning. Covers an owner border on a 4x display.
+/// the screen edge while panning. It holds the furthest edge that the shader
+/// looks for, or a seam would cut the band or the stroke along that edge.
 ///
 /// This is the upper limit. [`GuardBand`] shrinks it on an axis where the
 /// output is near the largest texture of the GPU, down to zero at the limit.
-pub(crate) const GUARD_BAND: u32 = 8;
+pub(crate) const GUARD_BAND: u32 = MAX_EDGE_REACH;
 
 /// Uniforms for the shade pass: the appearance
 #[repr(C)]
@@ -225,7 +262,25 @@ struct ShadeUniforms {
     location_edge_strength: f32,
     guard_band_x: u32,
     guard_band_y: u32,
+    // How far the enabled borders and the pick's stroke reach from an edge,
+    // 0 without either and at most `MAX_EDGE_REACH`
+    edge_reach: u32,
+
+    // The theme sea, packed, or 0 to keep each water location's color
+    sea_color: u32,
+    // The water color the theme sea replaces
+    water_color: u32,
+    // The paper, packed, or 0 to dim into the dark band and stroke in black
+    paper_color: u32,
+    // The ink, packed, or 0 for white
+    ink_color: u32,
+
+    // Width in physical pixels of the ink stroke on the edge of the pick
+    pick_ink_radius: u32,
+    // Width in physical pixels of the paper stroke inside the ink
+    pick_paper_radius: u32,
     _pad0: u32,
+    _pad1: u32,
 }
 
 /// Border widths in logical pixels at zoom 1. The owner border is a thin
@@ -235,6 +290,14 @@ const LOCATION_BORDER_WIDTH: f32 = 1.0;
 const OWNER_BORDER_WIDTH: f32 = 1.0;
 /// Logical width of the light band inside an owner border
 const OWNER_GLOW_WIDTH: f32 = 2.0;
+/// The furthest an edge is looked for, in physical pixels. A wider border is
+/// cut there. The edge passes in edges.wgsl store a distance in 4 bits, and
+/// the last value means no edge.
+const MAX_EDGE_REACH: u32 = 15;
+/// Logical widths of the pick's double stroke: ink on its edge, then paper
+/// inside it, so the pick reads on any fill and any neighbor
+const PICK_INK_WIDTH: f32 = 1.5;
+const PICK_PAPER_WIDTH: f32 = 1.5;
 /// Logical width of a stripe and its gap, at zoom 1 and below
 const STRIPE_WIDTH: f32 = 8.0;
 
@@ -287,6 +350,30 @@ impl ShadeUniforms {
             1.0
         };
 
+        let radius = |width| border_radius(width, bounds.zoom_level, scale_factor);
+        let location_border_radius = radius(LOCATION_BORDER_WIDTH);
+        let owner_border_radius = radius(OWNER_BORDER_WIDTH);
+        let owner_glow_radius = radius(OWNER_GLOW_WIDTH);
+        let pick_ink_radius = radius(PICK_INK_WIDTH);
+        let pick_paper_radius = radius(PICK_PAPER_WIDTH);
+        let reach = |enabled, radius| if enabled { radius } else { 0 };
+        let stroked = LocationFlags::PICKED.union(LocationFlags::FOCUSED);
+        let edge_reach = reach(config.enable_location_borders, location_border_radius)
+            .max(reach(
+                config.enable_owner_borders,
+                owner_border_radius + owner_glow_radius,
+            ))
+            .max(reach(
+                config.interaction_mask.intersection(stroked) != LocationFlags::empty(),
+                pick_ink_radius + pick_paper_radius,
+            ))
+            .min(MAX_EDGE_REACH);
+        // A packed color has its alpha byte set, so zero is free to mean no
+        // theme
+        let [paper_color, ink_color, sea_color] = config.theme.map_or([0; 3], |theme| {
+            [theme.paper, theme.ink, theme.sea].map(GpuColor::packed)
+        });
+
         Self {
             surface_width: size.width,
             surface_height: size.height,
@@ -299,23 +386,28 @@ impl ShadeUniforms {
             stripe_width: STRIPE_WIDTH * bounds.zoom_level.max(1.0).sqrt() * scale_factor,
             stripe_phase_x: bounds.rect.origin.x * px_scale_x,
             stripe_phase_y: bounds.rect.origin.y * px_scale_y,
-            location_border_radius: border_radius(
-                LOCATION_BORDER_WIDTH,
-                bounds.zoom_level,
-                scale_factor,
-            ),
-            owner_border_radius: border_radius(OWNER_BORDER_WIDTH, bounds.zoom_level, scale_factor),
-            owner_glow_radius: border_radius(OWNER_GLOW_WIDTH, bounds.zoom_level, scale_factor),
+            location_border_radius,
+            owner_border_radius,
+            owner_glow_radius,
             edge_strength: edge_strength(bounds.zoom_level),
             location_edge_strength: location_edge_strength(bounds.zoom_level),
             guard_band_x: band.x,
             guard_band_y: band.y,
+            edge_reach,
+            sea_color,
+            water_color: GpuColor::WATER.packed(),
+            paper_color,
+            ink_color,
+            pick_ink_radius,
+            pick_paper_radius,
             _pad0: 0,
+            _pad1: 0,
         }
     }
 }
 
-/// Format of the intermediate location index target
+/// Format of the offscreen targets: a location index, or 4 bits for each kind
+/// of edge
 const RESOLVED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Uint;
 
 /// Core GPU resources shared across rendering components
@@ -331,10 +423,14 @@ struct GpuResources {
 pub struct GpuContext {
     gpu: GpuResources,
     instance: wgpu::Instance,
+    pipelines: MapPipelines,
 }
 
 impl GpuContext {
-    /// Create a new headless GPU context for map rendering
+    /// Open the GPU for headless rendering.
+    ///
+    /// Outside browsers, wgpu starts the driver before its futures return, so
+    /// this blocks the thread that polls it.
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(name = "pdx-map.gpu.acquire", skip_all, level = "info")
@@ -447,7 +543,11 @@ impl GpuContext {
             adapter: adapter.clone(),
         };
 
-        Ok(GpuContext { gpu, instance })
+        Ok(GpuContext {
+            pipelines: MapPipelines::new(&gpu.device),
+            gpu,
+            instance,
+        })
     }
 
     /// Create a new surface using the existing GPU instance
@@ -480,6 +580,7 @@ impl GpuContext {
     }
 }
 
+#[derive(Debug)]
 pub struct GpuSurfaceContext {
     core: GpuContext,
     surface: wgpu::Surface<'static>,
@@ -512,6 +613,7 @@ impl GpuSurfaceContext {
     }
 }
 
+#[derive(Debug)]
 pub struct GpuSurfaceContextRef<'a> {
     core: &'a GpuContext,
     surface: &'a wgpu::Surface<'static>,
@@ -533,9 +635,26 @@ pub(crate) struct MapResources {
     // the state flags
     locations: wgpu::Texture,
 
+    // What the edge passes read of `locations`. A clone shares the texture,
+    // so it must also see what was last written there.
+    edge_columns: Arc<Mutex<EdgeColumns>>,
+
     // Incremented when the texture is reallocated so renderers rebuild their
     // bind groups
     generation: u64,
+}
+
+/// The border color of each location, and its flags for terrain and the pick:
+/// all that `fs_edges` reads of a location. The rest of the location data only
+/// changes the shade pass.
+type EdgeColumns = Arc<Vec<(crate::GpuColor, LocationFlags)>>;
+
+fn edge_columns(arrays: &LocationArrays) -> EdgeColumns {
+    let buffers = arrays.buffers();
+    let flags = buffers.state_flags().iter();
+    let read = LocationFlags::TERRAIN.union(LocationFlags::PICKED);
+    let edge_flags = flags.map(|flags| flags.intersection(read));
+    Arc::new(iter::zip(buffers.border_colors().iter().copied(), edge_flags).collect())
 }
 
 impl MapResources {
@@ -544,6 +663,7 @@ impl MapResources {
         Self {
             world,
             locations: Self::location_texture(&ctx.gpu.device, 1),
+            edge_columns: Arc::default(),
             generation: 0,
         }
     }
@@ -554,6 +674,8 @@ impl MapResources {
         let size = self.locations.size();
         if locations > (size.width * size.height) as usize {
             self.locations = Self::location_texture(device, locations);
+            // Clones keep the old texture, and so the old columns
+            self.edge_columns = Arc::default();
             self.generation += 1;
         }
 
@@ -568,6 +690,7 @@ impl MapResources {
             texels.extend_from_slice(&[primary[i], border[i], secondary[i], states[i]]);
         }
         write_data_texture::<4>(queue, &self.locations, &texels);
+        *self.edge_columns.lock().unwrap() = edge_columns(arrays);
     }
 
     fn location_texture(device: &wgpu::Device, locations: usize) -> wgpu::Texture {
@@ -580,16 +703,19 @@ impl MapResources {
     }
 }
 
-/// Shader modules and bind group layouts for the resolve and shade passes.
+/// Shader modules and bind group layouts for the map passes.
 /// Shared between renderers that use the same device.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct MapPipelines {
     resolve_layout: wgpu::BindGroupLayout,
     resolve_pipeline: wgpu::RenderPipeline,
     /// The resolve pass for a view where a world pixel covers more than one
     /// output pixel
     upscale_pipeline: wgpu::RenderPipeline,
+    edges_pipeline: wgpu::RenderPipeline,
+    edge_rows_pipeline: wgpu::RenderPipeline,
     shade_shader: wgpu::ShaderModule,
+    /// Layout of the edge and shade passes
     shade_layout: wgpu::BindGroupLayout,
 }
 
@@ -605,7 +731,13 @@ impl MapPipelines {
         });
         let shade_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Map Shade Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("./shaders/shade.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("./shaders/shade.wgsl"),
+                    include_str!("./shaders/edges.wgsl")
+                )
+                .into(),
+            ),
         });
 
         let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -627,25 +759,26 @@ impl MapPipelines {
                 uniform_entry(1),
                 // Binding 2: Location data
                 uint_texture_entry(2),
+                // Binding 3: What the pass before wrote
+                uint_texture_entry(3),
             ],
         });
 
-        // The resolve target format never changes, so its pipelines are
-        // built once
-        let resolve_pipeline = |label, entry| {
-            fullscreen_pipeline(
-                device,
-                label,
-                &resolve_shader,
-                entry,
-                &resolve_layout,
-                RESOLVED_FORMAT,
-            )
+        // The format of the offscreen targets never changes, so their
+        // pipelines are built once
+        let offscreen_pipeline = |label, shader, entry, layout| {
+            fullscreen_pipeline(device, label, shader, entry, layout, RESOLVED_FORMAT)
         };
+        let resolve_pipeline =
+            |label, entry| offscreen_pipeline(label, &resolve_shader, entry, &resolve_layout);
+        let edge_pipeline =
+            |label, entry| offscreen_pipeline(label, &shade_shader, entry, &shade_layout);
 
         Self {
             resolve_pipeline: resolve_pipeline("Map Resolve Pipeline", "fs_main"),
             upscale_pipeline: resolve_pipeline("Map Upscale Pipeline", "fs_upscale"),
+            edges_pipeline: edge_pipeline("Map Edges Pipeline", "fs_edges"),
+            edge_rows_pipeline: edge_pipeline("Map Edge Rows Pipeline", "fs_edge_rows"),
             resolve_layout,
             shade_shader,
             shade_layout,
@@ -744,33 +877,62 @@ fn fullscreen_pipeline(
     })
 }
 
-/// The location index target that the resolve pass writes and the shade
-/// pass reads. Sized to the render target plus the guard band.
+/// All that the resolve and edge passes read. While it stays the same, so
+/// does what they write. The world is not here, as a renderer only ever draws
+/// one. Nor is the choice of resolve pipeline, as it follows from the view and
+/// surface widths in `resolve`.
+#[derive(Debug, PartialEq)]
+struct OffscreenInputs {
+    resolve: ResolveUniforms,
+    edge_reach: u32,
+    locations: EdgeColumns,
+}
+
+/// The targets that the passes before the shade pass write. Sized to the
+/// render target plus the guard band.
+#[derive(Debug)]
 struct ResolvedTarget {
+    /// What the targets were last drawn from
+    drawn: Option<OffscreenInputs>,
     /// Output size, without the guard band
     size: PhysicalSize<u32>,
-    view: wgpu::TextureView,
+    /// Location index of each pixel
+    locations: wgpu::TextureView,
+    /// The kinds of edge that each pixel touches
+    edges: wgpu::TextureView,
+    /// The distances from each pixel to the nearest edges in its row
+    edge_rows: wgpu::TextureView,
 }
 
 impl ResolvedTarget {
     fn new(device: &wgpu::Device, size: PhysicalSize<u32>, band: GuardBand) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Resolved Location Texture"),
-            size: wgpu::Extent3d {
-                width: size.width.max(1) + band.x * 2,
-                height: size.height.max(1) + band.y * 2,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: RESOLVED_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        Self { size, view }
+        let target = |label| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: size.width.max(1) + band.x * 2,
+                        height: size.height.max(1) + band.y * 2,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: RESOLVED_FORMAT,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: None,
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        Self {
+            drawn: None,
+            size,
+            locations: target("Resolved Location Texture"),
+            edges: target("Edges Texture"),
+            edge_rows: target("Edge Rows Texture"),
+        }
     }
 }
 
@@ -798,24 +960,38 @@ impl GuardBand {
 
 /// Bind groups for one frame. Cached until the resources or the resolved
 /// target change.
+#[derive(Debug, Clone)]
 struct FrameBindGroups {
     resources_generation: u64,
     resolve: wgpu::BindGroup,
+    edges: wgpu::BindGroup,
+    edge_rows: wgpu::BindGroup,
     shade: wgpu::BindGroup,
 }
 
-/// GPU handles a frame needs to record the resolve and shade passes
+/// A fullscreen pass that writes a target of its own
+#[derive(Debug)]
+struct OffscreenPass {
+    target: wgpu::TextureView,
+    pipeline: wgpu::RenderPipeline,
+    bind_group: wgpu::BindGroup,
+}
+
+/// GPU handles a frame needs to record its passes
+#[derive(Debug)]
 pub(crate) struct MapFrame {
-    resolved_view: wgpu::TextureView,
-    resolve_pipeline: wgpu::RenderPipeline,
-    resolve_bind_group: wgpu::BindGroup,
+    /// The resolve pass, then the passes that mark edges and measure along
+    /// rows if a border or a pick can need them. Empty when their targets are
+    /// up to date.
+    offscreen: Vec<OffscreenPass>,
     shade_bind_group: wgpu::BindGroup,
     shade_pipeline: wgpu::RenderPipeline,
 }
 
-/// Records the resolve and shade passes. Owns the per-renderer state: the
-/// uniform buffers, the resolved target, and a pipeline cache for the shade
+/// Records the map passes. Owns the per-renderer state: the uniform
+/// buffers, the resolved target, and a pipeline cache for the shade
 /// pass keyed by output format.
+#[derive(Debug)]
 pub(crate) struct MapRenderer {
     // Need device for creating pipelines and bind groups
     device: wgpu::Device,
@@ -838,9 +1014,11 @@ pub(crate) struct MapRenderer {
 impl MapRenderer {
     /// Create a new renderer with the given tile dimensions
     pub fn new(ctx: &GpuContext, hemisphere: HemisphereSize<u32>) -> Self {
-        let device = &ctx.gpu.device;
-        let pipelines = MapPipelines::new(device);
-        Self::with_pipelines(device, pipelines, RenderConfig::new(hemisphere))
+        Self::with_pipelines(
+            &ctx.gpu.device,
+            ctx.pipelines.clone(),
+            RenderConfig::new(hemisphere),
+        )
     }
 
     /// Create a new renderer that reuses an existing device and pipelines
@@ -879,6 +1057,8 @@ impl MapRenderer {
     ///
     /// `size` is the physical size and `format` the texture format of the
     /// output. The resolved target is recreated when the size differs.
+    ///
+    /// Submit the passes of every frame: the next one counts on their targets.
     pub fn prepare_frame(
         &mut self,
         queue: &wgpu::Queue,
@@ -925,51 +1105,78 @@ impl MapRenderer {
             bytemuck::cast_slice(&[shade_uniforms]),
         );
 
-        let resolved_view = self.ensure_resolved_target(size, band);
-        let bind_groups = self.ensure_bind_groups(resources, &resolved_view);
+        self.ensure_resolved_target(size, band);
+        let bind_groups = self.ensure_bind_groups(resources);
+        let resolved = self
+            .resolved
+            .as_mut()
+            .expect("resolved target to be created");
+        let resolve_pipeline = if upscale {
+            &self.pipelines.upscale_pipeline
+        } else {
+            &self.pipelines.resolve_pipeline
+        };
+        let pass = |target: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, bind_group| {
+            OffscreenPass {
+                target: target.clone(),
+                pipeline: pipeline.clone(),
+                bind_group,
+            }
+        };
+
+        let inputs = OffscreenInputs {
+            resolve: resolve_uniforms,
+            edge_reach: shade_uniforms.edge_reach,
+            locations: resources.edge_columns.lock().unwrap().clone(),
+        };
+        let mut offscreen = Vec::new();
+        if resolved.drawn.as_ref() != Some(&inputs) {
+            offscreen.push(pass(
+                &resolved.locations,
+                resolve_pipeline,
+                bind_groups.resolve,
+            ));
+            if inputs.edge_reach > 0 {
+                offscreen.push(pass(
+                    &resolved.edges,
+                    &self.pipelines.edges_pipeline,
+                    bind_groups.edges,
+                ));
+                offscreen.push(pass(
+                    &resolved.edge_rows,
+                    &self.pipelines.edge_rows_pipeline,
+                    bind_groups.edge_rows,
+                ));
+            }
+            resolved.drawn = Some(inputs);
+        }
 
         MapFrame {
-            resolved_view,
-            resolve_pipeline: if upscale {
-                self.pipelines.upscale_pipeline.clone()
-            } else {
-                self.pipelines.resolve_pipeline.clone()
-            },
-            resolve_bind_group: bind_groups.0,
-            shade_bind_group: bind_groups.1,
+            offscreen,
+            shade_bind_group: bind_groups.shade,
             shade_pipeline: self.shade_pipeline_for_format(format),
         }
     }
 
-    fn ensure_resolved_target(
-        &mut self,
-        size: PhysicalSize<u32>,
-        band: GuardBand,
-    ) -> wgpu::TextureView {
-        match &self.resolved {
-            Some(target) if target.size == size => target.view.clone(),
-            _ => {
-                let target = ResolvedTarget::new(&self.device, size, band);
-                let view = target.view.clone();
-                self.resolved = Some(target);
-                // The shade bind group holds the old view
-                self.frame_bind_groups = None;
-                view
-            }
+    fn ensure_resolved_target(&mut self, size: PhysicalSize<u32>, band: GuardBand) {
+        if self
+            .resolved
+            .as_ref()
+            .is_none_or(|target| target.size != size)
+        {
+            self.resolved = Some(ResolvedTarget::new(&self.device, size, band));
+            // The bind groups hold the old views
+            self.frame_bind_groups = None;
         }
     }
 
-    fn ensure_bind_groups(
-        &mut self,
-        resources: &MapResources,
-        resolved_view: &wgpu::TextureView,
-    ) -> (wgpu::BindGroup, wgpu::BindGroup) {
+    fn ensure_bind_groups(&mut self, resources: &MapResources) -> FrameBindGroups {
         let generation = resources.generation;
         if let Some(groups) = &self.frame_bind_groups
             && groups.resources_generation == generation
         {
             // wgpu objects are essentially Arcs, so cloning handles is cheap.
-            return (groups.resolve.clone(), groups.shade.clone());
+            return groups.clone();
         }
 
         let resolve = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -987,61 +1194,77 @@ impl MapRenderer {
             ],
         });
 
+        let resolved = self
+            .resolved
+            .as_ref()
+            .expect("resolved target to be created");
         let locations = resources
             .locations
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let shade = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Map Shade Bind Group"),
-            layout: &self.pipelines.shade_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(resolved_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: self.shade_uniforms.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&locations),
-                },
-            ],
-        });
-
-        self.frame_bind_groups = Some(FrameBindGroups {
+        // `input` is what the pass before wrote
+        let shade_group = |input: &wgpu::TextureView| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Map Shade Bind Group"),
+                layout: &self.pipelines.shade_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&resolved.locations),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.shade_uniforms.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::TextureView(&locations),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(input),
+                    },
+                ],
+            })
+        };
+        let groups = FrameBindGroups {
             resources_generation: generation,
-            resolve: resolve.clone(),
-            shade: shade.clone(),
-        });
-        (resolve, shade)
+            resolve,
+            edges: shade_group(&resolved.locations),
+            edge_rows: shade_group(&resolved.edges),
+            shade: shade_group(&resolved.edge_rows),
+        };
+        self.frame_bind_groups = Some(groups.clone());
+        groups
     }
 
-    /// Record the resolve pass, which writes the location index of each
-    /// output pixel to the resolved target
+    /// Record the passes before the shade pass: the resolve pass, which
+    /// writes the location index of each output pixel, then the edge passes.
+    /// Records nothing when the frame reuses their targets.
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder, frame: &MapFrame) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Map Resolve Pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &frame.resolved_view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    // The fullscreen triangle overwrites every pixel, and a
-                    // clear is cheaper than a load on tiled GPUs
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        for offscreen in &frame.offscreen {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Map Offscreen Pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &offscreen.target,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        // The fullscreen triangle overwrites every pixel, and a
+                        // clear is cheaper than a load on tiled GPUs
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
 
-        pass.set_pipeline(&frame.resolve_pipeline);
-        pass.set_bind_group(0, &frame.resolve_bind_group, &[]);
-        pass.draw(0..3, 0..1); // Full-screen triangle
+            pass.set_pipeline(&offscreen.pipeline);
+            pass.set_bind_group(0, &offscreen.bind_group, &[]);
+            pass.draw(0..3, 0..1); // Full-screen triangle
+        }
     }
 
     /// Record the shade pass into an existing render pass
@@ -1079,6 +1302,7 @@ fn uniform_buffer<T>(device: &wgpu::Device, label: &str) -> wgpu::Buffer {
 }
 
 /// Shared scene state for both onscreen and headless rendering
+#[derive(Debug)]
 pub(crate) struct MapScene {
     base_renderer: MapRenderer,
     resources: MapResources,
@@ -1187,6 +1411,7 @@ impl MapScene {
     }
 }
 
+#[derive(Debug)]
 pub struct QueuedWorkFuture {
     receiver: futures_channel::oneshot::Receiver<()>,
 }
@@ -1200,6 +1425,7 @@ impl QueuedWorkFuture {
 /// Draws the map on a window or canvas surface, and knows whether the
 /// surface still shows the current picture. Every change to what it draws
 /// goes through its methods, which make a frame due.
+#[derive(Debug)]
 pub struct SurfaceMapRenderer {
     scene: MapScene,
     surface: wgpu::Surface<'static>,
@@ -1251,47 +1477,19 @@ impl SurfaceMapRenderer {
         self.frame.invalidate();
     }
 
-    /// Draw `bounds`, whether or not a frame is due. A failed frame stays
-    /// due.
+    /// Draw `bounds`, whether or not a frame is due.
+    ///
+    /// The frame stays due when it fails, and also when it is skipped because
+    /// the surface has no texture to draw on, as for a minimized or covered
+    /// window. Draw a skipped frame again on the next window event, not in a
+    /// loop.
     #[cfg_attr(
         feature = "tracing",
         tracing::instrument(name = "pdx-map.render", skip(self), level = "trace", fields(%bounds))
     )]
     pub fn render(&mut self, bounds: ViewportBounds) -> Result<(), RenderError> {
-        self.draw_frame(bounds)?;
-        self.frame.drawn(bounds);
-        Ok(())
-    }
-
-    fn draw_frame(&mut self, bounds: ViewportBounds) -> Result<(), RenderError> {
-        let output = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Timeout => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Timeout,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Occluded => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Occluded,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Outdated,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Lost,
-                )));
-            }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(RenderError::new(RenderErrorKind::Surface(
-                    SurfaceError::Validation,
-                )));
-            }
+        let Some(output) = self.acquire_texture()? else {
+            return Ok(());
         };
         let format = output.texture.format();
         let size = PhysicalSize::new(output.texture.width(), output.texture.height());
@@ -1311,31 +1509,53 @@ impl SurfaceMapRenderer {
         let frame = self.scene.prepare_frame(queue, bounds, size, format);
         self.scene.renderer().resolve(&mut encoder, &frame);
 
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Map Render Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Map Render Pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
 
-            self.scene.draw(&mut pass, &frame, &bounds, size);
-        }
+        self.scene.draw(&mut pass, &frame, &bounds, size);
+        drop(pass);
 
         queue.submit(Some(encoder.finish()));
         queue.present(output);
 
+        self.frame.drawn(bounds);
         Ok(())
+    }
+
+    /// The texture of the next frame, or `None` when the surface has none to
+    /// give for now
+    fn acquire_texture(&self) -> Result<Option<wgpu::SurfaceTexture>, RenderError> {
+        use wgpu::CurrentSurfaceTexture as Current;
+
+        let mut current = self.surface.get_current_texture();
+        if matches!(current, Current::Outdated) {
+            self.surface
+                .configure(self.scene.device(), &self.surface_config);
+            current = self.surface.get_current_texture();
+        }
+
+        match current {
+            Current::Success(texture) | Current::Suboptimal(texture) => Ok(Some(texture)),
+            // Still outdated when the window has a size that `resize` has yet
+            // to be told
+            Current::Timeout | Current::Occluded | Current::Outdated => Ok(None),
+            Current::Lost => Err(SurfaceError::Lost.into()),
+            Current::Validation => Err(SurfaceError::Validation.into()),
+        }
     }
 
     /// Add a layer drawn over the map, visible until hidden
@@ -1392,6 +1612,12 @@ impl SurfaceMapRenderer {
 
     pub fn set_interaction_mask(&mut self, mask: LocationFlags) {
         self.change_config(|config| config.set_interaction_mask(mask));
+    }
+
+    /// Print the map on another ground. Only uniforms change, so the
+    /// location data and the tiles stay on the GPU.
+    pub fn set_theme(&mut self, theme: MapTheme) {
+        self.change_config(|config| config.theme = Some(theme));
     }
 
     /// Change the render settings, and make a frame due if they differ
@@ -1467,6 +1693,7 @@ impl SurfaceMapRenderer {
 
 /// Draws on a surface of its own from the location data of the renderer
 /// that made it, unless it is detached.
+#[derive(Debug)]
 pub struct ScreenshotRenderer {
     renderer: SurfaceMapRenderer,
 }
@@ -1486,365 +1713,6 @@ impl ScreenshotRenderer {
     /// Draw `bounds` to the screenshot surface
     pub fn render(&mut self, bounds: ViewportBounds) -> Result<(), RenderError> {
         self.renderer.render(bounds)
-    }
-}
-
-fn offscreen_surface_config(
-    width: u32,
-    height: u32,
-    format: wgpu::TextureFormat,
-) -> wgpu::SurfaceConfiguration {
-    wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        format,
-        width,
-        height,
-        present_mode: wgpu::PresentMode::Fifo,
-        alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-        view_formats: vec![],
-        desired_maximum_frame_latency: 2,
-        color_space: wgpu::SurfaceColorSpace::Auto,
-    }
-}
-
-pub struct HeadlessMapRenderer {
-    gpu: GpuContext,
-    scene: MapScene,
-
-    // Offscreen rendering target, sized by the latest capture
-    target: Option<wgpu::Texture>,
-    staging_buffer: Option<wgpu::Buffer>,
-    target_config: wgpu::SurfaceConfiguration,
-
-    // Physical pixels per logical pixel of the simulated display
-    scale_factor: f32,
-}
-
-/// Palette values are already gamma-encoded, so render to a linear target to
-/// avoid double encoding
-const HEADLESS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-
-impl HeadlessMapRenderer {
-    /// Create a headless map renderer from initialized GPU context and texture data
-    #[cfg_attr(
-        feature = "tracing",
-        tracing::instrument(name = "pdx-map.headless.new", skip(gpu, world), level = "info")
-    )]
-    pub fn new(gpu: GpuContext, world: GpuWorldTiles) -> Result<HeadlessMapRenderer, RenderError> {
-        let renderer = MapRenderer::new(&gpu, world.hemisphere_size());
-        let resources = MapResources::new(&gpu, world);
-        let mut scene = MapScene::new(renderer, resources);
-        scene.config_mut().disable_interactions();
-        Ok(HeadlessMapRenderer {
-            gpu,
-            scene,
-            target: None,
-            staging_buffer: None,
-            target_config: offscreen_surface_config(1, 1, HEADLESS_FORMAT),
-            scale_factor: 1.0,
-        })
-    }
-
-    /// Set the scale factor of the display to simulate.
-    ///
-    /// Borders and stripes are measured in logical pixels, so a scale factor
-    /// of 2.0 renders them twice as wide, as a 2x display would show them.
-    /// The default is 1.0.
-    pub fn set_scale_factor(&mut self, scale_factor: f32) {
-        self.scale_factor = scale_factor;
-    }
-
-    /// Render a viewport, scaled to fill an image of `size`, with its layers,
-    /// and read back the bytes.
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pdx-map.headless.capture-viewport", skip(self), fields(bounds = %bounds)))]
-    pub async fn capture_viewport(
-        &mut self,
-        bounds: ViewportBounds,
-        size: PhysicalSize<u32>,
-    ) -> Result<PdxBufferView<'_>, RenderError> {
-        self.ensure_target(size)?;
-        self.render(bounds, true).await
-    }
-
-    /// Render a rectangle of the world at one pixel per world pixel and
-    /// return the RGBA image, as wide and tall as the rectangle.
-    ///
-    /// An image wider than one render target renders in the strips of a
-    /// [`StripPlan`], so borders continue across the seams. Layers are not
-    /// drawn, since each belongs to one render target: write overlays over
-    /// the finished image instead.
-    #[cfg_attr(feature = "tracing", tracing::instrument(name = "pdx-map.headless.capture-world", skip(self), fields(rect = %rect)))]
-    pub async fn capture_world(&mut self, rect: WorldRect<u32>) -> Result<Vec<u8>, RenderError> {
-        let plan = StripPlan::new(rect.size.width, self.gpu.max_texture_dimension());
-        let height = rect.size.height;
-        self.ensure_target(PhysicalSize::new(plan.render_width(), height))?;
-
-        let mut image = StitchedImage::new(PhysicalSize::new(rect.size.width, height));
-        for &strip in plan.strips() {
-            let origin = WorldPoint::new(rect.origin.x + strip.x, rect.origin.y);
-            // The render derives the zoom from the target size
-            let bounds = ViewportBounds::new(WorldRect::new(
-                origin,
-                WorldSize::new(plan.render_width(), height),
-            ));
-            let view = self.render(bounds, false).await?;
-            let strip_bytes = strip.width as usize * 4;
-            image.write_strip(strip, view.rows().map(|row| &row[..strip_bytes]));
-            view.finish();
-        }
-        Ok(image.into_inner())
-    }
-
-    /// Make the render target `size`, and let the layers know when it
-    /// changes.
-    fn ensure_target(&mut self, size: PhysicalSize<u32>) -> Result<(), RenderError> {
-        let max = self.gpu.max_texture_dimension();
-        let fits = |length: u32| (1..=max).contains(&length);
-        if !fits(size.width) || !fits(size.height) {
-            return Err(RenderError::new(RenderErrorKind::TargetSize { size, max }));
-        }
-
-        let unchanged =
-            self.target_config.width == size.width && self.target_config.height == size.height;
-        if self.target.is_some() && unchanged {
-            return Ok(());
-        }
-
-        self.target = Some(
-            self.gpu
-                .gpu
-                .device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("Viewport Offscreen Texture"),
-                    size: wgpu::Extent3d {
-                        width: size.width,
-                        height: size.height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: HEADLESS_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                }),
-        );
-        self.target_config.width = size.width;
-        self.target_config.height = size.height;
-        self.staging_buffer = None;
-        self.scene.resize_layers(&self.target_config);
-        Ok(())
-    }
-
-    /// Render `bounds` to the render target and read back the bytes
-    async fn render(
-        &mut self,
-        bounds: ViewportBounds,
-        draw_layers: bool,
-    ) -> Result<PdxBufferView<'_>, RenderError> {
-        let target = self.target.as_ref().expect("render target to be created");
-        let texture_width = target.width();
-        let texture_height = target.height();
-
-        // The zoom level that fits the world bounds into the target.
-        // zoom = logical pixels / world_units
-        let zoom_x = texture_width as f32 / self.scale_factor / bounds.rect.size.width;
-        let zoom_y = texture_height as f32 / self.scale_factor / bounds.rect.size.height;
-        let render_bounds = ViewportBounds {
-            rect: bounds.rect,
-            zoom_level: zoom_x.max(zoom_y),
-        };
-
-        // Calculate aligned bytes per row for GPU copy
-        const COPY_BYTES_PER_ROW_ALIGNMENT: u32 = 256;
-        let unpadded_bytes_per_row = texture_width * 4;
-
-        // Align a value to the given alignment (power of 2)
-        let alignment = COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(alignment) * alignment;
-
-        // Create staging buffer if it doesn't exist or has wrong size
-        let buffer_size = (padded_bytes_per_row * texture_height) as u64;
-        if self
-            .staging_buffer
-            .as_ref()
-            .is_none_or(|b| b.size() != buffer_size)
-        {
-            self.staging_buffer =
-                Some(self.scene.device().create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Viewport Staging Buffer"),
-                    size: buffer_size,
-                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }));
-        }
-
-        let staging_buffer = self.staging_buffer.as_ref().unwrap();
-        let target = self.target.as_ref().expect("render target to be created");
-
-        let mut encoder =
-            self.scene
-                .device()
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("Offscreen Render Encoder"),
-                });
-
-        let render_view = target.create_view(&wgpu::TextureViewDescriptor::default());
-
-        let queue = &self.gpu.gpu.queue;
-        if draw_layers {
-            self.scene.update_layers(queue, &render_bounds);
-        }
-
-        let size = PhysicalSize::new(texture_width, texture_height);
-        let frame = self
-            .scene
-            .prepare_frame(queue, render_bounds, size, HEADLESS_FORMAT);
-
-        self.scene.renderer().resolve(&mut encoder, &frame);
-
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Offscreen Map Render Pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &render_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-
-            if draw_layers {
-                self.scene.draw(&mut pass, &frame, &render_bounds, size);
-            } else {
-                self.scene.renderer().draw(&mut pass, &frame);
-            }
-        }
-
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: target,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: staging_buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(texture_height),
-                },
-            },
-            wgpu::Extent3d {
-                width: texture_width,
-                height: texture_height,
-                depth_or_array_layers: 1,
-            },
-        );
-
-        queue.submit(Some(encoder.finish()));
-
-        // Read back results
-        let buffer_slice = staging_buffer.slice(..buffer_size);
-        let (sender, receiver) = futures_channel::oneshot::channel();
-        buffer_slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-
-        self.scene
-            .device()
-            .poll(wgpu::PollType::wait_indefinitely())?;
-        receiver.await??;
-
-        let data = buffer_slice.get_mapped_range()?;
-
-        Ok(PdxBufferView::new(
-            staging_buffer,
-            data,
-            texture_width,
-            padded_bytes_per_row,
-        ))
-    }
-
-    pub fn set_location_borders(&mut self, enabled: bool) {
-        self.scene.config_mut().enable_location_borders = enabled;
-    }
-
-    pub fn set_owner_borders(&mut self, enabled: bool) {
-        self.scene.config_mut().enable_owner_borders = enabled;
-    }
-
-    pub fn add_layer(&mut self, layer: impl RenderLayer + 'static) -> LayerId {
-        self.scene.add_layer(layer, &self.target_config)
-    }
-
-    pub fn set_layer_visible(&mut self, id: LayerId, visible: bool) {
-        if let Some(shown) = self.scene.layer_visible_mut(id) {
-            *shown = visible;
-        }
-    }
-
-    pub fn update_locations(&mut self, arrays: &LocationArrays) {
-        let queue = &self.gpu.gpu.queue;
-        self.scene.update_locations(queue, arrays);
-    }
-
-    pub fn set_interaction_mask(&mut self, mask: LocationFlags) {
-        self.scene.config_mut().set_interaction_mask(mask);
-    }
-}
-
-#[derive(Debug)]
-pub struct PdxBufferView<'a> {
-    buffer: &'a wgpu::Buffer,
-    view: Option<wgpu::BufferView>,
-    width: u32,
-    stride: u32,
-}
-
-impl<'a> PdxBufferView<'a> {
-    pub fn new(buffer: &'a wgpu::Buffer, view: wgpu::BufferView, width: u32, stride: u32) -> Self {
-        Self {
-            buffer,
-            view: Some(view),
-            width,
-            stride,
-        }
-    }
-
-    pub fn rows(&self) -> impl ExactSizeIterator<Item = &[u8]> + use<'_> {
-        let unpadded_bytes = (self.width * 4) as usize;
-        self.view
-            .as_ref()
-            .expect("buffer is not finished")
-            .chunks_exact(self.stride as usize)
-            .map(move |row| &row[..unpadded_bytes])
-    }
-
-    pub fn finish(mut self) {
-        self.finish_internal();
-    }
-
-    fn finish_internal(&mut self) {
-        if let Some(view) = self.view.take() {
-            drop(view);
-            self.buffer.unmap();
-        }
-    }
-}
-
-impl Drop for PdxBufferView<'_> {
-    fn drop(&mut self) {
-        self.finish_internal();
     }
 }
 
@@ -1883,6 +1751,77 @@ fn choose_texture_format(available_textures: &[wgpu::TextureFormat]) -> wgpu::Te
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        GpuLocationIdx, HemisphereLength, LocationId, R16, WorldPoint, WorldRect, WorldRows,
+        WorldSize,
+    };
+
+    #[test]
+    fn offscreen_passes_run_only_for_what_they_read() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let gpu = match runtime.block_on(GpuContext::new()) {
+            Ok(gpu) => gpu,
+            Err(e) if std::env::var("PDX_REQUIRE_GPU").as_deref() == Ok("1") => {
+                panic!("PDX_REQUIRE_GPU=1 requires a GPU adapter: {e}")
+            }
+            Err(_) => return,
+        };
+        let (west, east) = ([R16::new(0); 32 * 24], [R16::new(1); 32 * 24]);
+        let rows = WorldRows::new(0, &west, &east, HemisphereLength::new(32));
+        let world = gpu.upload_world_tiles(&WorldTiles::from_rows(rows));
+        let renderer = MapRenderer::new(&gpu, world.hemisphere_size());
+        let export = MapRenderer::from_existing(&renderer);
+        let resources = MapResources::new(&gpu, world);
+        // An export shares the location texture of the map it came from
+        let mut export = MapScene::new(export, resources.clone());
+        let mut map = MapScene::new(renderer, resources);
+
+        let queue = &gpu.gpu.queue;
+        let passes = |scene: &mut MapScene| {
+            let view = WorldRect::new(WorldPoint::new(0, 0), WorldSize::new(64, 24));
+            let size = PhysicalSize::new(64, 24);
+            let format = wgpu::TextureFormat::Rgba8Unorm;
+            let frame = scene.prepare_frame(queue, ViewportBounds::new(view), size, format);
+            frame.offscreen.len()
+        };
+        let mut arrays = LocationArrays::from_locations(&[LocationId::new(0), LocationId::new(1)]);
+        map.update_locations(queue, &arrays);
+        assert_eq!((passes(&mut map), passes(&mut export)), (3, 3));
+
+        // A hover, a filter, a focused location and a map mode
+        let shade_only = LocationFlags::HIGHLIGHTED
+            .union(LocationFlags::PREVIEW)
+            .union(LocationFlags::DIMMED)
+            .union(LocationFlags::FOCUSED)
+            .union(LocationFlags::NO_LOCATION_BORDERS);
+        arrays.set_flags(&[shade_only, LocationFlags::empty()]);
+        arrays.set_primary_colors(&[GpuColor::from_rgb(1, 2, 3); 2]);
+        arrays.set_secondary_colors(&[GpuColor::from_rgb(4, 5, 6); 2]);
+        map.update_locations(queue, &arrays);
+        assert_eq!((passes(&mut map), passes(&mut export)), (0, 0));
+
+        arrays.set_border_colors(&[GpuColor::from_rgb(1, 2, 3), GpuColor::EMPTY]);
+        map.update_locations(queue, &arrays);
+        assert_eq!((passes(&mut map), passes(&mut export)), (3, 3));
+
+        // The pick, then each flag that `terrain_class` in shade.wgsl reads,
+        // added to the last
+        for flag in [
+            LocationFlags::PICKED,
+            LocationFlags::WATER,
+            LocationFlags::IMPASSABLE,
+            LocationFlags::UNOWNED,
+            LocationFlags::LAKE,
+        ] {
+            let mut location = arrays.get_mut(GpuLocationIdx::new(0));
+            location.flags_mut().set(flag);
+            map.update_locations(queue, &arrays);
+            let passes = (passes(&mut map), passes(&mut export));
+            assert_eq!(passes, (3, 3), "{flag:?}");
+        }
+    }
 
     #[test]
     fn shade_uniforms_follow_the_display_and_the_zoom() {
@@ -1925,7 +1864,7 @@ mod tests {
             (band.x, band.y)
         };
         assert_eq!(band(1024, 1024), (GUARD_BAND, GUARD_BAND));
-        assert_eq!(band(4096 - 8, 1024), (4, GUARD_BAND));
+        assert_eq!(band(4096 - GUARD_BAND, 1024), (GUARD_BAND / 2, GUARD_BAND));
 
         // A full-height strip keeps its band at the left and right
         assert_eq!(band(4096 - 2 * GUARD_BAND, 4096), (GUARD_BAND, 0));

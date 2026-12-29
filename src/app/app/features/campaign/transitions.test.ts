@@ -10,8 +10,9 @@ const view: CampaignCarry = {
   payload: {
     mapMode: "political",
     viewport: null,
-    selection: null,
-    insightPanel: { open: false, width: 640 },
+    filter: [],
+    focusedLocation: null,
+    insetOpen: false,
     mapNames: true,
   },
 };

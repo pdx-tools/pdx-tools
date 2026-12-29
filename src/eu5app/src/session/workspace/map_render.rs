@@ -3,7 +3,7 @@ use super::*;
 use crate::Srgb;
 use crate::gradient;
 use crate::map_projection::{Fraction, Metric};
-use eu5save::models::{Color, MarketId};
+use eu5save::models::Color;
 use std::cell::RefCell;
 
 /// The values of the loaded save. Owners and their colors are those on the
@@ -117,7 +117,7 @@ impl LocationValues for LiveValues<'_, '_> {
 
     fn religion_color(&self, idx: LocationIdx) -> Option<GpuColor> {
         let religion = self.location(idx).religion?;
-        let religion = self.workspace.gamestate.religion_manager.lookup(religion);
+        let religion = self.workspace.gamestate.religion_manager.get(religion);
         Some(religion.map_or(GpuColor::DEBUG, |religion| GpuColor::from(religion.color.0)))
     }
 
@@ -125,7 +125,7 @@ impl LocationValues for LiveValues<'_, '_> {
         let game = &self.workspace.gamestate;
         let country_idx = game.countries.get(self.location(idx).owner)?;
         let religion = game.countries.index(country_idx).data()?.primary_religion?;
-        let religion = game.religion_manager.lookup(religion)?;
+        let religion = game.religion_manager.get(religion)?;
         Some(GpuColor::from(religion.color.0))
     }
 
@@ -286,7 +286,7 @@ impl<'bump> Eu5Workspace<'bump> {
                 .gamestate
                 .market_manager
                 .database
-                .iter_with_id()
+                .iter()
                 .map(|(id, market)| {
                     let center = self.gamestate.locations.get(market.center);
                     let color = GpuColor::from(market.color.0);
@@ -368,21 +368,102 @@ impl<'bump> Eu5Workspace<'bump> {
 
     /// Bring the GPU location buffers up to date after a selection mutation.
     ///
-    /// Domain colors are repainted only when the set of selected locations
-    /// changed and the current mode derives its colors from that set. Any
-    /// other mutation (focus, hover, a no-op) only refreshes the flags.
+    /// Domain colors are repainted only when the scope changed and the
+    /// current mode derives its domain from it. Any other mutation (a pick,
+    /// focus, hover, a no-op) only refreshes the flags.
     pub fn rebuild_colors(&mut self) -> MapChange {
-        let generation = self.selection_state.selection_generation();
-        let membership_changed = generation != self.painted_selection_generation;
-        if membership_changed && self.current_map_mode.selection_affects_domain() {
+        self.narrowed = None;
+        self.outlined = None;
+        if self.scope_generation() != self.painted_scope
+            && self.current_map_mode.filter_scopes_domain()
+        {
             self.set_map_mode(self.current_map_mode)
         } else {
-            self.apply_interaction_flags();
-            MapChange {
-                dirty: MapDirty::FLAGS,
-                legend: self.current_map_legend,
-            }
+            self.reflag()
         }
+    }
+
+    /// Show the selection, and what stands in for it, in the flags alone.
+    fn reflag(&mut self) -> MapChange {
+        self.apply_interaction_flags();
+        MapChange {
+            dirty: MapDirty::FLAGS,
+            legend: self.current_map_legend,
+        }
+    }
+
+    /// Wash out all but `locations`, or with `None`, show the whole map again.
+    /// The selection stays as it is, and its next change ends this. Another map
+    /// mode does not, because the panel can keep it.
+    pub fn narrow_map(&mut self, locations: Option<FnvHashSet<LocationIdx>>) -> MapChange {
+        self.narrowed = locations;
+        self.reflag()
+    }
+
+    /// Paint the land of the markets in these packed colors, or with `None`, in
+    /// their own. Another map mode ends this.
+    pub fn tone_markets(&mut self, tones: Option<Vec<(MarketId, u32)>>) -> MapChange {
+        if self.current_map_mode != MapMode::Markets {
+            return self.no_map_change();
+        }
+        self.market_tones = tones.map(|tones| {
+            let packed = |(market, color)| (market, GpuColor::from_packed(color));
+            tones.into_iter().map(packed).collect()
+        });
+        MapChange {
+            dirty: MapDirty::COLORS,
+            legend: self.paint_live(MapMode::Markets),
+        }
+    }
+
+    /// Move the stroke of the selection to `subject`, or with
+    /// `None`, give it back. The selection stays as it is, and its next change
+    /// ends this.
+    pub fn outline(&mut self, subject: Option<MapSubject>) -> MapChange {
+        self.outlined = subject;
+        self.reflag()
+    }
+
+    /// How a location shows that `subject` is outlined: as the pick of that
+    /// subject does. A location stands out in the land of its owner.
+    fn outline_look(&self, subject: MapSubject, idx: LocationIdx) -> LocationFlags {
+        let source = self.fill_source(idx);
+        let owner = self.owner_at_timeline_date(source);
+        let is_land = match subject {
+            MapSubject::Location(location) if location == idx => {
+                return LocationFlags::PICKED.union(LocationFlags::FOCUSED);
+            }
+            MapSubject::Location(location) => {
+                !owner.is_dummy() && owner == self.owner_at_timeline_date(location)
+            }
+            // A country without land shows at its capital, in the land of another.
+            MapSubject::Country(country) => {
+                self.live_country_of(owner) == Some(country)
+                    || self.is_timeline_live()
+                        && self
+                            .gamestate
+                            .countries
+                            .index(country)
+                            .data()
+                            .and_then(|data| data.capital)
+                            == Some(self.gamestate.locations.index(idx).id())
+            }
+            MapSubject::Market(market) => {
+                self.gamestate.locations.index(source).location().market == Some(market)
+            }
+        };
+        if is_land {
+            LocationFlags::PICKED
+        } else {
+            LocationFlags::empty()
+        }
+    }
+
+    /// The generation of the selection, if it scopes the map.
+    fn scope_generation(&self) -> Option<u64> {
+        self.selection_state
+            .map_scope()
+            .map(SelectionState::selection_generation)
     }
 
     /// Switch the map mode. A mode without a history pulls the timeline back
@@ -395,12 +476,15 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     pub(super) fn apply_map_mode(&mut self, mode: MapMode) -> MapChange {
+        if self.current_map_mode != mode {
+            self.market_tones = None;
+        }
         self.current_map_mode = mode;
 
         let gradient = self.paint_live(mode);
 
         self.current_map_legend = gradient;
-        self.painted_selection_generation = self.selection_state.selection_generation();
+        self.painted_scope = self.scope_generation();
         self.apply_interaction_flags();
 
         MapChange {
@@ -451,12 +535,26 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     /// Surrounded terrain follows the selection state of its donor so that
-    /// it dims and brightens with the rest of the country.
-    fn is_selected_or_filled_by_selected(&self, idx: eu5save::models::LocationIdx) -> bool {
-        self.selection_state.contains(idx)
+    /// it dims and brightens with the rest of the country. Terrain between
+    /// several countries has no donor. It is in the selection when all the
+    /// land around it is, so that it does not take a stroke of its own.
+    fn is_selected_or_surrounded_by_selected(&self, idx: eu5save::models::LocationIdx) -> bool {
+        let selection = &self.selection_state;
+        let is_surrounded = || {
+            let gpu_idx = self.gpu_indices[idx]?;
+            let component = self
+                .fill_components
+                .component_of_color(pdx_map::R16::new(gpu_idx.value()))?;
+            let land = self
+                .fill_components
+                .resolve(component, |land| Some(selection.contains(land)))?;
+            Some(selection.contains(land))
+        };
+        selection.contains(idx)
             || self
                 .fill_donor(idx)
-                .is_some_and(|donor| self.selection_state.contains(donor))
+                .is_some_and(|donor| selection.contains(donor))
+            || is_surrounded().unwrap_or(false)
     }
 
     pub(super) fn apply_interaction_flags(&mut self) {
@@ -471,12 +569,30 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
+    /// How a location shows the selection (see [`SelectionState::map_scope`]). A
+    /// focused location takes a stroke of its own.
     fn selection_look(&self, idx: eu5save::models::LocationIdx) -> LocationFlags {
-        selection_look(
-            &self.selection_state,
-            idx,
-            self.is_selected_or_filled_by_selected(idx),
-        )
+        let selection = &self.selection_state;
+        let selected = self.is_selected_or_surrounded_by_selected(idx);
+        let mut look = if selection.focused_location() == Some(idx) {
+            LocationFlags::PICKED.union(LocationFlags::FOCUSED)
+        } else if selected {
+            LocationFlags::PICKED
+        } else if selection.map_scope().is_some() {
+            LocationFlags::DIMMED
+        } else {
+            LocationFlags::empty()
+        };
+        if let Some(subject) = self.outlined {
+            look.clear(LocationFlags::PICKED.union(LocationFlags::FOCUSED));
+            look.set(self.outline_look(subject, idx));
+        }
+        match &self.narrowed {
+            Some(narrowed) if !narrowed.contains(&self.fill_source(idx)) => {
+                look.union(LocationFlags::DIMMED)
+            }
+            _ => look,
+        }
     }
 
     pub fn no_map_change(&self) -> MapChange {
@@ -490,7 +606,8 @@ impl<'bump> Eu5Workspace<'bump> {
     fn paint_live(&mut self, mode: MapMode) -> gradient::MapLegend {
         let request = PaintRequest {
             mode,
-            selection: Some(&self.selection_state),
+            scope: self.selection_state.map_scope(),
+            market_tones: self.market_tones.as_ref(),
         };
         let painted = map_painter::paint(&self.live_values(), &self.map_layout(), &request);
         painted.write(&self.gpu_indices, &mut self.location_arrays);
@@ -504,28 +621,8 @@ impl<'bump> Eu5Workspace<'bump> {
 
 /// The flags that show the selection on a location.
 const SELECTION_LOOK: LocationFlags = LocationFlags::DIMMED
-    .union(LocationFlags::SOFTENED)
+    .union(LocationFlags::PICKED)
     .union(LocationFlags::FOCUSED);
-
-/// How a location shows the selection. All land and water out of the
-/// selection is dimmed. While one location has the focus, the rest of the
-/// selection is softened. `selected` is also true for terrain that takes its
-/// color from a selected location.
-fn selection_look(
-    selection: &SelectionState,
-    idx: eu5save::models::LocationIdx,
-    selected: bool,
-) -> LocationFlags {
-    if selection.focused_location() == Some(idx) {
-        LocationFlags::FOCUSED
-    } else if selected && selection.has_focus() {
-        LocationFlags::SOFTENED
-    } else if !selected && !selection.is_empty() {
-        LocationFlags::DIMMED
-    } else {
-        LocationFlags::empty()
-    }
-}
 
 /// Mark or unmark a location as land that no country owns. The renderer
 /// draws no political border on unowned land.
@@ -534,44 +631,5 @@ pub(super) fn set_unowned_flag(flags: &mut LocationFlags, unowned: bool) {
         flags.set(LocationFlags::UNOWNED);
     } else {
         flags.clear(LocationFlags::UNOWNED);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn selection_look_dims_the_rest_and_softens_around_the_focus() {
-        let [focus, selected, other] = [1, 2, 3].map(LocationIdx::new);
-        let mut selection = SelectionState::new();
-        assert_eq!(
-            selection_look(&selection, other, false),
-            LocationFlags::empty()
-        );
-
-        selection.replace([focus, selected].into_iter().collect());
-        assert_eq!(
-            selection_look(&selection, selected, true),
-            LocationFlags::empty()
-        );
-        assert_eq!(
-            selection_look(&selection, other, false),
-            LocationFlags::DIMMED
-        );
-
-        selection.set_focus(focus);
-        assert_eq!(
-            selection_look(&selection, focus, true),
-            LocationFlags::FOCUSED
-        );
-        assert_eq!(
-            selection_look(&selection, selected, true),
-            LocationFlags::SOFTENED
-        );
-        assert_eq!(
-            selection_look(&selection, other, false),
-            LocationFlags::DIMMED
-        );
     }
 }

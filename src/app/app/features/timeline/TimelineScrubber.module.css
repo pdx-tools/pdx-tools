@@ -55,20 +55,23 @@
   transition: transform var(--glide) var(--glide-ease);
 }
 
-.bar {
-  transition: fill var(--glide) var(--glide-ease);
+/* The clips that split the strip at the playhead */
+.reveal {
+  transition:
+    x var(--glide) var(--glide-ease),
+    width var(--glide) var(--glide-ease);
 }
 
 .scrubber[data-dragging] .playhead,
 .scrubber[data-dragging] .elapsed,
-.scrubber[data-dragging] .bar {
+.scrubber[data-dragging] .reveal {
   transition: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .playhead,
   .elapsed,
-  .bar {
+  .reveal {
     transition: none;
   }
   /* Keep the arrival as a colour change; drop the width swell. */

@@ -11,7 +11,11 @@ use eu4app::{
     MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse,
     RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
 };
-use eu4game::{Eu4GameError, game::Game, shared::Eu4Parser};
+use eu4game::{
+    Eu4GameError,
+    game::{self, Game, Release},
+    shared::Eu4Parser,
+};
 use eu4save::{
     CountryTag, Eu4Error, Eu4File, FailedResolveStrategy, MeltOptions, PdsDate, ProvinceId,
     models::Meta, query::SaveCountry,
@@ -67,9 +71,6 @@ where
 
 mod analysis;
 mod models;
-mod tokens;
-
-pub use tokens::*;
 
 #[wasm_bindgen(typescript_custom_section)]
 const COUNTRY_TAG_TYPE: &'static str = r#"export type CountryTag = string;"#;
@@ -93,7 +94,7 @@ impl SaveFile {
     ) -> Result<Ts<Reparse>, JsError> {
         into_ts(
             self.ws
-                .reparse(playthrough, &save_data, tokens::get_tokens())
+                .reparse(playthrough, &save_data, wasm_tokens::get_tokens())
                 .map_err(|e| parse_error(e, &save_data))?,
         )
     }
@@ -374,14 +375,14 @@ impl SaveFile {
         into_ts(self.ws.timeline(kind.to_rust()?))
     }
 
-    pub fn timeline_cursor(&self, kind: Ts<TimelineKind>) -> Result<TimelineCursor, JsError> {
-        let cursor = self.ws.timeline_cursor(kind.to_rust()?);
-        let cursor = unsafe {
-            std::mem::transmute::<eu4app::TimelineCursor<'_>, eu4app::TimelineCursor<'static>>(
-                cursor,
-            )
-        };
-        Ok(TimelineCursor(cursor))
+    pub fn timeline_advance(
+        &mut self,
+        kind: Ts<TimelineKind>,
+        day: i32,
+    ) -> Result<TimelapseItem, JsError> {
+        Ok(TimelapseItem(
+            self.ws.timeline_advance(kind.to_rust()?, day),
+        ))
     }
 
     pub fn map_quick_tip(
@@ -446,21 +447,6 @@ impl SaveFile {
 }
 
 #[wasm_bindgen]
-#[derive(Debug)]
-pub struct TimelineCursor(eu4app::TimelineCursor<'static>);
-
-#[wasm_bindgen]
-impl TimelineCursor {
-    pub fn advance_to(&mut self, day: i32) -> TimelapseItem {
-        TimelapseItem(self.0.advance_to(day))
-    }
-
-    pub fn parts(&self) -> usize {
-        self.0.parts()
-    }
-}
-
-#[wasm_bindgen]
 #[derive(Debug, Clone)]
 pub struct TimelapseItem(eu4app::TimelapseItem);
 
@@ -471,17 +457,30 @@ impl TimelapseItem {
         self.0.days
     }
 
+    #[wasm_bindgen(getter)]
+    pub fn layers(&self) -> usize {
+        self.0.layers
+    }
+
     pub fn data(self) -> Vec<u8> {
         self.0.data
     }
 }
 
+/// The release whose assets show a save, by its directory in
+/// assets/game/eu4. Read without a full parse, so that the assets can load
+/// while the save is parsed.
 #[wasm_bindgen]
-pub fn parse_meta(data: &[u8]) -> Result<Ts<eu4save::models::Meta>, JsError> {
+pub fn save_release(data: &[u8]) -> Result<String, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
-    let tokens = tokens::get_tokens();
+    let tokens = wasm_tokens::get_tokens();
     let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
-    into_ts(meta)
+    Ok(release(&meta)?.name.to_string())
+}
+
+fn release(meta: &Meta) -> Result<&'static Release, JsError> {
+    game::save_release(meta)
+        .ok_or_else(|| JsError::new("EU4 assets not found, have you forgot to compile assets"))
 }
 
 /// The campaign and date of a save, for the campaign timeline.
@@ -496,36 +495,28 @@ pub struct SaveIdentity {
 #[wasm_bindgen]
 pub fn read_save_identity(data: &[u8]) -> Result<Ts<SaveIdentity>, JsError> {
     wasm_pdx_core::console_error_panic_hook::set_once();
-    let tokens = tokens::get_tokens();
-    let meta = eu4game::shared::parse_meta(data, tokens)?;
+    let tokens = wasm_tokens::get_tokens();
+    let meta = eu4game::shared::parse_meta(data, tokens).map_err(|e| parse_error(e, data))?;
     into_ts(SaveIdentity {
         playthrough_id: eu4game::shared::read_playthrough_id(data, tokens)?,
         date: meta.date,
     })
 }
 
+/// Parse a save. `game_data` and `province_id_to_color_index` are assets of
+/// its [`save_release`].
 #[wasm_bindgen]
 pub fn parse_save(
     save_data: Vec<u8>,
-    game_version: &str,
     game_data: Vec<u8>,
     province_id_to_color_index: Vec<u16>,
 ) -> Result<SaveFile, JsError> {
-    let tokens = tokens::get_tokens();
-    let mut parser = Eu4Parser::new();
-    let out = parser
+    let tokens = wasm_tokens::get_tokens();
+    let out = Eu4Parser::new()
         .parse_with(&save_data, tokens)
-        .or_else(|_| parser.with_debug(true).parse_with(&save_data, tokens))
         .map_err(|e| parse_error(e, &save_data))?;
 
-    // The version of the game data, like 1.37, which for a save of a version
-    // without game data of its own is another
-    let no_data = || JsError::new(&format!("no game data for {game_version}"));
-    let minor = game_version
-        .strip_prefix("1.")
-        .and_then(|x| x.parse().ok())
-        .ok_or_else(no_data)?;
-    let game = Game::from_compressed(minor, &game_data).ok_or_else(no_data)??;
+    let game = Game::from_compressed(release(&out.save.meta)?, &game_data)?;
     Ok(SaveFile {
         ws: Eu4Workspace::new(out.save, out.encoding, game, province_id_to_color_index),
     })
@@ -552,6 +543,6 @@ fn _melt(data: &[u8], out: &mut impl Write) -> Result<(), Eu4Error> {
 
     let file = Eu4File::from_slice(data)?;
     let options = MeltOptions::new().on_failed_resolve(FailedResolveStrategy::Ignore);
-    file.melt(options, tokens::get_tokens(), out)?;
+    file.melt(options, wasm_tokens::get_tokens(), out)?;
     Ok(())
 }

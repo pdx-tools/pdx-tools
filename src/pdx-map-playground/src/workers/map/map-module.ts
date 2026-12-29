@@ -1,4 +1,9 @@
-import init, { PdxCanvasSurface, PdxMapImage, PdxMapRenderer } from "../wasm/wasm_pdx_map";
+import init, {
+  PdxCanvasSurface,
+  PdxExportSurface,
+  PdxMapRenderer,
+  PdxMapWorld,
+} from "../wasm/wasm_pdx_map";
 import type { CanvasDisplay } from "../wasm/wasm_pdx_map";
 import wasmPath from "../wasm/wasm_pdx_map_bg.wasm?url";
 import { proxy } from "comlink";
@@ -17,7 +22,7 @@ let appTask = new Promise<PdxMapRenderer>((res, rej) => {
 const pressedKeys = new Set<string>();
 
 // Process uploaded map image into textures
-async function processMapImage(imageFile: File): Promise<{ image: PdxMapImage }> {
+async function processMapImage(imageFile: File): Promise<PdxMapWorld> {
   // Create image bitmap
   const imageBitmap = await createImageBitmap(imageFile);
   const canvas = new OffscreenCanvas(imageBitmap.width, imageBitmap.height);
@@ -25,13 +30,7 @@ async function processMapImage(imageFile: File): Promise<{ image: PdxMapImage }>
   ctx.drawImage(imageBitmap, 0, 0);
   const pixels = ctx.getImageData(0, 0, imageBitmap.width, imageBitmap.height);
 
-  return {
-    image: PdxMapImage.from_rgba(
-      Uint8Array.from(pixels.data),
-      imageBitmap.width,
-      imageBitmap.height,
-    ),
-  };
+  return PdxMapWorld.from_rgba(Uint8Array.from(pixels.data), imageBitmap.width, imageBitmap.height);
 }
 
 export interface LocationLookupResult {
@@ -58,11 +57,16 @@ export const createMapEngine = async ({
 
   // Process the uploaded map image
   console.log("Processing map image...");
-  const { image: indexedImage } = await processMapImage(mapImageFile);
+  const world = await processMapImage(mapImageFile);
 
   try {
     console.log("Creating map renderer...");
-    const app = PdxMapRenderer.create(canvasInit, indexedImage, display);
+    const app = PdxMapRenderer.create(canvasInit, world, {
+      // Location borders show at every zoom.
+      borders: 0,
+      jumpBelow: 0.4,
+      jump: 1,
+    });
     console.log("Map renderer created");
 
     appResolve(app);
@@ -121,29 +125,13 @@ export const createMapEngine = async ({
       app.on_key_up(code);
     },
 
-    isDragging: () => {
-      return app.is_dragging();
-    },
-
     setOwnerBorders: (enabled: boolean) => {
       app.set_owner_borders(enabled);
       app.render();
     },
 
-    highlightLocation: (locationIdx: number) => {
-      app.highlight_location(locationIdx);
-      app.render();
-    },
-
-    highlightAppLocation: async (locationId: number) => {
+    highlightAppLocation: (locationId: number) => {
       app.highlight_app_location(locationId);
-
-      app.render();
-      await app.queued_work().wait();
-    },
-
-    unhighlightLocation: (locationIdx: number) => {
-      app.unhighlight_location(locationIdx);
       app.render();
     },
 
@@ -161,7 +149,7 @@ export const createMapEngine = async ({
       // The world renders in strips, so borders continue across the seams
       const shot = app.plan_world_screenshot();
       const canvas = new OffscreenCanvas(shot.stripWidth, shot.height);
-      const renderer = app.create_screenshot_renderer(canvas);
+      const renderer = app.create_screenshot_renderer(await PdxExportSurface.init(canvas));
       try {
         const compositeCanvas = new OffscreenCanvas(shot.width, shot.height);
         const ctx = compositeCanvas.getContext("2d");
