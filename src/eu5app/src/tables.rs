@@ -180,6 +180,7 @@ pub struct PopulationChangeTable {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct ReligionRef {
+    pub key: String,
     pub name: String,
     pub color_hex: Srgb,
 }

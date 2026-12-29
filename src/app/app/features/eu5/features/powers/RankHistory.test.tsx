@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { dayNumber } from "@/features/timeline/date";
+import type * as HistoryPickerModule from "../../history/HistoryPicker";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
 import type { Tables } from "../../tables";
 import type { Power } from "./figures";
@@ -11,7 +12,19 @@ const mocks = vi.hoisted(() => ({
   kept: new Map<string, unknown>(),
   queryReply: { snapshotIds: [] as string[], result: {} as Record<string, unknown> },
   lastQueries: null as Record<string, unknown> | null,
+  pickerItems: [] as { id: number; name: string }[],
 }));
+
+vi.mock("../../history/HistoryPicker", async (original) => {
+  const mod = await original<typeof HistoryPickerModule>();
+  return {
+    ...mod,
+    HistoryPicker: (props: Parameters<typeof mod.HistoryPicker>[0]) => {
+      mocks.pickerItems = props.items.map(({ id, name }) => ({ id, name }));
+      return mod.HistoryPicker(props);
+    },
+  };
+});
 
 vi.mock("../../history/useCampaignSeries", () => ({
   useCampaignSaves: () => mocks.saves,
@@ -60,6 +73,7 @@ beforeEach(() => {
   mocks.saves = twoSaves();
   mocks.kept.clear();
   mocks.lastQueries = null;
+  mocks.pickerItems = [];
 });
 
 it("shows world great power ranks with compare picker and CSV export", () => {
@@ -68,6 +82,7 @@ it("shows world great power ranks with compare picker and CSV export", () => {
     result: {
       catalog: {
         countries: [
+          { countryId: 98, tag: "AAA01" },
           { countryId: 10, tag: "FRA" },
           { countryId: 20, tag: "CAS" },
           { countryId: 99, tag: "BYZ" },
@@ -89,6 +104,12 @@ it("shows world great power ranks with compare picker and CSV export", () => {
     countryIds: [10, 20],
     metric: "greatPowerRank",
   });
+  expect(mocks.pickerItems).toEqual([
+    { id: 20, name: "Castile" },
+    { id: 10, name: "France" },
+    { id: 98, name: "AAA01" },
+    { id: 99, name: "BYZ" },
+  ]);
   expect(html).toContain("Great power rank since 1400");
   expect(html).toContain("France");
   expect(html).toContain("Castile");

@@ -115,10 +115,7 @@ function BreakdownBody({
     [data.snapshotIds, saves.dates],
   );
 
-  const religionByName = useMemo(
-    () => new Map(religions?.map((r) => [r.name.toLowerCase(), r])),
-    [religions],
-  );
+  const religionByKey = useMemo(() => new Map(religions?.map((r) => [r.key, r])), [religions]);
   const goodByKey = useMemo(
     () => new Map(goods?.map((g, row) => [g.key, { good: g, row }])),
     [goods],
@@ -159,11 +156,10 @@ function BreakdownBody({
         };
       }
       if (dimension === "religion") {
-        const label = humanize(series.key);
-        const match = religionByName.get(label.toLowerCase());
+        const match = religionByKey.get(series.key);
         return {
           row,
-          name: match?.name ?? label,
+          name: match?.name ?? humanize(series.key),
           emblem: match ? <Swatch color={match.colorHex} /> : undefined,
           values,
         };
@@ -174,7 +170,7 @@ function BreakdownBody({
         values,
       };
     });
-  }, [data.result.breakdown, asShare, population, dimension, goodByKey, religionByName, open]);
+  }, [data.result.breakdown, asShare, population, dimension, goodByKey, religionByKey, open]);
 
   if (at.length < 2 || lines.length === 0) return null;
   const config = CONFIG[dimension];

@@ -152,7 +152,7 @@ it("renders religion, material, and building breakdowns over campaign saves", ()
       population: [200_000, 240_000],
     },
   };
-  const religions: ReligionRef[] = [{ name: "Catholic", colorHex: "#cccc00" }];
+  const religions: ReligionRef[] = [{ key: "catholic", name: "Catholicism", colorHex: "#cccc00" }];
   const religionHtml = renderToStaticMarkup(
     <BreakdownHistory dimension="religion" religions={religions} />,
   );
@@ -161,7 +161,8 @@ it("renders religion, material, and building breakdowns over campaign saves", ()
     population: { kind: "worldSeries", metric: "population" },
   });
   expect(religionHtml).toContain("Religions since 1400");
-  expect(religionHtml).toContain("Catholic");
+  expect(religionHtml).toContain("Catholicism");
+  expect(religionHtml).toContain("#cccc00");
   expect(religionHtml).toContain("Sunni");
   expect(religionHtml).toContain("Followers");
   expect(religionHtml).toContain("% of people");

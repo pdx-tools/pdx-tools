@@ -112,12 +112,18 @@ function CampaignComparison({
     for (const entry of raw) counts.set(entry.baseName, (counts.get(entry.baseName) ?? 0) + 1);
     const pickerItems: PickerItem[] = raw
       .map(({ countryId, tag, baseName, ref }) => ({
-        id: countryId,
-        name: (counts.get(baseName) ?? 0) > 1 ? `${baseName} (#${countryId})` : baseName,
-        keywords: [tag],
-        emblem: ref ? <CountryFlag country={ref} size="xs" /> : undefined,
+        hasRef: ref !== undefined,
+        item: {
+          id: countryId,
+          name: (counts.get(baseName) ?? 0) > 1 ? `${baseName} (#${countryId})` : baseName,
+          keywords: [tag],
+          emblem: ref ? <CountryFlag country={ref} size="xs" /> : undefined,
+        } satisfies PickerItem,
       }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort(
+        (a, b) => Number(!a.hasRef) - Number(!b.hasRef) || a.item.name.localeCompare(b.item.name),
+      )
+      .map(({ item }) => item);
     return { pickerItems, tagById };
   }, [data.result.catalog.countries, rowById, pickerBase]);
 
