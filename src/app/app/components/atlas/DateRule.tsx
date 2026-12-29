@@ -1,6 +1,7 @@
 import type React from "react";
-import { addDays, formatIsoDate, formatPlateDate } from "@/features/timeline/date";
+import { addDays, formatIsoDate } from "@/features/timeline/date";
 import type { DateComponents, TimelineController } from "@/features/timeline/controller";
+import { TimelineReadout } from "@/features/timeline/TimelineReadout";
 import { TimelineScrubber } from "@/features/timeline/TimelineScrubber";
 import type { TimelineCampaign } from "@/features/timeline/TimelineScrubber";
 import { PlayButton, TimelineTransport } from "@/features/timeline/TimelineTransport";
@@ -78,12 +79,12 @@ export function DateRule({
   return (
     <div role="group" aria-label="Date" className="flex h-full items-start">
       <div className="flex w-[372px] shrink-0 flex-col pt-1">
-        <time
-          dateTime={formatIsoDate(heading)}
-          className="font-game-num text-[20px] leading-[1.05] font-semibold whitespace-nowrap text-ink tabular-nums"
-        >
-          {formatPlateDate(heading)}
-        </time>
+        <TimelineReadout
+          date={heading}
+          className="gap-1.5 font-game-num"
+          yearClass="text-[20px] leading-[1.05] font-semibold text-ink"
+          dayClass="text-sm leading-none text-ink-2"
+        />
         <div className="-ml-1.5 flex h-7 min-w-0 items-center gap-1 *:shrink-0">
           {shown && (
             <div role="group" aria-label="Playback" aria-disabled={inert || undefined}>

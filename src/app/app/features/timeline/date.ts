@@ -122,7 +122,7 @@ const MONTH_NAMES = [
   "December",
 ];
 
-/** `26 June 1346`: the date as a plate's date block prints it. */
+/** `26 June 1346`: a date in text that does not change in place. */
 export function formatPlateDate(date: DateComponents): string {
   return `${date.day} ${MONTH_NAMES[date.month]} ${date.year}`;
 }
