@@ -43,9 +43,9 @@ async function openFiles(page: Page, files: string[]) {
 
 /** The date the map shows: the heading of the date block. */
 async function expectEu5Date(page: Page, date: string) {
-  await expect(page.getByRole("group", { name: "Date", exact: true }).locator("time")).toHaveText(
-    date,
-  );
+  await expect(
+    page.getByRole("group", { name: "Date", exact: true }).locator("time"),
+  ).toHaveAttribute("datetime", date);
 }
 
 async function expectFranceSelection(page: Page) {
@@ -229,7 +229,7 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
   const files = await eu5Files(info);
   await openFiles(page, [files.first, files.later, files.broken]);
   await openListedSave(page, "debug-1.4.eu5");
-  await expectEu5Date(page, "1 September 1339");
+  await expectEu5Date(page, "1339-09-01");
   await page.getByRole("button", { name: "Search countries or locations", exact: true }).click();
   await page.getByPlaceholder("Search countries or locations...").fill("FRA");
   await page.getByRole("option", { name: /FRA France/ }).click();
@@ -256,7 +256,7 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
   await info.attach("campaign-view", { body: view, contentType: "image/png" });
 
   await openListedSave(page, "later.eu5");
-  await expectEu5Date(page, "1 September 1340");
+  await expectEu5Date(page, "1340-09-01");
   await expect(religion).toHaveAccessibleName("Map mode: Religion");
   await expectFranceSelection(page);
   await page.mouse.move(0, 0);
@@ -264,7 +264,7 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
 
   await openListedSave(page, "broken.eu5", { fails: true });
   await expect(page.getByText("Could not open the save", { exact: true }).first()).toBeVisible();
-  await expectEu5Date(page, "1 September 1340");
+  await expectEu5Date(page, "1340-09-01");
   await expect(religion).toHaveAccessibleName("Map mode: Religion");
 
   // A page opened from a table is of a row in this save, so another save closes it.
@@ -275,7 +275,7 @@ test("EU5 campaign steps keep the view and recover from an invalid save", async 
   await inset.locator("tbody [data-row-name]").first().click();
   await expect(world).toBeVisible();
   await openListedSave(page, "debug-1.4.eu5");
-  await expectEu5Date(page, "1 September 1339");
+  await expectEu5Date(page, "1339-09-01");
   await expect(world).toBeHidden();
 });
 
@@ -294,7 +294,7 @@ test("EU5 warns about another campaign, resets its view, and steps back across p
   const row = page.getByRole("listitem").filter({ has: page.getByText(observer, { exact: true }) });
   await expect(row).toContainText("This save is from another campaign");
   await row.getByRole("button", { name: "Open save" }).click();
-  await expectEu5Date(page, "1 April 1617");
+  await expectEu5Date(page, "1617-04-01");
   await expect(mapModeButton(page)).toHaveAccessibleName("Map mode: Political");
   await expectSaveIndex(page, 2, 2);
   await stepTimeline(page);
@@ -303,7 +303,7 @@ test("EU5 warns about another campaign, resets its view, and steps back across p
   const canvas = page.locator("canvas").first();
   await canvas.focus();
   await page.keyboard.press("[");
-  await expectEu5Date(page, "1 June 1421");
+  await expectEu5Date(page, "1421-06-01");
   await expectSaveIndex(page, 1, 2);
   await expect(canvas).toBeFocused();
 });
@@ -455,7 +455,7 @@ test("EU5 keeps the selection when it steps between an upload and a local save",
   await page.keyboard.press("Escape");
 
   await openFiles(page, [files.later]);
-  await expectEu5Date(page, "1 September 1340");
+  await expectEu5Date(page, "1340-09-01");
   await expectSaveIndex(page, 2, 2);
   await page.getByRole("button", { name: "Search countries or locations", exact: true }).click();
   await page.getByPlaceholder("Search countries or locations...").fill("FRA");
@@ -466,13 +466,13 @@ test("EU5 keeps the selection when it steps between an upload and a local save",
 
   await page.keyboard.press("[");
   await expect(page).toHaveURL(path!);
-  await expectEu5Date(page, "1 September 1339");
+  await expectEu5Date(page, "1339-09-01");
   await expectSaveIndex(page, 1, 2);
   await expect(religion).toHaveAccessibleName("Map mode: Religion");
   await expectFranceSelection(page);
   await page.keyboard.press("]");
   await expect(page).toHaveURL("/");
-  await expectEu5Date(page, "1 September 1340");
+  await expectEu5Date(page, "1340-09-01");
   await expectSaveIndex(page, 2, 2);
   await expect(religion).toHaveAccessibleName("Map mode: Religion");
   await expectFranceSelection(page);
@@ -504,7 +504,7 @@ test("EU5 analyzed dates update the export estimate and play", async ({ page }, 
   await expect(date).toHaveAttribute("aria-valuetext", "1339 Sep 1");
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(date).toHaveAttribute("aria-valuetext", "1340 Sep 1");
-  await expectEu5Date(page, "1 September 1340");
+  await expectEu5Date(page, "1340-09-01");
 });
 
 test("EU4 campaign figures stay on screen through a switch, and the CSV is of the one shown", async ({

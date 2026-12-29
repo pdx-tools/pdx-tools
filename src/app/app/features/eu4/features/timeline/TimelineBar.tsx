@@ -59,7 +59,12 @@ export function TimelineBar({ onClearance }: { onClearance: (px: number) => void
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-game-line-strong bg-game-overlay py-2 pr-2 pl-2.5 text-game-ink-100 shadow-xl backdrop-blur-md">
         <TimelineTransport controller={controller} />
-        <TimelineReadout controller={controller} className="shrink-0" />
+        <TimelineReadout
+          date={controller.date}
+          className="shrink-0 gap-1.5 font-game-num"
+          yearClass="text-[20px] leading-none font-medium text-game-ink-100"
+          dayClass="text-game-small text-game-ink-300"
+        />
         <div className="min-w-0 flex-1 basis-64">
           <TimelineScrubber controller={controller} campaign={campaign} />
         </div>
