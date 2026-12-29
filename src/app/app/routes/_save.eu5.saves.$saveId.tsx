@@ -36,7 +36,7 @@ export const meta = ({ loaderData, params }: Route.MetaArgs) => {
 
 export const links = () => mediaPreconnectLinks;
 
-/** The layout shows the save. */
+/** Gives the parent route the EU5 page, whose code this route has already loaded. */
 export const handle = { Eu5Ui };
 
 export default function Eu5SaveRoute() {

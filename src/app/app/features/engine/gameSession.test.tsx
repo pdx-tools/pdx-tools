@@ -1,6 +1,5 @@
-import { renderToString } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import { GameSession, useGameSession } from "./gameSession";
+import { GameSession } from "./gameSession";
 import type { GameSave, LoadRequest, SessionGame } from "./gameSession";
 
 const emit = vi.hoisted(() => vi.fn());
@@ -55,7 +54,12 @@ const game: SessionGame<Input, Source, string> = {
   createWorkers: () => ({ load, terminate }),
 };
 
-const success = (data: string) => ({ status: "success", data, stepping: false });
+const success = (name: string) => ({
+  status: "success",
+  input: input(name),
+  data: name,
+  stepping: false,
+});
 
 async function openSession() {
   const session = new GameSession(game, previous);
@@ -68,18 +72,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   open = [];
   load.mockReset().mockImplementation(async ({ source }) => fakeSave((await source).save));
-});
-
-it("renders without a session, as with a new one", () => {
-  let snapshot;
-  function Page() {
-    const { host, step: _step, ...rest } = useGameSession(game, next);
-    expect(host).toBeNull();
-    snapshot = rest;
-    return null;
-  }
-  renderToString(<Page />);
-  expect(new GameSession(game, next).getSnapshot()).toEqual(snapshot);
 });
 
 it("frees the open save, then waits for the next to show before the page goes to it", async () => {
@@ -146,6 +138,9 @@ it("waits for a new map when the next save needs one", async () => {
   expect(complete).not.toHaveBeenCalled();
   expect(terminate).toHaveBeenCalledOnce();
   expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ previous: "previous" }));
+  // The loading screen names this save.
+  expect(session.getSnapshot()).toMatchObject({ status: "pending", input: next });
+  placeCamera.mockRejectedValueOnce(new Error("A camera does not stop a save"));
   replacement.resolve(fakeSave(next));
   await step;
   expect(session.getSnapshot()).toEqual(success("next"));

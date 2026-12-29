@@ -1,6 +1,5 @@
 /**
  * Send canvas input to a worker through a shared event queue.
- * Retain the worker surface while page owners change.
  *
  * The canvas must fill its container, with no padding or border.
  * Attached canvases own touch gestures. Shared memory requires cross origin isolation.

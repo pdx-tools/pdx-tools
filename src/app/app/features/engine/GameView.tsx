@@ -55,7 +55,7 @@ const gameRenderer = (savegame: SaveGameInput | null) => {
           </Suspense>
         ),
       } as const;
-    // The layout of the route shows it.
+    // `routes/_save.tsx` renders the EU5 page over this one.
     case "eu5":
       return { kind: "full-screen", component: null } as const;
     case "ck3":

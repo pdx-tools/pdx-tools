@@ -413,7 +413,7 @@ export class Eu5UIEngine implements AppEngine {
     }
     this.gameInstance.stopHoverTracking();
     this.gameInstance.release();
-    // The page keeps the state of this save while the next one loads.
+    // The page shows this save until the next one loads, but its tooltip would no longer update.
     this.updateState(() => ({ hoverDisplayData: null }));
     this.listeners.clear();
   }

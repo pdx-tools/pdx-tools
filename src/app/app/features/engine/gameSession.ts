@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { mapTheme } from "@/components/atlas/colorScheme";
 import type { MapTheme } from "@/components/atlas/colorScheme";
 import type { CampaignGame } from "@/features/campaign/types";
@@ -18,8 +18,8 @@ const CANVAS_CLASS =
   "h-full w-full touch-none select-none outline-none [-webkit-touch-callout:none]";
 
 /**
- * The part of the progress bar for the download of an uploaded save. On a slow
- * connection the download takes most of the load.
+ * How much of the progress bar the download of an uploaded save fills. On a
+ * slow connection, the download is most of the wait.
  */
 const DOWNLOAD_PERCENT = 60;
 
@@ -29,20 +29,21 @@ export interface LoadProgress {
 }
 
 /**
- * The status of the save on screen, named as in TanStack Query. A step keeps
- * its save on screen while the next save loads, as a refetch keeps its data.
+ * What the page shows, with the status names of TanStack Query. During a step,
+ * the current save stays on screen while the next one loads.
  */
-export type SessionSnapshot<Store> =
-  /** A new map loads, so no save is on screen. */
-  | { status: "pending"; progress: LoadProgress }
-  /** With `stepping`, a save of the campaign loads into the map on screen. */
-  | { status: "success"; data: Store; stepping: boolean }
+export type SessionSnapshot<Input, Store> =
+  /** `input` loads on a new map, so no save is on screen. */
+  | { status: "pending"; input: Input; progress: LoadProgress }
+  /** `input` is on screen. While `stepping`, another save loads into its map. */
+  | { status: "success"; input: Input; data: Store; stepping: boolean }
   | { status: "error"; error: unknown };
 
-const initialSnapshot: SessionSnapshot<never> = {
+const pendingSnapshot = <Input>(input: Input): SessionSnapshot<Input, never> => ({
   status: "pending",
+  input,
   progress: { percent: 0, stage: "Starting workers" },
-};
+});
 
 /** What the workers draw a new map with */
 export interface NewMap {
@@ -55,35 +56,41 @@ export interface NewMap {
 
 export interface LoadRequest<Input, Source, Store> {
   input: Input;
-  /** Still being read when a new map starts, so that the map can start beside it */
+  /** The save file. It can still be downloading, so a new map can start at the same time. */
   source: Promise<Source>;
-  /** Null when the save goes on the map that is there, whose camera stays. */
+  /** Null to load into the map on screen, which keeps its camera. */
   map: NewMap | null;
   /** The last save on screen, for the settings that the next one keeps */
   previous: Store | null;
-  /** The increments of a new map and its save come to 100. */
+  /**
+   * Report finished work, in percent of the load without the download. The
+   * increments of one load must not add up to more than 100.
+   */
   onProgress: (increment: number, stage: string) => void;
 }
 
 /**
- * A save that is open in the workers. The session calls `prepare`, `show` and, on a new map,
- * `placeCamera`, and then gives the store to the page. It calls `dispose` once, also when one of
- * these fails or the session ends before that. The save lives as long as it is open, so it must not
- * hold on to the `source` or the `previous` of its request, which are large.
+ * A save that is open in the workers. The session calls `prepare`, then `show`, then
+ * `placeCamera` if the map is new, and then gives the store to the page. It always calls `dispose`
+ * once, even if one of these fails.
+ *
+ * Do not keep the `source` or `previous` of the request here. They are large, and would stay in
+ * memory for as long as the save is open.
  */
 export interface GameSave<Store> {
-  /** Get the save ready for the page. A map that is kept still shows the save before it. */
+  /** Load what the page needs. During a step, the map must still show the previous save. */
   prepare: () => Promise<Store>;
+  /** Draw the save on the map. Resolves when it is on screen. */
   show: () => Promise<void>;
-  /** The save opens without this if it fails. */
+  /** Move the camera of a new map. If this fails, the save still opens. */
   placeCamera: () => Promise<void>;
   dispose: () => void;
 }
 
 interface GameWorkers<Input, Source, Store> {
   /**
-   * Null when the save cannot go on the map that is there, or when the open save has no map. It
-   * then loads again with a new one.
+   * Null when the save needs another map than the one on screen, such as that of another game
+   * version. The session then calls `load` again with a new map.
    */
   load: (request: LoadRequest<Input, Source, Store>) => Promise<GameSave<Store> | null>;
   terminate: () => void;
@@ -97,20 +104,26 @@ export interface SessionGame<Input, Source, Store> {
   createWorkers: () => GameWorkers<Input, Source, Store>;
 }
 
-/** `save` is the input as it was read, which gives the same save when it is read again. */
+/**
+ * `save` is the input to read this save a second time. It is not always the original input: the
+ * game can write a new save to the same file handle, but a `File` read from it keeps its content.
+ */
 type SourceOf<Input> = { save: Input };
 
-/** What a session knows of a save on screen, enough to bring it back */
+/** The save on screen, and the input to read it again if a step fails */
 interface Shown<Input, Store> {
   source: Input;
   store: Store;
 }
 
-/** The canvas and workers of a page, which stay when it steps to a save that fits the map. */
+/**
+ * Opens the saves of one page, one at a time. A step to a save that fits the map on screen reuses
+ * the canvas and the workers.
+ */
 export class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>, Store> {
   readonly host: CanvasCourierHost;
 
-  private snapshot: SessionSnapshot<Store> = initialSnapshot;
+  private snapshot: SessionSnapshot<Input, Store>;
   private listeners = new Set<() => void>();
   private life = new AbortController();
 
@@ -125,10 +138,11 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
     /** The save on screen, or the first one while it loads */
     private input: Input,
   ) {
+    this.snapshot = pendingSnapshot(input);
     this.host = new CanvasCourierHost(CANVAS_CLASS, (...surface) => {
       if (this.life.signal.aborted) return;
-      // Workers belong to one canvas. They start before the page goes on to render, which is
-      // time that they need to load their code.
+      // Workers belong to one canvas. Start them now, before the page renders, so that their code
+      // loads sooner.
       this.workers?.terminate();
       this.workers = this.game.createWorkers();
       this.surface.resolve(surface);
@@ -136,7 +150,7 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
     void this.start(input);
   }
 
-  getSnapshot = (): SessionSnapshot<Store> => this.snapshot;
+  getSnapshot = (): SessionSnapshot<Input, Store> => this.snapshot;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -243,7 +257,7 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
   private async loadOnNewMap(input: Input): Promise<void> {
     const [surface, transport] = await this.surface.promise;
     this.life.signal.throwIfAborted();
-    this.update(initialSnapshot);
+    this.update(pendingSnapshot(input));
 
     const downloadPercent = input.kind === "server" ? DOWNLOAD_PERCENT : 0;
     let downloaded = 0;
@@ -255,7 +269,7 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
       );
       const { progress } = this.snapshot;
       if (percent === progress.percent && stage === progress.stage) return;
-      this.update({ status: "pending", progress: { percent, stage } });
+      this.update({ status: "pending", input, progress: { percent, stage } });
     };
     const read = async () => {
       const source = await this.game.readSave(input, ({ received, total }) => {
@@ -288,8 +302,8 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
     request: Omit<LoadRequest<Input, Source, Store>, "previous">,
   ): Promise<boolean> {
     const { signal } = this.life;
-    // The workers free the last save before they read the next one, which limits their memory. So
-    // its page lets go of it first, and its picture stays on the map.
+    // Free the open save before the workers read the next one, so that they never hold two. The map
+    // still shows its last frame.
     this.close();
 
     const workers = check(this.workers, "A save loads after the first map");
@@ -311,7 +325,7 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
       }
       this.input = request.input;
       this.shown = { source, store };
-      this.update({ status: "success", data: store, stepping: false });
+      this.update({ status: "success", input: request.input, data: store, stepping: false });
       return true;
     } catch (error) {
       this.close();
@@ -338,18 +352,17 @@ export class GameSession<Input extends { kind: string }, Source extends SourceOf
     if (this.snapshot.status === "success") this.update({ ...this.snapshot, stepping });
   }
 
-  private update(next: SessionSnapshot<Store>): void {
+  private update(next: SessionSnapshot<Input, Store>): void {
     this.snapshot = next;
     this.listeners.forEach((listener) => listener());
   }
 }
 
 const subscribeInitial = () => () => {};
-const getInitialSnapshot = () => initialSnapshot;
 
 /**
- * The session of a page, which ends with it. A step shows its save before the page has it, so the
- * session stays. Any other save gets a new session.
+ * Open `save` for the life of the page. After a step, the session already shows the next save when
+ * `save` changes to it, so the session stays. A change to any other save starts a new session.
  */
 export function useGameSession<
   Input extends { kind: string },
@@ -374,10 +387,12 @@ export function useGameSession<
     [],
   );
 
-  const snapshot: SessionSnapshot<Store> = useSyncExternalStore(
+  const initial = useMemo(() => pendingSnapshot(save), [save]);
+  const getInitial = () => initial;
+  const snapshot: SessionSnapshot<Input, Store> = useSyncExternalStore(
     session?.subscribe ?? subscribeInitial,
-    session?.getSnapshot ?? getInitialSnapshot,
-    getInitialSnapshot,
+    session?.getSnapshot ?? getInitial,
+    getInitial,
   );
   const step = useCallback(
     (next: Input) => check(current.current, "A page with a save has a session").step(next),

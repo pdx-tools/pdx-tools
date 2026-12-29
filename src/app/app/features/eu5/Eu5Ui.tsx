@@ -80,6 +80,8 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
   const cursorRef = useCursorPosition(surfaceRef);
   const error = load.status === "error" ? load.error : null;
   const stepping = load.status === "success" && load.stepping;
+  // A step opens the next save before `save` changes to it.
+  const opening = load.status === "error" ? save : load.input;
 
   useEffect(() => {
     focus();
@@ -90,7 +92,7 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
     return () => useToastSurface.setState("page");
   }, []);
 
-  // The workers of another session have no preview.
+  // The preview is global state about the workers of this session, which end with the host.
   useEffect(() => resetPreview, [host]);
 
   useEffect(() => {
@@ -120,9 +122,9 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
 
       <Eu5Loading
         loading={load.status === "pending" ? load.progress : null}
-        filename={saveFilename(save)}
+        filename={saveFilename(opening)}
         done={load.status !== "pending"}
-        preview={save.kind === "server" ? ogImageUrl(save.saveId, "eu5") : undefined}
+        preview={opening.kind === "server" ? ogImageUrl(opening.saveId, "eu5") : undefined}
       />
 
       {error !== null ? <Eu5ErrorDisplay error={error} /> : null}

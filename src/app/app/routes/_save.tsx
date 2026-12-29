@@ -17,13 +17,17 @@ const DynamicEu5: ComponentType<Eu5UiProps> = (props) => (
   </Suspense>
 );
 
-/** The parent of each address of an EU5 save, so that the page stays when a step changes it. */
+/**
+ * The parent of the home page, which opens local saves, and the page of an upload. It renders the
+ * EU5 page itself, so a step from one to the other does not unmount the map.
+ */
 export default function SaveLayout() {
   const route = useRouteLoaderData<typeof loader>("routes/_save.eu5.saves.$saveId");
   const local = useSaveFileInput();
   const upload = route?.save;
-  // A step shows its save before the address has it. Until then the page must keep its input, as a
-  // new one is another save to open.
+  // Keep the same object until the route has another upload. `useGameSession` compares a new object
+  // with the save of its session. During a step that is already the next save, so it would start
+  // over with this one.
   const uploadInput = useMemo(
     (): Eu5SaveInput | null =>
       upload
@@ -47,8 +51,8 @@ export default function SaveLayout() {
 }
 
 function Eu5Page({ save }: { save: Eu5SaveInput }) {
-  // The route of an upload has the page's code, which the home page loads for a save and slides in.
-  // React takes the two for different components, so keep the one that the page opened with.
+  // The route of an upload imports the EU5 page, and the home page loads it lazily. To React these
+  // are two components, and a change from one to the other would unmount the map. So keep the first.
   const loaded = (useMatches().at(-1)?.handle as typeof handle | undefined)?.Eu5Ui;
   const [Page] = useState<ComponentType<Eu5UiProps>>(() => loaded ?? DynamicEu5);
   return (

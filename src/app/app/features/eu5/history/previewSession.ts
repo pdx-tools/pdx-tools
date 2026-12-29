@@ -73,7 +73,7 @@ export type PreviewEngine = {
 /** The loaded save, and the campaign navigation that a click on the map uses to open another. */
 let page: { store: Eu5Store; navigation: CampaignNav | null } | null = null;
 
-/** Bind the preview to the page of a save. Return the unbind. */
+/** Set the save and navigation that the preview acts on. Returns the cleanup. */
 export function bindPreviewPage(next: NonNullable<typeof page>): () => void {
   page = next;
   return () => {
