@@ -2,6 +2,7 @@ import { useChosenColorScheme } from "@/components/atlas/colorScheme";
 import { GameThemeProvider } from "@/components/GameThemeProvider";
 import { GameButton } from "@/components/game";
 import { formatGameDate } from "@/features/saves/gameDate";
+import Eu5Ui from "@/features/eu5/Eu5Ui";
 import type { Eu5SaveInput } from "@/features/eu5/store/types";
 import { mediaPreconnectLinks, ogImageUrl } from "@/lib/media";
 import { seo } from "@/lib/seo";
@@ -42,6 +43,9 @@ export const meta = ({ loaderData, params }: Route.MetaArgs) => {
 };
 
 export const links = () => mediaPreconnectLinks;
+
+/** Gives the layout the loaded EU5 page, so that an upload opens without an empty screen. */
+export const handle = { Eu5Ui };
 
 export default function Eu5SaveRoute() {
   const { save } = useLoaderData<typeof loader>();
