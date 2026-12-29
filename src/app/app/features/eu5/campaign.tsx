@@ -29,11 +29,6 @@ function stepInput(target: CampaignStepTarget): Eu5SaveInput {
   return target.ref;
 }
 
-/** Saves on the same route can reuse the current map. */
-function onSameRoute(input: Eu5SaveInput, target: CampaignStepTarget): boolean {
-  return (input.kind === "server") === (target.kind === "upload");
-}
-
 function useEu5OpenSave(input: Eu5SaveInput): OpenSave | null {
   const playthroughId = useEu5PlaythroughId();
   const multiplayer = useEu5Multiplayer();
@@ -76,12 +71,9 @@ export function Eu5CampaignProvider({
         cancelPreview();
         return { game: "eu5", payload: await captureEu5Carry(store) };
       },
-      // Reuse the map when the target stays on the current route.
-      prepare: async (target) => {
-        if (onSameRoute(input, target)) await step(stepInput(target));
-      },
+      prepare: (target) => step(stepInput(target)),
     }),
-    [store, input, step],
+    [store, step],
   );
 
   return (

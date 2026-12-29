@@ -464,18 +464,27 @@ test("EU5 keeps the selection when it steps between an upload and a local save",
   const religion = mapModeButton(page);
   await expectFranceSelection(page);
 
+  const canvas = await page.locator("canvas").first().elementHandle();
+  const isSameMap = () =>
+    page
+      .locator("canvas")
+      .first()
+      .evaluate((shown, before) => shown === before, canvas);
+
   await page.keyboard.press("[");
   await expect(page).toHaveURL(path!);
   await expectEu5Date(page, "1 September 1339");
   await expectSaveIndex(page, 1, 2);
   await expect(religion).toHaveAccessibleName("Map mode: Religion");
   await expectFranceSelection(page);
+  expect(await isSameMap()).toBe(true);
   await page.keyboard.press("]");
   await expect(page).toHaveURL("/");
   await expectEu5Date(page, "1 September 1340");
   await expectSaveIndex(page, 2, 2);
   await expect(religion).toHaveAccessibleName("Map mode: Religion");
   await expectFranceSelection(page);
+  expect(await isSameMap()).toBe(true);
 });
 
 test("EU5 analyzed dates update the export estimate and play", async ({ page }, info) => {
