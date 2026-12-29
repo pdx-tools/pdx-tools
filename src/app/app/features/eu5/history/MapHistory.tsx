@@ -24,7 +24,7 @@ import {
   nearestMapFrame,
 } from "./mapPlayback";
 import {
-  bindPreviewNavigation,
+  bindPreviewPage,
   cancelPreview,
   connectFrames,
   loadedSnapshotId,
@@ -103,9 +103,7 @@ function useMapHistoryState() {
   const recordingGradient = usePreviewRecording((recording) => recording.gradient);
   const recording = recordingDate !== null;
 
-  useLayoutEffect(() => {
-    bindPreviewNavigation(campaign);
-  }, [campaign]);
+  useLayoutEffect(() => bindPreviewPage({ store, navigation: campaign }), [store, campaign]);
 
   useEffect(() => (enabled ? connectFrames(engine) : undefined), [engine, enabled]);
 

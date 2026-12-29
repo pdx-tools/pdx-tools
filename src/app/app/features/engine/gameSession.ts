@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { mapTheme } from "@/components/atlas/colorScheme";
 import type { MapTheme } from "@/components/atlas/colorScheme";
 import type { CampaignGame } from "@/features/campaign/types";
@@ -12,9 +12,6 @@ import { captureException } from "@/lib/captureException";
 import type { DownloadProgress } from "@/lib/download";
 import { emitEvent } from "@/lib/events";
 import { check } from "@/lib/isPresent";
-import { registerAnalysisTerminator } from "./analysisLifecycle";
-import type { AnalysisChange } from "./analysisLifecycle";
-import type { SaveGameInput } from "./engineStore";
 
 // A finger held on iOS would select the text near the canvas, or open a callout.
 const CANVAS_CLASS =
@@ -25,9 +22,6 @@ const CANVAS_CLASS =
  * connection the download takes most of the load.
  */
 const DOWNLOAD_PERCENT = 60;
-
-/** Allow a short gap between page owners before releasing the session. */
-const UNCLAIMED_MS = 1_000;
 
 export interface LoadProgress {
   percent: number;
@@ -99,8 +93,6 @@ interface GameWorkers<Input, Source, Store> {
 export interface SessionGame<Input, Source, Store> {
   game: CampaignGame;
   isSame: (a: Input, b: Input) => boolean;
-  /** The save of the home page, if it is one of this game */
-  inputOf: (input: SaveGameInput | null) => Input | null;
   readSave: (input: Input, onDownload?: (progress: DownloadProgress) => void) => Promise<Source>;
   createWorkers: () => GameWorkers<Input, Source, Store>;
 }
@@ -110,18 +102,16 @@ type SourceOf<Input> = { save: Input };
 
 /** What a session knows of a save on screen, enough to bring it back */
 interface Shown<Input, Store> {
-  input: Input;
   source: Input;
   store: Store;
 }
 
-/** Keep the canvas and workers available across compatible save changes. */
-class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>, Store> {
+/** The canvas and workers of a page, which stay when it steps to a save that fits the map. */
+export class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>, Store> {
   readonly host: CanvasCourierHost;
 
   private snapshot: SessionSnapshot<Store> = initialSnapshot;
   private listeners = new Set<() => void>();
-  private unregisterTerminator: () => void;
   private life = new AbortController();
 
   private surface = Promise.withResolvers<[CanvasCourierSurface, CanvasCourierTransport]>();
@@ -130,18 +120,11 @@ class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>
   /** The last save on screen */
   private shown: Shown<Input, Store> | null = null;
 
-  /** Allow both page owners during a save transition. */
-  private pageSaves: Input[];
-  private claims = 0;
-  private unclaimed: ReturnType<typeof setTimeout> | null = null;
-
   constructor(
     private game: SessionGame<Input, Source, Store>,
-    input: Input,
-    private end: (session: GameSession<Input, Source, Store>) => void,
+    /** The save on screen, or the first one while it loads */
+    private input: Input,
   ) {
-    this.pageSaves = [input];
-    this.unregisterTerminator = registerAnalysisTerminator((change) => this.terminate(change));
     this.host = new CanvasCourierHost(CANVAS_CLASS, (...surface) => {
       if (this.life.signal.aborted) return;
       // Workers belong to one canvas. They start before the page goes on to render, which is
@@ -163,7 +146,7 @@ class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>
   };
 
   shows(save: Input): boolean {
-    return this.pageSaves.some((x) => this.game.isSame(x, save));
+    return this.game.isSame(this.input, save);
   }
 
   /** Prepare the next save before navigation. Restore the current save if preparation fails. */
@@ -182,31 +165,9 @@ class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>
     await Promise.race([this.replace(this.shown, input), ended.promise]);
   }
 
-  /** Retain the session while a page owns it. Return a function that releases ownership. */
-  claim(save: Input): () => void {
-    this.pageSaves = [save];
-    this.claims += 1;
-    if (this.unclaimed !== null) {
-      clearTimeout(this.unclaimed);
-      this.unclaimed = null;
-    }
-
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      this.claims -= 1;
-      if (this.claims === 0) {
-        this.unclaimed = setTimeout(() => this.end(this), UNCLAIMED_MS);
-      }
-    };
-  }
-
   destroy(): void {
     if (this.life.signal.aborted) return;
     this.life.abort(new DOMException("The session ended", "AbortError"));
-    if (this.unclaimed !== null) clearTimeout(this.unclaimed);
-    this.unregisterTerminator();
 
     try {
       this.close();
@@ -217,18 +178,6 @@ class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>
     } finally {
       this.listeners.clear();
     }
-  }
-
-  /** Keep the session when the next input uses it or another route owns it. */
-  private terminate({ from, to }: AnalysisChange): boolean {
-    const isHere = (input: SaveGameInput | null) => {
-      const save = this.game.inputOf(input);
-      return save !== null && this.shows(save);
-    };
-    if (!isHere(from) || isHere(to)) return false;
-
-    this.end(this);
-    return true;
   }
 
   private async start(input: Input): Promise<void> {
@@ -253,20 +202,19 @@ class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>
     }
     signal.throwIfAborted();
 
-    this.pageSaves = [...this.pageSaves, input];
+    const last = this.input;
     try {
       if (!(await this.loadInPlace(input, source))) await this.renewMap(input);
     } catch (error) {
       signal.throwIfAborted();
-      this.pageSaves = [shown.input];
-      await this.restore(shown, this.workers === workers);
+      await this.restore(last, shown.source, this.workers === workers);
       throw error;
     }
     this.reportParse(input, true);
   }
 
   /** Bring back the save that a failed step took off the screen. */
-  private async restore({ input, source }: Shown<Input, Store>, isMapKept: boolean) {
+  private async restore(input: Input, source: Input, isMapKept: boolean) {
     try {
       if (isMapKept && (await this.loadInPlace(input, await this.game.readSave(source)))) return;
     } catch {
@@ -361,7 +309,8 @@ class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>
         });
         signal.throwIfAborted();
       }
-      this.shown = { input: request.input, source, store };
+      this.input = request.input;
+      this.shown = { source, store };
       this.update({ status: "success", data: store, stepping: false });
       return true;
     } catch (error) {
@@ -395,75 +344,44 @@ class GameSession<Input extends { kind: string }, Source extends SourceOf<Input>
   }
 }
 
-const getInitialSnapshot = () => initialSnapshot;
 const subscribeInitial = () => () => {};
-const getNoSession = () => null;
+const getInitialSnapshot = () => initialSnapshot;
 
-/** The sessions of one game. One is open at a time, and the page of a save finds the one that shows it. */
-export function createGameSessions<
+/**
+ * The session of a page, which ends with it. A step shows its save before the page has it, so the
+ * session stays. Any other save gets a new session.
+ */
+export function useGameSession<
   Input extends { kind: string },
   Source extends SourceOf<Input>,
   Store,
->(game: SessionGame<Input, Source, Store>) {
-  type Session = GameSession<Input, Source, Store>;
-  let current: Session | null = null;
-  const listeners = new Set<() => void>();
+>(game: SessionGame<Input, Source, Store>, save: Input) {
+  const current = useRef<GameSession<Input, Source, Store>>(null);
+  const [session, setSession] = useState<GameSession<Input, Source, Store> | null>(null);
 
-  const setCurrent = (session: Session | null) => {
-    current = session;
-    listeners.forEach((listener) => listener());
-  };
-  const end = (session: Session) => {
-    if (current === session) setCurrent(null);
-    session.destroy();
-  };
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
-  const find = (save: Input) => (current?.shows(save) ? current : null);
-  const terminate = () => {
-    if (current !== null) end(current);
-  };
-  const get = (save: Input): Session => {
-    const found = find(save);
-    if (found !== null) return found;
+  useEffect(() => {
+    if (current.current?.shows(save)) return;
+    current.current?.destroy();
+    current.current = new GameSession(game, save);
+    setSession(current.current);
+  }, [game, save]);
 
-    terminate();
-    const session = new GameSession(game, save, end);
-    setCurrent(session);
-    return session;
-  };
-
-  return {
-    find,
-    get,
-    terminate,
-    subscribe,
-    /** Prepare a save in the current session before changing pages. */
-    step: async (save: Input): Promise<void> => {
-      if (current === null) throw new Error("No session is open");
-      await current.step(save);
+  useEffect(
+    () => () => {
+      current.current?.destroy();
+      current.current = null;
     },
-    /** The fully loaded view after a campaign step finishes. */
-    activeStore: (): Store | null => {
-      const snapshot = current?.getSnapshot();
-      return snapshot?.status === "success" ? snapshot.data : null;
-    },
-    /** The session of a page's save, for as long as the page shows */
-    useSession: (save: Input) => {
-      // Create the session after the previous page releases its analysis.
-      useEffect(() => get(save).claim(save), [save]);
+    [],
+  );
 
-      const session = useSyncExternalStore(subscribe, () => find(save), getNoSession);
-      const snapshot: SessionSnapshot<Store> = useSyncExternalStore(
-        session?.subscribe ?? subscribeInitial,
-        session?.getSnapshot ?? getInitialSnapshot,
-        getInitialSnapshot,
-      );
-      return { host: session?.host ?? null, ...snapshot };
-    },
-  };
+  const snapshot: SessionSnapshot<Store> = useSyncExternalStore(
+    session?.subscribe ?? subscribeInitial,
+    session?.getSnapshot ?? getInitialSnapshot,
+    getInitialSnapshot,
+  );
+  const step = useCallback(
+    (next: Input) => check(current.current, "A page with a save has a session").step(next),
+    [],
+  );
+  return { host: session?.host ?? null, step, ...snapshot };
 }

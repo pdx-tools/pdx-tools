@@ -1,5 +1,6 @@
 import { CampaignAnalysisProvider } from "./history/CampaignAnalysisProvider";
 import { useMapHistory } from "./history/context";
+import { resetPreview } from "./history/previewSession";
 import "@fontsource/sofia-sans/latin-400.css";
 import "@fontsource/sofia-sans/latin-500.css";
 import "@fontsource/sofia-sans/latin-600.css";
@@ -32,11 +33,12 @@ import { TopLine } from "@/components/atlas/TopLine";
 import { mapTheme, useChosenColorScheme, useColorScheme } from "@/components/atlas/colorScheme";
 import { Eu5Inset } from "./Eu5Inset";
 import { Eu5Loading, Eu5StepProgress } from "./Eu5Loading";
+import { useGameSession } from "@/features/engine/gameSession";
 import { developerLog } from "@/lib/log";
 import { ogImageUrl } from "@/lib/media";
 import { useToastSurface } from "@/lib/toast";
 import {
-  useLoadEu5,
+  eu5Game,
   Eu5StoreProvider,
   useEu5SelectionState,
   useEu5CursorHint,
@@ -72,7 +74,7 @@ type Eu5UiProps = {
 
 export const Eu5Ui = ({ save }: Eu5UiProps) => {
   useChosenColorScheme();
-  const load = useLoadEu5(save);
+  const load = useGameSession(eu5Game, save);
   const { host } = load;
   const { surfaceRef, focus } = useCanvasCourierSurface(host);
   const cursorRef = useCursorPosition(surfaceRef);
@@ -87,6 +89,9 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
     useToastSurface.setState("plate");
     return () => useToastSurface.setState("page");
   }, []);
+
+  // The workers of another session have no preview.
+  useEffect(() => resetPreview, [host]);
 
   useEffect(() => {
     if (error !== null) {
@@ -103,7 +108,7 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
       {/* UI layer — only when data loaded */}
       {load.status === "success" && host !== null ? (
         <Eu5StoreProvider store={load.data}>
-          <Eu5CampaignProvider>
+          <Eu5CampaignProvider step={load.step}>
             <CampaignAnalysisProvider>
               <Eu5UiContent cursorRef={cursorRef} host={host} busy={stepping} />
             </CampaignAnalysisProvider>

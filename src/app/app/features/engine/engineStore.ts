@@ -3,7 +3,6 @@ import { create } from "zustand";
 import type { Eu4SaveInput } from "@/features/eu4/store";
 import type { Eu5SaveInput } from "@/features/eu5/store/types";
 import type { Vic3SaveInput } from "@/features/vic3/store";
-import { terminateCurrentAnalysis } from "./analysisLifecycle";
 
 export type SaveGameInput =
   | { kind: "eu4"; data: Eu4SaveInput }
@@ -44,13 +43,9 @@ type EngineState = {
 const useEngineStore = create<EngineState>()((set, get) => ({
   input: null,
   actions: {
-    resetSaveAnalysis: () => {
-      terminateCurrentAnalysis({ from: get().input, to: null });
-      set({ input: null });
-    },
+    resetSaveAnalysis: () => set({ input: null }),
     fileInput: (input: SaveGameInput) => {
       if (!dequal(input, get().input)) {
-        terminateCurrentAnalysis({ from: get().input, to: input });
         set({ input });
       }
     },

@@ -1,6 +1,5 @@
 import { captureException } from "@/lib/captureException";
-import { createGameSessions } from "@/features/engine/gameSession";
-import type { GameSave, LoadRequest } from "@/features/engine/gameSession";
+import type { GameSave, LoadRequest, SessionGame } from "@/features/engine/gameSession";
 import { campaignTransitions } from "@/features/campaign/transitions";
 import type { Eu5Carry } from "../campaignCarry";
 import { Eu5GameAdapter } from "../game-adapter";
@@ -11,10 +10,9 @@ import type { Eu5Store } from "./eu5Store";
 import { sameEu5Save } from "./types";
 import type { Eu5SaveData, Eu5SaveInput } from "./types";
 
-export const eu5Sessions = createGameSessions<Eu5SaveInput, Eu5SaveData, Eu5Store>({
+export const eu5Game: SessionGame<Eu5SaveInput, Eu5SaveData, Eu5Store> = {
   game: "eu5",
   isSame: sameEu5Save,
-  inputOf: (input) => (input?.kind === "eu5" ? input.data : null),
   readSave: readSaveData,
   createWorkers: () => {
     const workers = Eu5GameAdapter.create();
@@ -23,14 +21,7 @@ export const eu5Sessions = createGameSessions<Eu5SaveInput, Eu5SaveData, Eu5Stor
       terminate: () => workers.terminate(),
     };
   },
-});
-
-export const {
-  step: stepEu5Session,
-  subscribe: subscribeEu5Session,
-  activeStore: activeEu5Store,
-  useSession: useLoadEu5,
-} = eu5Sessions;
+};
 
 async function loadSave(
   workers: Eu5GameAdapter,

@@ -8,7 +8,6 @@ import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import type { AppTriggers, TimelapseRecording } from "../ui-engine";
 import type { TimelapseOptions } from "@pdx.tools/timelapse";
 import type { Eu5Store } from "../store/eu5Store";
-import { activeEu5Store, subscribeEu5Session } from "../store/eu5Session";
 import { captureEu5Carry } from "../campaignCarry";
 import { descriptorDate } from "@/features/campaign/analysis/descriptor";
 import { connectAnalysisFrames } from "./analysisClient";
@@ -70,6 +69,17 @@ export type PreviewEngine = {
     "connectMapFrames" | "presentOverlay" | "stopOverlay" | "clearOverlay" | "setInputGate"
   >;
 };
+
+/** The loaded save, and the campaign navigation that a click on the map uses to open another. */
+let page: { store: Eu5Store; navigation: CampaignNav | null } | null = null;
+
+/** Bind the preview to the page of a save. Return the unbind. */
+export function bindPreviewPage(next: NonNullable<typeof page>): () => void {
+  page = next;
+  return () => {
+    page = null;
+  };
+}
 
 let previewId = 0;
 
@@ -149,7 +159,7 @@ function endPreview() {
   const token = ++lastToken;
   shownToken = token;
   set({ kind: "live" });
-  const engine = activeEu5Store()?.getState().engine;
+  const engine = page?.store.getState().engine;
   if (!engine) return;
   void engine.trigger.stopOverlay().catch(ignore);
   void engine.trigger.clearOverlay(token).catch(ignore);
@@ -159,7 +169,7 @@ function endPreview() {
 /** End the preview and the playback, and do not open the saves that wait. */
 export function cancelPreview() {
   // An explicit open stops a recording: the recording needs the loaded save.
-  if (isRecording()) activeEu5Store()?.getState().engine.trigger.stopTimelapse();
+  if (isRecording()) page?.store.getState().engine.trigger.stopTimelapse();
   setPreviewPlayback(null);
   void opens.stop();
   if (get().kind !== "live") endPreview();
@@ -185,7 +195,7 @@ async function openSnapshotSave(
   { campaignId, snapshotId, navigation, click }: OpenRequest,
   current: () => boolean,
 ) {
-  const loaded = activeEu5Store();
+  const loaded = page?.store;
   if (!loaded || loaded.getState().playthroughId !== campaignId) throw changed();
   const state = loaded.getState();
   if (loadedSnapshotId(loaded) !== snapshotId) {
@@ -230,7 +240,7 @@ async function openSnapshotSave(
   // A save that loads in place keeps the panel state of the previous save,
   // so the carry alone does not open the panel. The click is a pick, shown
   // as every pick is.
-  if (click) activeEu5Store()?.getState().showPick();
+  if (click) page?.store.getState().showPick();
 
   // Show the loaded save only when the playhead is still on it and no other save waits.
   const after = get();
@@ -256,20 +266,13 @@ export function openPreview(navigation: CampaignNav, click?: LocationClickChange
   });
 }
 
-let navigation: CampaignNav | null = null;
-
-/** The campaign navigation that a click on the map uses to open a save. */
-export function bindPreviewNavigation(next: CampaignNav | null) {
-  navigation = next;
-}
-
 /** A click on the map during a preview opens the save of the snapshot at once. */
 function onPreviewClick(event: LocationClickChangeEvent) {
   // A recording uses the loaded save until it is done.
-  if (!navigation || get().kind === "live" || isRecording()) return;
+  if (!page?.navigation || get().kind === "live" || isRecording()) return;
   // The playhead stops on the clicked snapshot.
   setPreviewPlayback(null);
-  void openPreview(navigation, event);
+  void openPreview(page.navigation, event);
 }
 
 /** The engine calls that a recording of saved dates uses. */
@@ -292,7 +295,7 @@ export async function recordSavedDates(
   // An open that has started can replace the save. The recording does not
   // start until it is done.
   await opens.stop();
-  if (activeEu5Store()?.getState().engine !== engine) {
+  if (page?.store.getState().engine !== engine) {
     throw Error("The save changed. Export the video again.");
   }
   await connections.get(engine);
@@ -318,7 +321,7 @@ export async function recordSavedDates(
     // The save can change in place during the recording. The overlay and the
     // gate belong to the workers, which the new engine keeps, so clean up
     // through the engine that is active now.
-    const active = activeEu5Store()?.getState().engine;
+    const active = page?.store.getState().engine;
     if (active) {
       const state = get();
       if (state.kind === "live") {
@@ -333,10 +336,10 @@ export async function recordSavedDates(
   }
 }
 
-// The workers of another session have no overlay and no gate.
-subscribeEu5Session(() => {
+/** Forget the preview of workers that end with their overlay and gate. */
+export function resetPreview() {
   setPreviewPlayback(null);
   // A recording in the old workers can stop without an answer.
   endRecording();
   if (get().kind !== "live") set({ kind: "live" });
-});
+}

@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { campaignTransitions } from "@/features/campaign/transitions";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { Eu5Carry } from "../campaignCarry";
-import { eu5Sessions } from "./eu5Session";
-import type { Eu5SaveInput } from "./types";
+import { GameSession } from "@/features/engine/gameSession";
+import { eu5Game } from "./eu5Session";
+import type { Eu5Store } from "./eu5Store";
+import type { Eu5SaveData, Eu5SaveInput } from "./types";
 
 const mocks = vi.hoisted(() => ({ start: vi.fn(), load: vi.fn(), open: vi.fn() }));
 
@@ -61,8 +63,15 @@ const opened = (players: string[]) => ({
   players: players.map((name) => ({ name })),
 });
 
+let session: GameSession<Eu5SaveInput, Eu5SaveData, Eu5Store>;
+
+const shown = () => {
+  const snapshot = session.getSnapshot();
+  return snapshot.status === "success" ? snapshot.data.getState() : null;
+};
+
 async function openSession() {
-  const session = eu5Sessions.get(save("previous"));
+  session = new GameSession(eu5Game, save("previous"));
   session.host.attach({} as HTMLElement);
   await vi.waitFor(() => expect(session.getSnapshot().status).toBe("success"));
 }
@@ -80,11 +89,11 @@ async function stepWith(carry: Partial<Eu5Carry>) {
   };
   const transition = campaignTransitions.begin("next")!;
   transition.preserveView(toPlaythroughId("campaign")!, { game: "eu5", payload });
-  await eu5Sessions.step(save("next"));
+  await session.step(save("next"));
   transition.complete();
   expect(restoreCampaignView).toHaveBeenCalledExactlyOnceWith(payload);
   expect(setMapNamesVisible).toHaveBeenCalledExactlyOnceWith(payload.mapNames);
-  return eu5Sessions.activeStore()?.getState();
+  return shown();
 }
 
 beforeEach(() => {
@@ -94,7 +103,6 @@ beforeEach(() => {
   mocks.load.mockReset().mockResolvedValue(game);
   mocks.open.mockReset().mockResolvedValue(opened([]));
 });
-afterEach(() => eu5Sessions.terminate());
 
 const viewport = { x: 1, y: 2, width: 3, height: 4 };
 
@@ -129,7 +137,7 @@ it("opens a group's save on the players, and a step keeps the carried view", asy
   mocks.open.mockResolvedValue(opened(["a", "b"]));
   await openSession();
   expect(selectPlayers).toHaveBeenCalledOnce();
-  expect(eu5Sessions.activeStore()?.getState()).toMatchObject({
+  expect(shown()).toMatchObject({
     openedOnPlayers: true,
     insetOpen: true,
   });
@@ -149,7 +157,7 @@ it("opens a single player save with nothing selected", async () => {
 it("releases a save that fails before it has an engine", async () => {
   await openSession();
   mocks.open.mockRejectedValueOnce(new Error("No metadata"));
-  await expect(eu5Sessions.step(save("next"))).rejects.toThrow("No metadata");
+  await expect(session.step(save("next"))).rejects.toThrow("No metadata");
   expect(game.release).toHaveBeenCalledOnce();
-  expect(eu5Sessions.activeStore()?.getState().input).toEqual(save("previous"));
+  expect(shown()?.input).toEqual(save("previous"));
 });

@@ -6,7 +6,6 @@ import type { CampaignStepTarget, OpenSave } from "@/features/campaign/types";
 import { captureEu5Carry } from "./campaignCarry";
 import { cancelPreview } from "./history/previewSession";
 import {
-  stepEu5Session,
   useEu5Context,
   useEu5Input,
   useEu5SaveInput,
@@ -58,7 +57,13 @@ function useEu5OpenSave(input: Eu5SaveInput): OpenSave | null {
   }, [playthroughId, multiplayer, date, name, input, parsed]);
 }
 
-export function Eu5CampaignProvider({ children }: { children: React.ReactNode }) {
+export function Eu5CampaignProvider({
+  step,
+  children,
+}: {
+  step: (save: Eu5SaveInput) => Promise<void>;
+  children: React.ReactNode;
+}) {
   const store = useEu5Context();
   const input = useEu5Input();
   const open = useEu5OpenSave(input);
@@ -73,10 +78,10 @@ export function Eu5CampaignProvider({ children }: { children: React.ReactNode })
       },
       // Reuse the map when the target stays on the current route.
       prepare: async (target) => {
-        if (onSameRoute(input, target)) await stepEu5Session(stepInput(target));
+        if (onSameRoute(input, target)) await step(stepInput(target));
       },
     }),
-    [store, input],
+    [store, input, step],
   );
 
   return (
