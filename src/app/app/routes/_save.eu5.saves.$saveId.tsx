@@ -2,7 +2,7 @@ import { useChosenColorScheme } from "@/components/atlas/colorScheme";
 import { GameThemeProvider } from "@/components/GameThemeProvider";
 import { GameButton } from "@/components/game";
 import { formatGameDate } from "@/features/saves/gameDate";
-import Eu5Ui from "@/features/eu5/Eu5Ui";
+import type { Eu5SaveInput } from "@/features/eu5/store/types";
 import { mediaPreconnectLinks, ogImageUrl } from "@/lib/media";
 import { seo } from "@/lib/seo";
 import { usingDb } from "@/server-lib/db/connection";
@@ -14,9 +14,16 @@ import type { Route } from "./+types/_save.eu5.saves.$saveId";
 export async function loader({ params, context }: Route.LoaderArgs) {
   const { db, close } = usingDb(context);
   try {
-    return { save: await getEu5Save(db, { saveId: params.saveId }) };
+    const save = await getEu5Save(db, { saveId: params.saveId });
+    const input: Eu5SaveInput = {
+      kind: "server",
+      saveId: save.id,
+      name: save.filename,
+      uploaderId: save.user_id,
+    };
+    return { save, input };
   } catch (error) {
-    if (error instanceof NotFoundError) return data({ save: null }, { status: 404 });
+    if (error instanceof NotFoundError) return data({ save: null, input: null }, { status: 404 });
     throw error;
   } finally {
     close();
@@ -35,9 +42,6 @@ export const meta = ({ loaderData, params }: Route.MetaArgs) => {
 };
 
 export const links = () => mediaPreconnectLinks;
-
-/** Gives the parent route the EU5 page, whose code this route has already loaded. */
-export const handle = { Eu5Ui };
 
 export default function Eu5SaveRoute() {
   const { save } = useLoaderData<typeof loader>();
