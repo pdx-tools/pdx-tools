@@ -4,6 +4,7 @@ import type * as Zustand from "zustand";
 import type { CampaignNav } from "@/features/campaign/useCampaignNav";
 import type { CampaignAdapter } from "@/features/campaign/useCampaignNav";
 import type { OpenSave } from "@/features/campaign/types";
+import type { Eu5Store } from "./store/eu5Store";
 import type { Eu5SaveInput } from "./store/types";
 import type { LocalSaveRegistry } from "@/features/campaign/localSaves";
 import type * as LocalSaves from "@/features/campaign/localSaves";
@@ -65,20 +66,14 @@ vi.mock("@/features/campaign/CampaignProvider", () => ({
 }));
 vi.mock("./campaignCarry", () => ({ captureEu5Carry: mocks.capture }));
 vi.mock("./history/analysisClient", () => ({ connectAnalysisFrames: async () => () => {} }));
-vi.mock("./store/eu5Session", () => ({
-  activeEu5Store: () => store,
-  subscribeEu5Session: () => () => {},
-}));
 vi.mock("./store", () => ({
   useEu5Context: () => store,
-  activeEu5Store: () => store,
   useEu5Input: () => state.input,
   useEu5SaveInput: () => state.saveInput,
   useEu5Multiplayer: () => false,
   useEu5PlaythroughId: () => "campaign",
   useEu5SaveDate: () => ({ year: 1363, month: 1, day: 1 }),
   useSaveFilename: () => state.input.file.name,
-  stepEu5Session: mocks.step,
 }));
 import { createLocalSaveRegistry } from "@/features/campaign/localSaves";
 import { toPlaythroughId } from "@/features/campaign/types";
@@ -86,10 +81,11 @@ import { campaignTransitions } from "@/features/campaign/transitions";
 import { useCampaignNav } from "@/features/campaign/useCampaignNav";
 import { useHistory } from "./history/store";
 import {
-  bindPreviewNavigation,
+  bindPreviewPage,
   cancelPreview,
   openPreview,
   previewSnapshot,
+  resetPreview,
   setPreviewPlayback,
   usePreviewPlayback,
   usePreviewSession,
@@ -139,12 +135,16 @@ const reply = (snapshotId: string, accepted = true): OverlayReply => ({
   },
 });
 
+const bind = (navigation: CampaignNav | null) =>
+  bindPreviewPage({ store: store as unknown as Eu5Store, navigation });
+
 const opened = () => mocks.step.mock.calls.map(([input]) => (input as { file: File }).file.name);
 
 afterEach(() => vi.unstubAllGlobals());
 
 beforeEach(async () => {
-  cancelPreview();
+  resetPreview();
+  bind(null);
   vi.clearAllMocks();
   vi.stubGlobal("window", { location: { href: "http://localhost/" } });
   campaignTransitions.failed();
@@ -190,7 +190,7 @@ beforeEach(async () => {
 });
 
 function navigation() {
-  renderToStaticMarkup(<Eu5CampaignProvider>{null}</Eu5CampaignProvider>);
+  renderToStaticMarkup(<Eu5CampaignProvider step={mocks.step}>{null}</Eu5CampaignProvider>);
   return mocks.receive.mock.calls.at(-1)![0]!;
 }
 
@@ -256,7 +256,7 @@ it("keeps the overlay and reports the error when the save does not load", async 
 });
 
 it("opens the previewed save at once on a click and carries the click", async () => {
-  bindPreviewNavigation(navigation());
+  bind(navigation());
   preview("b");
   const onClick = mocks.gate.mock.calls[0][0]!;
   const click = { kind: "update" as const, locationIdx: 42, modifiers: 0 };
@@ -348,7 +348,7 @@ it("does not show the failure of an older frame on a newer one", async () => {
 
 it("stops playback when the user opens another save or clicks a snapshot", async () => {
   const nav = navigation();
-  bindPreviewNavigation(nav);
+  bind(nav);
   setPreviewPlayback("control");
   preview("a");
   mocks.gate.mock.calls[0][0]!({ kind: "clear" });

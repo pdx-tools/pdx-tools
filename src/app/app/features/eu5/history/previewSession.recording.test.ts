@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { OverlayReply } from "../workers/game/game-module";
 import type { AppTriggers, TimelapseRecording } from "../ui-engine";
+import type { Eu5Store } from "../store/eu5Store";
 import type { RecordingEngine } from "./previewSession";
 
 const mocks = vi.hoisted(() => ({
@@ -10,14 +11,11 @@ const mocks = vi.hoisted(() => ({
   record: vi.fn<AppTriggers["recordSavedDates"]>(),
 }));
 
-vi.mock("../store/eu5Session", () => ({
-  activeEu5Store: () => ({ getState: () => ({ engine }) }),
-  subscribeEu5Session: () => () => {},
-}));
 vi.mock("../campaignCarry", () => ({ captureEu5Carry: vi.fn() }));
 vi.mock("./analysisClient", () => ({ connectAnalysisFrames: async () => () => {} }));
 
 import {
+  bindPreviewPage,
   previewSnapshot,
   recordSavedDates,
   setPreviewPlayback,
@@ -66,6 +64,8 @@ beforeEach(() => {
   usePreviewSession.setState({ kind: "live" }, true);
   usePreviewRecording.setState({ date: null, gradient: null });
   setPreviewPlayback(null);
+  const store = { getState: () => ({ engine }) } as unknown as Eu5Store;
+  bindPreviewPage({ store, navigation: null });
 });
 
 it("restores live map input when recording fails", async () => {

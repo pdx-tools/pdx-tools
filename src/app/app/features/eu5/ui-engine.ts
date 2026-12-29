@@ -223,8 +223,6 @@ export interface AppTriggers {
   frameSubject(insets: WasmViewportInsets): Promise<void>;
   /** Bring the point of the canvas a press was at into the clear area, unless it is there already. */
   revealPress(at: CanvasPoint, insets: WasmViewportInsets): Promise<void>;
-
-  fitWorldRect(rect: MapViewport["viewport"]): Promise<void>;
 }
 
 /** Only ownership has a history in the save, so only the political map can show a past date. */
@@ -388,7 +386,6 @@ export class Eu5UIEngine implements AppEngine {
     returnToView: (view) => this.gameInstance.returnToView(view),
     frameSubject: (insets) => this.gameInstance.frameSubject(insets),
     revealPress: (at, insets) => this.gameInstance.revealPress(at, insets),
-    fitWorldRect: (rect) => this.gameInstance.fitWorldRect(rect),
   };
 
   get state(): AppState {
@@ -416,6 +413,8 @@ export class Eu5UIEngine implements AppEngine {
     }
     this.gameInstance.stopHoverTracking();
     this.gameInstance.release();
+    // The page shows this save until the next one loads, but its tooltip would no longer update.
+    this.updateState(() => ({ hoverDisplayData: null }));
     this.listeners.clear();
   }
 

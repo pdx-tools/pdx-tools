@@ -1,5 +1,6 @@
 import { CampaignAnalysisProvider } from "./history/CampaignAnalysisProvider";
 import { useMapHistory } from "./history/context";
+import { resetPreview } from "./history/previewSession";
 import "@fontsource/sofia-sans/latin-400.css";
 import "@fontsource/sofia-sans/latin-500.css";
 import "@fontsource/sofia-sans/latin-600.css";
@@ -32,11 +33,12 @@ import { TopLine } from "@/components/atlas/TopLine";
 import { mapTheme, useChosenColorScheme, useColorScheme } from "@/components/atlas/colorScheme";
 import { Eu5Inset } from "./Eu5Inset";
 import { Eu5Loading, Eu5StepProgress } from "./Eu5Loading";
+import { useGameSession } from "@/features/engine/gameSession";
 import { developerLog } from "@/lib/log";
 import { ogImageUrl } from "@/lib/media";
 import { useToastSurface } from "@/lib/toast";
 import {
-  useLoadEu5,
+  eu5Game,
   Eu5StoreProvider,
   useEu5SelectionState,
   useEu5CursorHint,
@@ -72,12 +74,14 @@ type Eu5UiProps = {
 
 export const Eu5Ui = ({ save }: Eu5UiProps) => {
   useChosenColorScheme();
-  const load = useLoadEu5(save);
+  const load = useGameSession(eu5Game, save);
   const { host } = load;
   const { surfaceRef, focus } = useCanvasCourierSurface(host);
   const cursorRef = useCursorPosition(surfaceRef);
   const error = load.status === "error" ? load.error : null;
   const stepping = load.status === "success" && load.stepping;
+  // A step opens the next save before `save` changes to it.
+  const opening = load.status === "error" ? save : load.input;
 
   useEffect(() => {
     focus();
@@ -87,6 +91,10 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
     useToastSurface.setState("plate");
     return () => useToastSurface.setState("page");
   }, []);
+
+  // The preview is global state. Reset it when the session ends, so that the next one does not start
+  // with it.
+  useEffect(() => resetPreview, [host]);
 
   useEffect(() => {
     if (error !== null) {
@@ -103,7 +111,7 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
       {/* UI layer — only when data loaded */}
       {load.status === "success" && host !== null ? (
         <Eu5StoreProvider store={load.data}>
-          <Eu5CampaignProvider>
+          <Eu5CampaignProvider step={load.step}>
             <CampaignAnalysisProvider>
               <Eu5UiContent cursorRef={cursorRef} host={host} busy={stepping} />
             </CampaignAnalysisProvider>
@@ -115,9 +123,9 @@ export const Eu5Ui = ({ save }: Eu5UiProps) => {
 
       <Eu5Loading
         loading={load.status === "pending" ? load.progress : null}
-        filename={saveFilename(save)}
+        filename={saveFilename(opening)}
         done={load.status !== "pending"}
-        preview={save.kind === "server" ? ogImageUrl(save.saveId, "eu5") : undefined}
+        preview={opening.kind === "server" ? ogImageUrl(opening.saveId, "eu5") : undefined}
       />
 
       {error !== null ? <Eu5ErrorDisplay error={error} /> : null}

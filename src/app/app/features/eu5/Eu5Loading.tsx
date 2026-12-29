@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { cx } from "class-variance-authority";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { SavePreviewUnderlay } from "@/components/SavePreviewUnderlay";
-import type { Eu5LoadingState } from "./store";
+import type { LoadProgress } from "@/features/engine/gameSession";
 import styles from "./Eu5Loading.module.css";
 
 const STAGE_DISCLOSURE_MS = 2500;
@@ -10,7 +10,7 @@ const STAGE_DISCLOSURE_MS = 2500;
 export const LOADING_DISSOLVE_MS = 220;
 
 type Eu5LoadingProps = {
-  loading: Eu5LoadingState | null;
+  loading: LoadProgress | null;
   filename: string;
   done: boolean;
   /** Set for a shared save: its preview image tints the wait. */
@@ -112,7 +112,7 @@ export function Eu5StepProgress() {
 }
 
 /** Preserve the final progress value during fade-out. */
-function useLatchedLoading(loading: Eu5LoadingState | null) {
+function useLatchedLoading(loading: LoadProgress | null) {
   const next = loading
     ? {
         percent: Math.max(0, Math.min(100, loading.percent)),

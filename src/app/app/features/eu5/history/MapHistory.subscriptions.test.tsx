@@ -40,7 +40,7 @@ vi.mock("./previewSession", () => ({
   usePreviewRecording: (select: (recording: { date: null }) => unknown) => select({ date: null }),
   recordSavedDates: vi.fn(),
   setPreviewPlayback: vi.fn(),
-  bindPreviewNavigation: vi.fn(),
+  bindPreviewPage: vi.fn(),
   cancelPreview: vi.fn(),
   connectFrames: vi.fn(),
   loadedSnapshotId: () => undefined,
@@ -48,10 +48,7 @@ vi.mock("./previewSession", () => ({
   previewSnapshot: vi.fn(),
   repaintPreview: vi.fn(),
 }));
-vi.mock("../store", async () => ({
-  ...(await import("../store/eu5Store")),
-  activeEu5Store: () => null,
-}));
+vi.mock("../store", () => import("../store/eu5Store"));
 
 function historyStore() {
   const date = { year: 1340, month: 4, day: 1 };

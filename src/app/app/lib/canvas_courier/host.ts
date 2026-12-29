@@ -1,7 +1,7 @@
 import { CanvasCourierTransport } from "./dom_transport";
 import type { CanvasCourierSurface } from "./types";
 
-/** Retain one worker surface while the canvas moves between page owners. */
+/** The canvas of a page, which can leave the page and come back without new workers. */
 export class CanvasCourierHost {
   private element: HTMLCanvasElement | null = null;
   private container: HTMLElement | null = null;
