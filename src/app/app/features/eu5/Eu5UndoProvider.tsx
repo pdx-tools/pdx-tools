@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { UndoProvider } from "@/components/atlas/Undo";
 import type { UndoView } from "@/components/atlas/Undo";
 import type { Trail } from "@/components/panel/nav";
+import { useLatest } from "@/hooks/useLatest";
 import { dequal } from "@/lib/dequal";
 import { sameDate } from "@/lib/gameDate";
 import type { Eu5DateComponents, LastingFilter, MapMode } from "@/wasm/wasm_eu5";
@@ -30,8 +30,8 @@ interface Eu5View extends UndoView {
 export function Eu5UndoProvider({ children }: { children: ReactNode }) {
   const engine = useEu5Engine();
   const selection = useEu5SelectionState();
-  const mode = useEu5MapMode();
   const date = useEu5TimelineDate();
+  const mode = useEu5MapMode();
   const isPreview = !!useMapHistory()?.preview;
   const isRecording = useEu5Timelapse().status !== "idle";
   const { trail, follow } = usePanelNav();
@@ -41,26 +41,24 @@ export function Eu5UndoProvider({ children }: { children: ReactNode }) {
     focusedLocation: selection?.focusedLocation ?? null,
   };
 
-  const latest = useRef(follow);
-  useLayoutEffect(() => {
-    latest.current = follow;
-  });
+  const latest = useLatest(follow);
 
   return (
     <UndoProvider<Eu5View>
       save={engine}
-      view={{ pick, mode, date, path: trail.steps.map(({ key }) => key), trail }}
+      view={{ pick, mode, date, path: trail.steps.slice(1).map(({ key }) => key), trail }}
       disabled={isPreview || isRecording}
       map={engine.trigger}
       restore={async (view) => {
         const { trigger } = engine;
         trigger.pauseTimeline();
-        const isPick = !dequal(view.pick, pick);
-        if (isPick || view.mode !== mode)
-          await trigger.restoreCampaignView(
-            { mapMode: view.mode, ...view.pick, isSameSave: true },
-            isPick,
-          );
+        if (!dequal(view.pick, pick))
+          await trigger.restoreCampaignView({
+            mapMode: view.mode,
+            ...view.pick,
+            isSameSave: true,
+          });
+        else if (view.mode !== mode) await trigger.selectMapMode(view.mode);
         if (!sameDate(engine.getState().timelineDate, view.date))
           trigger.setTimelineDate(view.date);
         // The pages stand under the selection, so they come back once it has rendered.

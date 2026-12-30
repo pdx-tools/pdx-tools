@@ -2,17 +2,15 @@ import { useEffect, useState } from "react";
 import { cx } from "class-variance-authority";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { SavePreviewUnderlay } from "@/components/SavePreviewUnderlay";
+import type { LoadProgress } from "@/features/engine/gameSession";
 import styles from "./SaveLoading.module.css";
 
 const STAGE_DISCLOSURE_MS = 2500;
 
 export const LOADING_DISSOLVE_MS = 220;
 
-/** How far the load is, from 0 to 100, and what it does now */
-export type LoadingState = { percent: number; stage: string };
-
 type SaveLoadingProps = {
-  loading: LoadingState | null;
+  loading: LoadProgress | null;
   filename: string;
   done: boolean;
   /** Set for a shared save: its preview image tints the wait. */
@@ -114,7 +112,7 @@ export function StepProgress() {
 }
 
 /** Preserve the final progress value during fade-out. */
-function useLatchedLoading(loading: LoadingState | null) {
+function useLatchedLoading(loading: LoadProgress | null) {
   const next = loading
     ? {
         percent: Math.max(0, Math.min(100, loading.percent)),

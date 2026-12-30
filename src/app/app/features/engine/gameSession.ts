@@ -23,6 +23,7 @@ const CANVAS_CLASS =
  */
 const DOWNLOAD_PERCENT = 60;
 
+/** How far the load is, from 0 to 100, and what it does now */
 export interface LoadProgress {
   percent: number;
   stage: string;

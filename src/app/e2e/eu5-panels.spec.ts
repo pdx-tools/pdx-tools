@@ -175,6 +175,16 @@ test("Undo takes back a page, a pick, a map mode and a run of keys, with the cam
   await page.mouse.click(680, 480);
   await expect(heading("Hausa")).toBeVisible();
   await undo.click();
+  await expect(undo).toBeHidden();
+
+  // A map mode has no place of its own, so taking it back leaves the map where the reader zoomed.
+  const whole = await settledImage(page, map);
+  await selectMapMode(page, "Control");
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await undo.click();
+  await expect(mapModeButton(page)).toHaveAccessibleName("Map mode: Political");
+  await expect(undo).toBeHidden();
+  await settledImage(page, map, whole);
 
   for (const key of ["Home", "PageUp", "PageUp"]) await campaignDate(page).press(key);
   await expect(campaignDate(page)).toHaveAttribute("aria-valuenow", "730");

@@ -4,6 +4,7 @@ import { dequal } from "@/lib/dequal";
 export interface UndoView {
   /** The selection */
   pick: unknown;
+  /** The map mode */
   mode: string;
   /** The date or the two dates of the rule */
   date: unknown;
@@ -11,9 +12,9 @@ export interface UndoView {
   path: unknown;
 }
 
-const isSameLand = (a: UndoView, b: UndoView) =>
-  a.mode === b.mode && dequal(a.pick, b.pick) && dequal(a.path, b.path);
-const isSame = (a: UndoView, b: UndoView) => isSameLand(a, b) && dequal(a.date, b.date);
+const isSamePlace = (a: UndoView, b: UndoView) => dequal(a.pick, b.pick) && dequal(a.path, b.path);
+const isSame = (a: UndoView, b: UndoView) =>
+  a.mode === b.mode && isSamePlace(a, b) && dequal(a.date, b.date);
 
 const LIMIT = 100;
 
@@ -67,9 +68,10 @@ export class UndoHistory<View extends UndoView, Camera> {
       return;
     }
 
-    const isDate = isSameLand(view, before);
+    const isDate = isSamePlace(view, before) && view.mode === before.mode;
     const joins = open !== null && (open.press === press || (isDate && open.isDate));
-    this.open = { press, isDate: isDate && (!joins || open.isDate) };
+    // A run keeps its first press, so what a later press picks during a playback is a step.
+    this.open = joins ? { press: open.press, isDate: isDate && open.isDate } : { press, isDate };
     if (!joins) {
       this.steps.push({ view: before, camera: camera.at });
       if (this.steps.length > LIMIT) this.steps.shift();
@@ -81,9 +83,13 @@ export class UndoHistory<View extends UndoView, Camera> {
     }
   }
 
-  /** The view to go back to. Until `restored`, what changes is the way there and no step. */
-  pop() {
-    const step = this.steps.pop();
+  /**
+   * The view to go back to, with the camera if the step is to another place: a map mode and a date
+   * leave the reader where they are. Until `restored`, what changes is the way there and no step.
+   */
+  pop(): { view: View; camera: Camera | null } | undefined {
+    const last = this.steps.pop();
+    const step = last && isSamePlace(last.view, this.view) ? { ...last, camera: null } : last;
     this.open = null;
     this.isRestoring = step !== undefined;
     this.changed();

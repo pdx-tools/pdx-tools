@@ -26,15 +26,15 @@ export type CarriedView = Pick<
   isSameSave?: boolean;
 };
 
-export async function captureEu5Carry(store: Eu5Store): Promise<Eu5Carry> {
+export function captureEu5Carry(store: Eu5Store): Eu5Carry {
   const state = store.getState();
-  const { appState, engine } = state;
+  const { appState } = state;
   return {
     mapMode: appState.currentMapMode,
     viewport: appState.mapViewport?.viewport ?? null,
     insetOpen: state.insetOpen,
     mapNames: appState.mapNamesVisible,
-    filter: await engine.trigger.getLastingFilter(),
+    filter: appState.selectionState?.filter ?? [],
     focusedLocation: appState.selectionState?.focusedLocation ?? null,
   };
 }

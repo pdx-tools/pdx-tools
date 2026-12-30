@@ -92,7 +92,6 @@ const Eu5UiContent = ({ cursorRef, host, busy }: Surface) => {
   const engine = useEu5Engine();
   const preview = useMapHistory()?.preview;
   const addSaves = useAddEu5Saves();
-  const screenshot = useEu5Screenshot();
 
   useEffect(() => {
     host.setCursor(cursorHint);
@@ -146,7 +145,7 @@ const Eu5UiContent = ({ cursorRef, host, busy }: Surface) => {
                 tools={<Eu5MapTools />}
                 actions={
                   <>
-                    <ScreenshotButton screenshot={screenshot} />
+                    <Eu5ScreenshotButton />
                     <ShareSave />
                   </>
                 }
@@ -162,5 +161,8 @@ const Eu5UiContent = ({ cursorRef, host, busy }: Surface) => {
     </div>
   );
 };
+
+/** The date on the map names the file, and only this renders with it. */
+const Eu5ScreenshotButton = () => <ScreenshotButton screenshot={useEu5Screenshot()} />;
 
 export default memo(Eu5Ui);

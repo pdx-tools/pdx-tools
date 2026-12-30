@@ -13,6 +13,7 @@ import { flushSync } from "react-dom";
 import { captureException } from "@/lib/captureException";
 import { isAbortError } from "@/lib/abortController";
 import { isTypingTarget } from "@/features/timeline/controller";
+import { useLatest } from "@/hooks/useLatest";
 import { useWindowListener } from "@/hooks/useWindowListener";
 import type { WasmCameraView } from "@/wasm/wasm_pdx_map";
 import { ToolButton } from "./MapTools";
@@ -84,10 +85,7 @@ export function UndoProvider<View extends UndoView>({
     if (!disabled) steps.see(view);
   });
 
-  const shown = useRef({ map, restore });
-  useLayoutEffect(() => {
-    shown.current = { map, restore };
-  });
+  const shown = useLatest({ map, restore });
   // A second press waits for the first, whose view it goes back from.
   const last = useRef(Promise.resolve());
   const undo = useCallback(() => {
@@ -103,16 +101,17 @@ export function UndoProvider<View extends UndoView>({
           flushSync(() => {});
           steps.restored();
         }
+        if (!step.camera) return;
         const { map } = shown.current;
         const camera = await step.camera;
-        // The map goes back from its present place, also when the reader has moved it since.
+        // A search frames its find, which counts as a move of the reader's, and goes back too.
         const { moves } = await map.mapView();
         await map.returnToView({ ...camera, moves });
       } catch (error) {
         if (!isAbortError(error)) captureException(error);
       }
     });
-  }, [steps]);
+  }, [steps, shown]);
 
   const value = useMemo(
     () => ({ canUndo: canUndo && !disabled, undo, skip: () => steps.skip() }),

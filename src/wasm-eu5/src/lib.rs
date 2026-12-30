@@ -1036,12 +1036,6 @@ impl Eu5App {
         map_change_ts(self.app.change_area(op.to_rust()?, area))
     }
 
-    /// The filter for the next save of the campaign
-    #[wasm_bindgen]
-    pub fn lasting_filter(&self) -> Result<Ts<LastingFilter>, JsError> {
-        into_ts(self.app().lasting_filter())
-    }
-
     /// Bring in the filter of another save of the campaign. A part that is gone
     /// from this save leaves it.
     #[wasm_bindgen]

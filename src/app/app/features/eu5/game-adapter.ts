@@ -295,7 +295,6 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
     getTimeline: (): Promise<TimelineData> => save.getTimeline(),
     setTimelineDate: (date: Eu5DateComponents): Promise<TimelineChange> =>
       save.setTimelineDate(date),
-    getLastingFilter: () => save.getLastingFilter(),
     restoreCampaignView: (carry: CarriedView) => save.restoreCampaignView(carry),
     beginTimelapseRecording: (options: {
       framing: TimelapseFraming;

@@ -49,4 +49,38 @@ it("takes all moves of the date in a row as one step", () => {
     { ...START, date: 4 },
     START,
   ]);
+  // A map mode without a history also changes the date, and is no part of the run.
+  expect(undone(dates(1), dates(2), [{ mode: "control", date: 0 }])).toEqual([
+    { ...START, date: 2 },
+    START,
+  ]);
+});
+
+it("takes a pick during a playback as a step of its own", () => {
+  const playing = { date: 3 };
+  expect(undone(dates(1, 2), [playing, { pick: ["France"] }, { date: 4 }])).toEqual([
+    { ...START, ...playing },
+    START,
+  ]);
+});
+
+it("gives the camera back for another place, and not for a map mode or a date", () => {
+  const history = new UndoHistory<typeof START, string>(START);
+  const changes: [string, Change][] = [
+    ["before France", { pick: ["France"] }],
+    ["before control", { mode: "control" }],
+    ["before political", { mode: "political" }],
+    ["before the date", { date: 1 }],
+  ];
+  let view = START;
+  for (const [camera, change] of changes) {
+    history.pressed(camera);
+    history.see((view = { ...view, ...change }));
+  }
+  for (const mode of ["political", "control", "political"]) {
+    expect(history.pop()?.camera).toBeNull();
+    history.see({ ...START, pick: ["France"], mode });
+    history.restored();
+  }
+  expect(history.pop()?.camera).toBe("before France");
 });

@@ -32,7 +32,6 @@ import type {
   MapMode,
   MapSubjectData,
   DisplayData,
-  LastingFilter,
   GradientConfig,
   GradientPalette,
   SelectionSummaryData,
@@ -636,7 +635,6 @@ const loadSaveInner = async (
     getPriceHistories: (marketRows: readonly number[]): PriceHistory[] =>
       app.price_histories(Uint32Array.from(marketRows)),
 
-    getLastingFilter: (): LastingFilter => app.lasting_filter(),
     restoreCampaignView: async (carry: CarriedView) => {
       const restored = restoreCampaignView(app, carry);
       await syncAll(restored.change);
