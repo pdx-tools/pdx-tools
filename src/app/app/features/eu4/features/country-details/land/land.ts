@@ -1,256 +1,200 @@
-import type { CountryLand, LandHow, LandProvince, LocalizedTag } from "@/wasm/wasm_eu4";
-import {
-  dateFromDayNumber,
-  dayNumber,
-  formatIsoDate,
-  formatLongDate,
-  parseDate,
-} from "@/features/timeline/date";
+import type { CountryLand, LandProvince, LocalizedTag } from "@/wasm/wasm_eu4";
+import { dateFromDayNumber, dayNumber, formatLongDate, parseDate } from "@/features/timeline/date";
 import { check } from "@/lib/isPresent";
-import { csvLine } from "../../campaign/model";
 import type { LaneWar } from "../../campaign/wars";
-
-export type LandCause = "Start" | LandHow;
-
-export const landCauses: Record<LandCause, { side: "held" | "gone"; label: string }> = {
-  Start: { side: "held", label: "Held at start" },
-  TakenInWar: { side: "held", label: "Conquered" },
-  Integrated: { side: "held", label: "Integrated" },
-  Returned: { side: "held", label: "Returned" },
-  Settled: { side: "held", label: "Settled" },
-  Received: { side: "held", label: "Transferred" },
-  Founding: { side: "held", label: "Held at founding" },
-  LostInWar: { side: "gone", label: "Lost in war" },
-  HandedOver: { side: "gone", label: "Handed over" },
-  NewCountry: { side: "gone", label: "New country" },
-  GivenAway: { side: "gone", label: "Transferred" },
-  Annexed: { side: "gone", label: "Annexed" },
-  Abandoned: { side: "gone", label: "Abandoned" },
-};
 
 export const dateText = (day: number) => formatLongDate(dateFromDayNumber(day));
 
-/** Provinces that the country gained from, or lost to, another on one day, or held at the start. */
-export type LandRow = {
-  /** Its place in the history. */
-  id: number;
+/** Provinces that the country gained from, or lost to, another on one day. */
+export type LandChange = {
   day: number;
-  cause: LandCause;
+  gained: boolean;
+  /** Null for land that nobody owned. */
   other: LocalizedTag | null;
   war: LaneWar | null;
   provinces: readonly LandProvince[];
+  /** Its place in the periods. */
+  period: number;
+  /** How many provinces the country held before it and after it. */
+  before: number;
+  after: number;
 };
 
-/** The days, from the first and until the last, that a province spent in one layer. */
-type Stay = {
-  province: LandProvince;
-  from: number;
-  to: number;
-  /** The row that the layer counts the province from. */
-  row: LandRow;
+/** What the country gained, or lost, in one war, or in changes outside war that follow each other. */
+export type LandRow = {
+  id: number;
+  gained: boolean;
+  war: LaneWar | null;
+  changes: LandChange[];
 };
 
-const isHeld = (stay: Stay) => landCauses[stay.row.cause].side === "held";
+/** The day that a row was complete. */
+export const rowDay = (row: LandRow) => row.changes.at(-1)!.day;
+export const rowProvinces = (row: LandRow) => row.changes.flatMap((x) => x.provinces);
+
+/** Whether a row is another's in a later write of the save, which can have added to it. */
+export const sameRow = (a: LandRow, b: LandRow) =>
+  a.gained === b.gained &&
+  a.changes[0].day === b.changes[0].day &&
+  a.changes[0].provinces[0].id === b.changes[0].provinces[0].id;
+
+/** A span of days whose land has one shade. */
+export type LandPeriod = { from: number; to: number; years: string };
+
+/** Round years, in at most nine periods. A first or last one shorter than a third joins its neighbor. */
+export function landPeriods(start: number, end: number): LandPeriod[] {
+  const [first, last] = [dateFromDayNumber(start).year, dateFromDayNumber(end).year];
+  let years: number[] = [];
+  for (const step of [5, 10, 20, 25, 50, 100, 200, 500]) {
+    years = [first];
+    for (let y = Math.ceil((first + step * 0.3) / step) * step; last - y >= step * 0.3; y += step)
+      years.push(y);
+    if (years.length <= 9) break;
+  }
+  const newYear = (year: number) => dayNumber({ year, month: 1, day: 1 });
+  return years.map((year, i) => ({
+    from: i === 0 ? start : newYear(year),
+    to: i === years.length - 1 ? end : newYear(years[i + 1]),
+    years: `${year}–${years[i + 1] ?? last}`,
+  }));
+}
+
+/** What last happened to a province. */
+type Fate = { gained: boolean; period: number };
 
 export type LandModel = ReturnType<typeof landModel>;
 
 /**
- * Where each province that the country ever held was on each day: with the
- * country, by where it came from, or gone, by who took it, whoever has it
- * now. Land that a subject returns keeps the origin it had.
+ * A country's land from the start of the campaign to the open save. The land
+ * of the start counts as gained in the first period.
  */
-export function landModel(land: CountryLand, wars: readonly LaneWar[]) {
+export function landModel(land: CountryLand, wars: readonly LaneWar[], end: number) {
   const byId = new Map(land.provinces.map((x) => [x.id, x]));
-  const dayOf = (date: string) => dayNumber(check(parseDate(date)));
-  const start = {
-    date: land.start,
-    how: "Start" as const,
-    other: undefined,
-    war: undefined,
-    provinces: land.heldAtStart,
-  };
-  const rows = [start, ...land.changes].map((change, id): LandRow => {
-    const day = dayOf(change.date);
+  const start = dayNumber(check(parseDate(land.start)));
+  const periods = landPeriods(start, end);
+  let held = land.heldAtStart.length;
+  const changes = land.changes.map((change): LandChange => {
+    const day = dayNumber(check(parseDate(change.date)));
+    const before = held;
+    held += change.gained ? change.provinces.length : -change.provinces.length;
     return {
-      id,
       day,
-      cause: change.how,
+      gained: change.gained,
       other: change.other ?? null,
-      // Wars of one campaign can share a name, and a war can outlast the peace that gave land.
+      // Wars of one campaign can share a name.
       war:
         wars.find(
           (x) => x.name === change.war && x.from <= day && (x.to === null || day <= x.to),
         ) ?? null,
       provinces: change.provinces.map((x) => check(byId.get(x))),
+      period: periods.findLastIndex((x) => x.from <= day),
+      before,
+      after: held,
     };
   });
 
-  const stays: Stay[] = [];
-  const latest = new Map<LandProvince, Stay>();
-  const origins = new Map<LandProvince, LandRow>();
-  for (const row of rows) {
-    for (const province of row.provinces) {
-      const before = latest.get(province);
-      if (before) before.to = row.day;
-      const origin = (row.cause === "Returned" && origins.get(province)) || row;
-      const stay = { province, from: row.day, to: Infinity, row: origin };
-      if (isHeld(stay)) origins.set(province, origin);
-      latest.set(province, stay);
-      stays.push(stay);
-    }
+  const rows: Omit<LandRow, "id">[] = [];
+  for (const change of changes) {
+    const { gained, war } = change;
+    const last = rows.at(-1);
+    const row = war
+      ? rows.find((x) => x.war === war && x.gained === gained)
+      : last && !last.war && last.gained === gained && follows(last.changes.at(-1)!, change)
+        ? last
+        : undefined;
+    if (row) row.changes.push(change);
+    else rows.push({ gained, war, changes: [change] });
   }
+  const dated = rows.map((row, id): LandRow => ({ id, ...row }));
+  dated.sort((a, b) => rowDay(a) - rowDay(b));
 
-  const days = [...new Set(rows.map((x) => x.day))];
-  // Land taken and passed on in a day was in no layer of the day.
-  const lasting = stays.filter((x) => x.from < x.to);
-  const held = lasting.filter(isHeld);
-  const gone = lasting.filter((x) => !isHeld(x));
+  const periodsOf = (gained: boolean) => {
+    const own = new Set(changes.filter((x) => x.gained === gained).map((x) => x.period));
+    if (gained && land.heldAtStart.length) own.add(0);
+    return [...own].sort((a, b) => a - b);
+  };
   return {
-    rows: rows.filter((x) => x.provinces.length > 0),
-    /** The start and the days on which the land changed, which are the steps of every count. */
-    days,
-    held: { stays: held, counts: countsOf(held, days) },
-    gone: { stays: gone, counts: countsOf(gone, days) },
+    start,
+    end,
+    periods,
+    /** The periods with a change of each kind, over which the kind spreads its shades. */
+    gained: periodsOf(true),
+    lost: periodsOf(false),
+    heldAtStart: land.heldAtStart,
+    changes,
+    rows: dated,
+    most: changes.reduce((most, x) => Math.max(most, x.after), land.heldAtStart.length),
   };
 }
 
-/** How many of the stays go on at each step. */
-function countsOf(stays: readonly Stay[], days: readonly number[]): number[] {
-  const step = new Map(days.map((day, i) => [day, i]));
-  const changes = days.map(() => 0);
-  for (const { from, to } of stays) {
-    changes[step.get(from)!]++;
-    if (to !== Infinity) changes[step.get(to)!]--;
-  }
-  let count = 0;
-  return changes.map((x) => (count += x));
+/** Whether a change outside war belongs in the row of the one before it. */
+function follows(last: LandChange, next: LandChange) {
+  if (last.other?.tag === next.other?.tag) return last.period === next.period;
+  return last.day === next.day && last.other !== null && next.other !== null;
 }
 
-/** The last step at or before a day. */
-export const stepAt = (days: readonly number[], day: number) =>
-  Math.max(
-    0,
-    days.findLastIndex((x) => x <= day),
+export const heldOn = (model: LandModel, day: number) =>
+  model.changes.findLast((x) => x.day <= day)?.after ?? model.heldAtStart.length;
+
+/** Every province that the country ever held up to a day, by ID. */
+export function landOn(model: LandModel, day: number): Map<number, Fate> {
+  const land = new Map<number, Fate>(
+    model.heldAtStart.map((id) => [id, { gained: true, period: 0 }]),
   );
-
-/** The land of one color in the chart, and a line of the list beside it. */
-export type LandLayer = {
-  id: string;
-  side: "held" | "gone";
-  of:
-    | { kind: "cause"; cause: LandCause }
-    /** Null for land that nobody owned. */
-    | { kind: "country"; country: LocalizedTag | null }
-    | { kind: "others" };
-  stays: readonly Stay[];
-  counts: readonly number[];
-};
-
-export type LandLayers = { held: readonly LandLayer[]; gone: readonly LandLayer[] };
-
-/** The land of the start and land handed over are layers of their own, next to the line. */
-const isBase = ({ of }: LandLayer) =>
-  of.kind === "cause" && (of.cause === "Start" || of.cause === "HandedOver");
-
-/** A layer that never fills this share of the axis is one of the others. */
-const LEAST_SHARE = 0.02;
-
-/** The layers from the line outward. */
-export function landLayers(model: LandModel): LandLayers {
-  const { days, held, gone } = model;
-  const axis = Math.max(...held.counts) + Math.max(...gone.counts);
-  const layersOf = (side: "held" | "gone", most: number): LandLayer[] => {
-    const groups = new Map<string, { of: LandLayer["of"]; stays: Stay[] }>();
-    for (const stay of model[side].stays) {
-      const { cause, other } = stay.row;
-      const byCause = cause === "Start" || cause === "HandedOver";
-      const key = byCause ? cause : (other?.tag ?? "unowned");
-      const group = groups.get(key) ?? {
-        of: byCause ? { kind: "cause", cause } : { kind: "country", country: other },
-        stays: [],
-      };
-      group.stays.push(stay);
-      groups.set(key, group);
-    }
-    const layers = [...groups].map(([key, { of, stays }]) => ({
-      id: `${side} ${key}`,
-      side,
-      of,
-      stays,
-      counts: countsOf(stays, days),
-    }));
-    const peak = (layer: LandLayer) => Math.max(...layer.counts);
-    const rest = layers.filter((x) => !isBase(x)).sort((a, b) => peak(b) - peak(a));
-    const large = rest.filter((x) => peak(x) >= LEAST_SHARE * axis).slice(0, most);
-    // One country alone keeps its name.
-    const named = rest.length - large.length === 1 ? rest : large;
-    const others = rest.slice(named.length).flatMap((x) => x.stays);
-    return [
-      ...layers.filter(isBase),
-      ...named.sort((a, b) => a.stays[0].from - b.stays[0].from),
-      ...(others.length
-        ? [
-            {
-              id: `${side} others`,
-              side,
-              of: { kind: "others" as const },
-              stays: others,
-              counts: countsOf(others, days),
-            },
-          ]
-        : []),
-    ];
-  };
-  // The list beside the chart has room for about fourteen lines.
-  const below = layersOf("gone", 4);
-  return { held: layersOf("held", below.length > 3 ? 5 : 8), gone: below };
+  for (const { gained, period, provinces, ...change } of model.changes) {
+    if (change.day > day) break;
+    for (const { id } of provinces) land.set(id, { gained, period });
+  }
+  return land;
 }
 
-export const layerName = ({ of }: LandLayer) =>
-  of.kind === "cause"
-    ? landCauses[of.cause].label
-    : of.kind === "country"
-      ? (of.country?.name ?? "Unowned")
-      : "Others";
+type Rgb = readonly [number, number, number];
+/** From the oldest to the newest. */
+const GAINED: readonly Rgb[] = [
+  [29, 67, 173],
+  [79, 151, 240],
+  [185, 220, 255],
+];
+const LOST: readonly Rgb[] = [
+  [156, 47, 8],
+  [238, 132, 36],
+  [255, 217, 138],
+];
+/** What the map adds to each channel of a color that it draws. */
+const MAP_LIGHT = 26;
+/** Land that the country never had. */
+const OTHER_LAND: Rgb = [82, 90, 104];
 
-/** The IDs of the provinces whose stays go on through a day. */
-export const landOn = (stays: readonly Stay[], day: number) =>
-  stays.flatMap((x) => (x.from <= day && day < x.to ? [x.province.id] : []));
+/** The color of land by what last happened to it: deeper is longer ago. */
+export function shadeOf(model: LandModel, { gained, period }: Fate): Rgb {
+  const own = gained ? model.gained : model.lost;
+  const ramp = gained ? GAINED : LOST;
+  const at = own.length > 1 ? (own.indexOf(period) / (own.length - 1)) * 2 : 0;
+  const i = Math.min(1, Math.floor(at));
+  const mix = (c: 0 | 1 | 2) => Math.round(ramp[i][c] + (ramp[i + 1][c] - ramp[i][c]) * (at - i));
+  return [mix(0), mix(1), mix(2)];
+}
 
-export type LandSort = { key: "day" | "provinces"; descending: boolean };
+export const cssShade = (model: LandModel, fate: Fate) => `rgb(${shadeOf(model, fate).join(" ")})`;
 
 /**
- * The rows in order, with a layer only those of the land that was ever in
- * it. A loss sorts by its provinces as a negative number.
+ * The map's colors with the country's land in its shades. The rest of the land
+ * goes grey, and what a map mode leaves to the terrain, such as wasteland, stays.
  */
-export function ledgerRows(model: LandModel, layer: LandLayer | null, sort: LandSort): LandRow[] {
-  const land = layer && new Set(layer.stays.map((x) => x.province));
-  const rows = model.rows.flatMap((row) => {
-    const provinces = land ? row.provinces.filter((x) => land.has(x)) : row.provinces;
-    return provinces.length ? [{ ...row, provinces }] : [];
-  });
-  const change = (row: LandRow) =>
-    landCauses[row.cause].side === "held" ? row.provinces.length : -row.provinces.length;
-  const value = (row: LandRow) => (sort.key === "day" ? row.day : change(row));
-  const direction = sort.descending ? -1 : 1;
-  return rows.sort(
-    (a, b) =>
-      (value(a) - value(b)) * direction || b.day - a.day || b.provinces.length - a.provinces.length,
-  );
-}
-
-/** The ledger as it is sorted, one line for each province of each row. */
-export function landCsv(rows: readonly LandRow[]): string {
-  const lines = rows.flatMap((row) =>
-    row.provinces.map((x) => [
-      formatIsoDate(dateFromDayNumber(row.day)),
-      landCauses[row.cause].side === "held" ? "gained" : "lost",
-      landCauses[row.cause].label,
-      row.other?.name ?? "",
-      row.war?.name ?? "",
-      x.name,
-    ]),
-  );
-  const head = ["date", "change", "how", "country", "war", "province"];
-  return [head, ...lines].map(csvLine).join("");
+export function paintLand(
+  model: LandModel,
+  colorIndex: Uint16Array,
+  day: number,
+  colors: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  const painted = new Uint8Array(colors);
+  const set = (color: Rgb, i: number) =>
+    painted.set([...color.map((x) => Math.max(0, x - MAP_LIGHT)), 255], i);
+  for (let i = 0; i < painted.length; i += 4) {
+    if (painted[i + 3] !== 0) set(OTHER_LAND, i);
+  }
+  for (const [id, fate] of landOn(model, day)) {
+    set(shadeOf(model, fate), colorIndex[id] * 4);
+  }
+  return painted;
 }

@@ -229,3 +229,20 @@ it("drops a frame that a switch of mode made stale, and shows the asked day in t
   await actions.setMapMode("political");
   expect(store.getState().mapDayOffset).toBe(4);
 });
+
+it("shows a country's land on every day until a map mode is picked", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  await actions.setMapMode("development");
+  const land = new Uint8Array(4);
+  await actions.setMapLand({ paint: () => land, changesOf: () => [] });
+  await actions.showMapDay(4);
+  // Back to the mode that the day replaced, which nobody picked
+  await actions.returnToPresent();
+  expect(store.getState().mapMode).toBe("development");
+  expect(painted.slice(-3)).toEqual([land, land, land]);
+
+  await actions.setMapMode("religion");
+  expect(store.getState().mapLand).toBeNull();
+  expect(painted.at(-1)).not.toBe(land);
+});

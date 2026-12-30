@@ -44,7 +44,7 @@ it("carries the chart drawer, the country filter and the map mode to the next sa
   // A step that changes route starts a new store from the carry alone.
   const carry = await captureEu4Carry(first);
   const next = await createEu4Store({ store: null, save, map, settings, carry });
-  expect(next.getState().charts).toEqual({ open: true, viz: "score", expanded: false });
+  expect(next.getState().charts).toMatchObject({ open: true, viz: "score", expanded: false });
   expect(next.getState().health).toEqual({ facet: "army", dir: "best", ref: "pin", pin: "FRA" });
   expect(next.getState().campaignSheet).toEqual({
     open: true,

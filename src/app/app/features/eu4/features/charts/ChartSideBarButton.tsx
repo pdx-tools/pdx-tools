@@ -11,18 +11,23 @@ import type { VizModules } from "../../types/visualizations";
 import { cx } from "class-variance-authority";
 import { VizRenderer } from "./VizRenderer";
 import { ChartDrawerTitle, VizHeaderSlot } from "./ChartDrawerTitle";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 export const ChartSideBarButton = ({ children, ...props }: SideBarButtonProps) => {
-  const { open } = useChartDrawer();
+  const { open, provinceOwner } = useChartDrawer();
   const { setCharts } = useEu4Actions();
   return (
-    <Sheet modal={false} open={open} onOpenChange={(open) => setCharts({ open })}>
+    <Sheet
+      modal={false}
+      open={open}
+      onOpenChange={(open) => setCharts(open ? { open, provinceOwner: null } : { open })}
+    >
       <Sheet.Trigger asChild>
         <SideBarButton {...props}>{children}</SideBarButton>
       </Sheet.Trigger>
 
-      <VisualizationProvider>
+      {/* Opened from a country, it goes over the drawer of the country. */}
+      <VisualizationProvider key={provinceOwner}>
         <SideBarContainerProvider>
           <ChartContent />
         </SideBarContainerProvider>
@@ -37,12 +42,22 @@ export const ChartContent = () => {
   const setSelectedViz = (viz: VizModules) => setCharts({ viz });
   const setExpanded = (expanded: boolean) => setCharts({ expanded });
   const sideBarContainerRef = useSideBarContainerRef();
+  // What opened the drawer, as a link in another one, has the focus again once it closes.
+  const opener = useRef<Element | null>(null);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
   return (
     <Sheet.Content
       ref={sideBarContainerRef}
       side="right"
+      onOpenAutoFocus={() => {
+        opener.current = document.activeElement;
+      }}
+      onCloseAutoFocus={(e) => {
+        if (!(opener.current instanceof HTMLElement) || !opener.current.isConnected) return;
+        e.preventDefault();
+        opener.current.focus();
+      }}
       onInteractOutside={(e) => e.preventDefault()}
       className={cx(
         "flex flex-col bg-white pt-4 transition-[width] duration-200 dark:bg-slate-900",

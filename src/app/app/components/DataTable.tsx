@@ -61,6 +61,7 @@ type DataTableProps<TData extends RowData> = {
   pagination?: boolean;
   summary?: React.ReactNode;
   initialSorting?: SortingState;
+  initialColumnFilters?: ColumnFiltersState;
   className?: string;
   enableColumnReordering?: boolean;
   pageSizeOptions?: readonly number[];
@@ -96,6 +97,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
   pagination,
   summary,
   initialSorting = [],
+  initialColumnFilters = [],
   className,
   enableColumnFilters = false,
   enableColumnReordering = false,
@@ -110,7 +112,7 @@ export function DataTable<TData extends RowData & Partial<{ rowSpan: number }>>(
   ...options
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(initialColumnFilters);
   const [columnOrder, setColumnOrder] = useState<ColumnOrderState>(
     columns.map((col) => String((col as { accessorKey?: string }).accessorKey)),
   );

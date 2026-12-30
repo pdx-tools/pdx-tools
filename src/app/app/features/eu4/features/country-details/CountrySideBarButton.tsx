@@ -141,17 +141,13 @@ const CountryDetailsContent = () => {
                 <FinancialHelp />
                 <h3 className="pt-4 font-semibold">Provinces</h3>
                 <p>
-                  Over time: the provinces that the country held, by the country it took them from;
-                  below the line, those it lost, by the country that took them.
+                  The map colors the land by when the country acquired it, or lost it. Deeper is
+                  longer ago. Land that it lost and took back has the shade of the day it came back.
                 </p>
                 <p>
-                  All of it comes from the save, to the day. The war is inferred: the two were
-                  enemies in a war that ended between them that day. Two countries that used one tag
-                  can have their histories mixed.
-                </p>
-                <p>
-                  The bars under the time axis are the country&apos;s wars. Point at one, or go to
-                  it with the arrow keys, for its dates; click it or press Enter for its report.
+                  Land that the country gave to its own subjects counts as lost. The war is
+                  inferred: the two were enemies in a war that ended between them that day. Two
+                  countries that used one tag can have their histories mixed.
                 </p>
               </Sheet.Body>
             </Sheet.Content>
@@ -247,7 +243,7 @@ const CountryDetailsContent = () => {
         <Tabs.Content value="States" className="flex-1 basis-0 px-4 py-6">
           {country && <CountryStates details={country} />}
         </Tabs.Content>
-        <Tabs.Content value="Provinces" data-sheet-body className="flex-1 basis-0 px-4 py-4">
+        <Tabs.Content value="Provinces" data-sheet-body className="flex-1 basis-0 px-4 pt-2 pb-4">
           <CountryProvinces tag={selectedTag} />
         </Tabs.Content>
         <Tabs.Content value="Estates" className="flex-1 basis-0 px-4 py-6">

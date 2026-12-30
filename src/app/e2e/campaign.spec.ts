@@ -629,19 +629,16 @@ test("EU4 country details show the land of a country, also of one that is gone",
   await openFiles(page, [await saveFixture("eu4", "Dutch_WC.eu4")]);
   await clickSideBar(page, "Country breakdown");
   await page.getByRole("tab", { name: "Provinces" }).click();
-  await expect(page.getByRole("radio", { name: "Owned now" })).toBeChecked();
-  await page.getByRole("radio", { name: "Over time" }).click();
-  const ledger = page.getByRole("table", { name: "Changes of the land" });
-  const scroller = ledger.locator("..");
+  const changes = page.getByRole("list", { name: "Changes of the land" });
+  const held = page.getByRole("slider", { name: "Provinces held" });
   const country = page.getByRole("combobox").filter({ hasText: /\([A-Z]{3}\)$/ });
   await expect(country).toHaveText("Netherlands (NED)");
   // Spain and Yemen fell long before the save.
   for (const [name, start] of [
-    ["Spain", /Held at start, 30$/],
-    ["Yemen", /Held at start, 3$/],
-    ["Netherlands", /Held at start, 3$/],
+    ["Spain", 30],
+    ["Yemen", 3],
+    ["Netherlands", 3],
   ] as const) {
-    await scroller.evaluate((x) => x.scrollTo(0, x.scrollHeight));
     await country.click();
     await page.getByPlaceholder("Search countries").fill(name);
     await page
@@ -649,38 +646,48 @@ test("EU4 country details show the land of a country, also of one that is gone",
       .first()
       .click();
     await expect(country).toContainText(name);
-    await expect(ledger.getByRole("button", { name: start })).toBeAttached();
-    expect(await scroller.evaluate((x) => x.scrollTop)).toBe(0);
+    // The last country's land stays until this one's is read.
+    await expect(async () => {
+      await held.press("Home");
+      await expect(held).toHaveAttribute("aria-valuetext", `1444 Nov 11, ${start} provinces`, {
+        timeout: 500,
+      });
+    }).toPass();
   }
 
-  // A press in the middle of the ledger's last visible row opens it, not its war's report, and
-  // scrolls all of it into view. The report opens from there.
-  const view = (await scroller.boundingBox())!;
-  await page.mouse.click(view.x + view.width / 2, view.y + view.height - 4);
-  const opened = ledger.locator("[aria-expanded=true]");
-  const row = ledger.locator("tbody", { has: page.locator("[aria-expanded=true]") });
-  // A hair less than all, for a row that ends between two pixels.
-  await expect(row).toBeInViewport({ ratio: 0.99 });
-  await expect(page.getByRole("dialog")).toHaveCount(1);
-  const named = row.getByRole("button", { name: /: open its report$/ });
+  // Escape lets go of the day before it closes the sheet.
+  await page.keyboard.press("Escape");
+  await expect(held).not.toHaveAttribute("aria-valuetext", /^1444/);
+
+  // A row opens on its day, with its war's report.
+  const row = changes
+    .getByRole("listitem")
+    .filter({ hasText: /Conquest/ })
+    .last();
+  await row.getByRole("button").click();
+  const named = changes.getByRole("button", { name: /: open its report$/ });
   await named.click();
   await expect(page.getByRole("dialog")).toHaveCount(2);
   await page.keyboard.press("Escape");
   await expect(named).toBeFocused();
-
-  // Escape lets go of the day before it closes the sheet, also from outside the figure.
-  await page.getByRole("radio", { name: "Over time" }).focus();
-  await expect(opened).toHaveCount(1);
   await page.keyboard.press("Escape");
-  await expect(opened).toHaveCount(0);
-  await expect(ledger).toBeVisible();
+  await expect(changes.locator("[aria-expanded=true]")).toHaveCount(0);
+
+  // The table over the sheet lists what the chart ends on, and closes back to its link.
+  const count = (await held.getAttribute("aria-valuetext"))!.match(/([\d,]+) provinces/)![1];
+  const link = page.getByRole("button", { name: "Province table" });
+  await link.click();
+  await expect(page.getByText(new RegExp(`^${count} of [\\d,]+ provinces$`))).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(link).toBeFocused();
 
   // Another tab gives the map its day back.
-  const present = await campaignDate(page).getAttribute("aria-valuetext");
-  await ledger.getByRole("button", { expanded: false }).nth(3).press("Enter");
-  await expect(campaignDate(page)).not.toHaveAttribute("aria-valuetext", present!);
+  const saved = await campaignDate(page).getAttribute("aria-valuetext");
+  await changes.locator("[aria-expanded]").first().click();
+  await expect(campaignDate(page)).not.toHaveAttribute("aria-valuetext", saved!);
   await page.getByRole("tab", { name: "General" }).click();
-  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", present!);
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", saved!);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

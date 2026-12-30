@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import { useSideBarContainerRef } from "@/features/eu4/components/SideBarContainer";
 import { useProvinceOnMap } from "@/features/eu4/hooks/useProvinceOnMap";
 import {
@@ -7,66 +6,64 @@ import {
   useEu4Actions,
   useEu4Context,
   useEu4MapMode,
-  useEu4Meta,
-  useEu4Timeline,
   useEu4TimelineRequestedDay,
 } from "@/features/eu4/store";
-import type { Eu4Store } from "@/features/eu4/store/eu4Store";
-import { SkipEndIcon } from "@/features/timeline/TimelineTransport";
-import { dateFromDayNumber, dayNumber } from "@/features/timeline/date";
-import { isDarkMode } from "@/lib/dark";
-import type { CountryLand } from "@/wasm/wasm_eu4";
-import { ChartDate } from "../../campaign/HistoryHeader";
-import { LandChart } from "./LandChart";
-import { LandLayerList, layerColors } from "./LandLayerList";
-import { LandLedger } from "./LandLedger";
-import { dateText, landCsv, landLayers, landModel, landOn, ledgerRows, stepAt } from "./land";
-import type { LandLayer, LandRow, LandSort } from "./land";
-import { useCountryNames } from "../../campaign/view";
+import type { Eu4Store, MapLand } from "@/features/eu4/store/eu4Store";
 import type { LaneWar } from "../../campaign/wars";
-
-const NO_WARS: readonly LaneWar[] = [];
-const NONE_OPEN: ReadonlySet<number> = new Set();
-const NO_LAYERS = { held: [], gone: [] };
+import { LandChart } from "./LandChart";
+import { LandRows } from "./LandRows";
+import { paintLand, rowDay, rowProvinces, sameRow } from "./land";
+import type { LandModel, LandRow } from "./land";
 
 /**
- * A country's land as a stack of the lands it came from, over a ledger of
- * each change. The map, the stack and the ledger share one day, the map's.
+ * How a country's land changed: a chart of how much it held, over the wars
+ * that moved it. The map, the chart and the rows share one day, the map's, and
+ * the map colors the land by when it was gained or lost.
  */
 export function LandFigure({
-  head,
-  country,
+  tag,
+  model,
+  colorIndex,
 }: {
-  /** The row above the figure, given what the CSV has. */
-  head: (csv: (() => string) | null) => ReactNode;
-  /** Null until it is read, when the figure keeps its place. */
-  country: { tag: string; color: string; land: CountryLand; wars: readonly LaneWar[] } | null;
+  tag: string;
+  model: LandModel;
+  /** The map's color index of each province ID. */
+  colorIndex: Uint16Array;
 }) {
-  const tag = country?.tag ?? null;
-  const color = country?.color ?? "#808080";
-  const wars = country?.wars ?? NO_WARS;
-  const land = country?.land;
-  const model = useMemo(() => (land ? landModel(land, wars) : null), [land, wars]);
-  const layers = useMemo(() => (model ? landLayers(model) : NO_LAYERS), [model]);
-  const names = useCountryNames();
-  const dark = isDarkMode();
-  const colors = useMemo(
-    () => layerColors(layers, names, color, dark),
-    [layers, names, color, dark],
+  const { start, end } = model;
+  // The map's day is the figure's. The requested one, as the map trails a drag.
+  const requested = useEu4TimelineRequestedDay();
+  const day = dateEnabledMapMode(useEu4MapMode()) ? Math.min(end, start + requested) : end;
+  const store = useEu4Context();
+  const { showMapDay, returnToPresent, setCountryWar, setMapLand } = useEu4Actions();
+
+  const land = useMemo(
+    (): MapLand => ({
+      paint: (days, colors) => paintLand(model, colorIndex, start + days, colors),
+      changesOf: (province, days) =>
+        model.changes.filter(
+          (x) => x.day <= start + days && x.provinces.some((x) => x.id === province),
+        ),
+    }),
+    [model, colorIndex, start],
+  );
+  // Each country and each save takes the map once: a new write of a watched save must not take
+  // it back from a map mode picked since.
+  const taken = useRef<{ store: Eu4Store; tag: string } | null>(null);
+  useEffect(() => {
+    const { mapLand } = store.getState();
+    if (mapLand || taken.current?.store !== store || taken.current.tag !== tag)
+      void setMapLand(land);
+    taken.current = { store, tag };
+  }, [store, tag, setMapLand, land]);
+  useEffect(
+    () => () => {
+      taken.current = null;
+      void setMapLand(null);
+    },
+    [setMapLand],
   );
 
-  // The map's day is the figure's. The requested one, as the map trails a drag.
-  const timeline = useEu4Timeline();
-  const start = dayNumber(timeline.start);
-  const end = start + useEu4Meta().total_days;
-  const requested = useEu4TimelineRequestedDay();
-  const day = dateEnabledMapMode(useEu4MapMode()) ? start + requested : end;
-  const store = useEu4Context();
-  const { showMapDay, returnToPresent, setCountryWar } = useEu4Actions();
-  const onWar = useCallback(
-    ({ name, tag }: LaneWar) => setCountryWar({ name, tag }),
-    [setCountryWar],
-  );
   // The store whose day the figure moved, and gives back when it goes or follows another
   // country. Another save has another store, at its own date.
   const moved = useRef<Eu4Store | null>(null);
@@ -82,77 +79,62 @@ export function LandFigure({
     },
     [tag],
   );
-  const setDay = (day: number) => {
-    moved.current = store;
-    void showMapDay(day - start);
-  };
-  const giveBack = () => {
-    moved.current = null;
-    void returnToPresent();
-  };
 
-  // The opened rows are of one country in one save.
-  const [opened, setOpened] = useState({ model, rows: NONE_OPEN });
-  const open = opened.model === model ? opened.rows : NONE_OPEN;
-  const [pick, setPick] = useState<LandLayer | null>(null);
-  const picked = [...layers.held, ...layers.gone].find((x) => x === pick) ?? null;
-
-  const [sort, setSort] = useState<LandSort>({ key: "day", descending: true });
-  const rows = useMemo(() => (model ? ledgerRows(model, picked, sort) : []), [model, picked, sort]);
-  const ledger = useRef<HTMLDivElement>(null);
-
-  const onMap = useProvinceOnMap();
-  // The pressed row of the day, else the picked layer, stays lit while the pointer is on the map.
-  const lit = useMemo(() => {
-    const pressed = rows.filter((x) => x.day === day && open.has(x.id));
-    if (pressed.length) return pressed.flatMap((x) => x.provinces.map((x) => x.id));
-    return picked && landOn(picked.stays, day);
-  }, [rows, day, open, picked]);
-  useEffect(() => onMap.pick(lit), [onMap, lit]);
-  const [pointed, setPointed] = useState<number | null>(null);
+  // The open row is of one country in one save, and stays through a new write of it.
+  const [opened, setOpened] = useState<{ store: Eu4Store; tag: string; row: LandRow } | null>(null);
+  const open =
+    (opened?.store === store &&
+      opened.tag === tag &&
+      model.rows.find((x) => sameRow(x, opened.row))) ||
+    null;
+  const rows = useRef<HTMLDivElement>(null);
   const scope = useRef<HTMLDivElement>(null);
-  // On a phone the ledger scrolls with the sheet, so another country starts at the sheet's top.
+  const [pointed, setPointed] = useState<number | null>(null);
+  const onMap = useProvinceOnMap();
+  // The open row stays lit while the pointer is on the map.
+  useEffect(() => onMap.pick(open && rowProvinces(open).map((x) => x.id)), [onMap, open]);
+  useEffect(() => {
+    if (open)
+      rows.current
+        ?.querySelector("li:has([aria-expanded=true])")
+        ?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+  // On a phone the rows scroll with the sheet, so another country starts at the sheet's top.
   useLayoutEffect(() => {
     scope.current?.closest("[data-sheet-body]")?.scrollTo({ top: 0 });
   }, [tag]);
+
+  const showDay = (day: number) => {
+    moved.current = store;
+    // Another map mode, once picked, had the map until now.
+    void setMapLand(land);
+    void showMapDay(day - start);
+  };
   /** Back to the open save's day, with every row closed. */
   const present = () => {
-    setOpened({ model, rows: NONE_OPEN });
-    giveBack();
-    // The pressed button, or a name in a closed row, is gone.
-    scope.current?.querySelector<SVGElement>("[data-campaign-chart]")?.focus();
-  };
-  /** Scroll the ledger to the last change up to a day. */
-  const reveal = (day: number) => {
-    const last = Math.max(...rows.map((x) => x.day).filter((x) => x <= day));
-    const list = ledger.current;
-    const row = list?.querySelectorAll("tbody")[rows.findIndex((x) => x.day === last)];
-    // Under the head and one row
-    if (list && row) list.scrollTop = row.offsetTop - 64;
-  };
-  const pressLayer = (layer: LandLayer) => {
-    ledger.current?.scrollTo({ top: 0 });
-    if (layer === picked) return setPick(null);
-    setPick(layer);
-    const now = landOn(layer.stays, day);
-    onMap.go(now.length ? now : layer.stays.map((x) => x.province.id));
+    setOpened(null);
+    moved.current = null;
+    void returnToPresent();
   };
   const press = (row: LandRow) => {
-    const next = new Set(open);
-    if (open.has(row.id) && day === row.day) {
-      next.delete(row.id);
-      giveBack();
-    } else {
-      next.add(row.id);
-      setDay(row.day);
-      onMap.go(row.provinces.map((x) => x.id));
-    }
-    setOpened({ model, rows: next });
+    if (row === open) return present();
+    setOpened({ store, tag, row });
+    showDay(rowDay(row));
+    onMap.go(rowProvinces(row).map((x) => x.id));
+  };
+  const scrub = (day: number) => {
+    setOpened(null);
+    showDay(day);
+    // Keep the last change up to the day in view, under the head and one row.
+    const list = rows.current;
+    const row = list?.querySelectorAll("li")[model.rows.findLastIndex((x) => rowDay(x) <= day)];
+    if (list) list.scrollTop = (row?.offsetTop ?? 0) - 56;
   };
   const escape = () => {
-    if (picked) setPick(null);
-    else if (day !== end || open.size) present();
-    else return false;
+    if (!open && day === end) return false;
+    // The focus may be in what the row showed.
+    if (open) scope.current?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
+    present();
     return true;
   };
 
@@ -162,18 +144,22 @@ export function LandFigure({
     latest.current = { press, escape };
   });
   const onPress = useCallback((row: LandRow) => latest.current.press(row), []);
-  const onPointRow = useCallback(
+  const onWar = useCallback(
+    ({ name, tag }: LaneWar) => setCountryWar({ name, tag }),
+    [setCountryWar],
+  );
+  const onPoint = useCallback(
     (row: LandRow | null) => {
-      onMap.hover(row && row.provinces.map((x) => x.id));
-      setPointed(row && row.day);
+      onMap.hover(row && rowProvinces(row).map((x) => x.id));
+      setPointed(row && rowDay(row));
     },
     [onMap],
   );
-  const onFocusRow = useCallback(
+  const onFocus = useCallback(
     (row: LandRow | null) => {
-      onMap.focus(row && row.provinces.map((x) => x.id));
+      onMap.focus(row && rowProvinces(row).map((x) => x.id));
       // Only the keyboard's focus points: the pointer has its own.
-      setPointed(row && document.activeElement?.matches(":focus-visible") ? row.day : null);
+      setPointed(row && document.activeElement?.matches(":focus-visible") ? rowDay(row) : null);
     },
     [onMap],
   );
@@ -181,7 +167,7 @@ export function LandFigure({
   // while focus is in the sheet. An open menu or report has the focus outside of it.
   const sheet = useSideBarContainerRef();
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || !sheet.current?.contains(document.activeElement)) return;
       if (latest.current.escape()) event.preventDefault();
     };
@@ -189,88 +175,29 @@ export function LandFigure({
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [sheet]);
 
-  if (model?.rows.length === 0) {
-    return (
-      <div className="flex flex-col gap-3">
-        {head(null)}
-        <p className="text-sm text-gray-700 dark:text-gray-200">No land</p>
-      </div>
-    );
-  }
   return (
-    <div ref={scope} className="@container/sheet flex flex-col gap-3 md:h-full">
-      <div className="flex min-h-0 flex-1 flex-col gap-3 md:grid md:grid-rows-[auto_minmax(8rem,1fr)] @[1600px]/sheet:grid-cols-[minmax(0,1fr)_780px] @[1600px]/sheet:grid-rows-1 @[1600px]/sheet:gap-x-6">
-        <div className="flex min-h-0 flex-col gap-2">
-          {head(model && (() => landCsv(rows)))}
-          <div className="flex items-center gap-1.5 pt-1">
-            <ChartDate date={dateFromDayNumber(day)} />
-            {day !== end && (
-              <button
-                type="button"
-                aria-label="Return to the save date"
-                title={`Save date (${dateText(end)})`}
-                className="grid size-8 place-items-center rounded text-gray-700 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-sky-600 dark:text-slate-300 dark:hover:bg-slate-700/50"
-                onClick={present}
-              >
-                <SkipEndIcon />
-              </button>
-            )}
-          </div>
-          <div className="flex min-h-0 flex-col gap-2 md:flex-row md:gap-4 @[1600px]/sheet:flex-1">
-            <LandChart
-              model={model}
-              layers={layers}
-              colors={colors}
-              color={color}
-              start={start}
-              end={end}
-              wars={wars}
-              day={day}
-              pointed={pointed}
-              picked={picked}
-              onDay={(day) => {
-                setDay(day);
-                reveal(day);
-              }}
-              onWar={onWar}
-              onPoint={(layer, day) => onMap.hover(layer && landOn(layer.stays, day))}
-            />
-            {model && (
-              <LandLayerList
-                layers={layers}
-                colors={colors}
-                tag={tag!}
-                step={stepAt(model.days, day)}
-                picked={picked}
-                onPick={pressLayer}
-                onPoint={(layer) => onMap.hover(layer && landOn(layer.stays, day))}
-                onFocus={(layer) => onMap.focus(layer && landOn(layer.stays, day))}
-              />
-            )}
-          </div>
-        </div>
-        {model ? (
-          <LandLedger
-            // Another country's starts at its top.
-            key={tag}
-            rows={rows}
-            sort={sort}
-            onSort={setSort}
-            day={day}
-            end={end}
-            open={open}
-            tag={tag!}
-            onMap={onMap}
-            scroller={ledger}
-            onPress={onPress}
-            onPoint={onPointRow}
-            onFocus={onFocusRow}
-            onWar={onWar}
-          />
-        ) : (
-          <div className="grow" />
-        )}
-      </div>
+    <div ref={scope} className="flex min-h-0 flex-col gap-3 md:flex-1">
+      <LandChart
+        model={model}
+        day={day}
+        pointed={pointed}
+        war={open?.war ?? null}
+        onDay={scrub}
+        onPoint={onMap.hover}
+      />
+      <LandRows
+        // Another country's start at the top.
+        key={tag}
+        model={model}
+        day={day}
+        open={open}
+        onMap={onMap}
+        scroller={rows}
+        onPress={onPress}
+        onPoint={onPoint}
+        onFocus={onFocus}
+        onWar={onWar}
+      />
     </div>
   );
 }

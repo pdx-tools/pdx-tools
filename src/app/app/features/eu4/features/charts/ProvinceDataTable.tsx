@@ -4,13 +4,13 @@ import type { ProvinceItem, ProvinceList } from "@/wasm/wasm_eu4";
 import { Alert } from "@/components/Alert";
 import { Table } from "@/components/Table";
 import { createColumnHelper } from "@/lib/tanstack-table";
-import type { AppTable } from "@/lib/tanstack-table";
+import type { AppTable, ChecklistFilter } from "@/lib/tanstack-table";
 import { Flag } from "../../components/avatars";
 import { formatInt } from "@/lib/format";
 import { DataTable } from "@/components/DataTable";
 import { useVisualizationDispatch } from "@/components/viz";
 import { createCsv } from "@/lib/csv";
-import { useTagFilter } from "../../store";
+import { useChartDrawer, useEu4Countries, useTagFilter } from "../../store";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
@@ -57,12 +57,7 @@ function averageFooter(value: (province: ProvinceItem) => number, unit = "") {
 
 const columnHelper = createColumnHelper<ProvinceItem>();
 
-const ownerColumn = columnHelper.accessor("owner.tag", {
-  enableColumnFilter: false,
-  sortFn: "basic",
-  header: ({ column }) => <Table.ColumnHeader column={column} title="Owner" />,
-  cell: ({ row }) => <Flag tag={row.original.owner.tag} name={row.original.owner.name} />,
-});
+const ownerLabel = ({ tag, name }: { tag: string; name: string }) => `${name} (${tag})`;
 
 const columns = [
   columnHelper.accessor((x) => `${x.name} (${x.id})`, {
@@ -73,7 +68,13 @@ const columns = [
     enableColumnFilter: true,
   }),
 
-  ownerColumn,
+  columnHelper.accessor((x) => ownerLabel(x.owner), {
+    id: "owner",
+    sortFn: "name",
+    filterFn: "checklist",
+    header: ({ column }) => <Table.ColumnHeader column={column} title="Owner" />,
+    cell: ({ row }) => <Flag tag={row.original.owner.tag} name={row.original.owner.name} />,
+  }),
 
   columnHelper.accessor("tax", {
     sortFn: "basic",
@@ -196,49 +197,27 @@ const columns = [
   }),
 ];
 
-// A table of one country's provinces does not need to show the owner.
-const columnsWithoutOwner = columns.filter((column) => column !== ownerColumn);
-
-type ProvinceTableProps = {
-  provinces: ProvinceList | undefined;
-  error: string | undefined;
-  showOwner: boolean;
-  onFilteredRowsChange?: (rows: ProvinceList) => void;
-};
-
 /** A table of provinces, with column filters and a totals row. */
-export function ProvinceTable({
-  provinces,
-  error,
-  showOwner,
-  onFilteredRowsChange,
-}: ProvinceTableProps) {
-  const onMap = useProvinceOnMap();
-  return (
-    <>
-      <Alert.Error msg={error} />
-      <DataTable
-        columns={showOwner ? columns : columnsWithoutOwner}
-        data={provinces ?? []}
-        pagination={true}
-        initialSorting={[{ id: "development", desc: true }]}
-        enableColumnFilters={true}
-        rowNoun="provinces"
-        onFilteredRowsChange={onFilteredRowsChange}
-        onRow={{
-          hover: (row) => onMap.hover(row?.id ?? null),
-          focus: (row) => onMap.focus(row?.id ?? null),
-          press: (row) => onMap.go(row.id),
-        }}
-      />
-    </>
-  );
-}
-
 export function ProvinceDataTable() {
   const countryFilter = useTagFilter();
+  const { provinceOwner } = useChartDrawer();
+  const owner = useEu4Countries().find((x) => x.tag === provinceOwner);
+  const onMap = useProvinceOnMap();
   const { data, error } = useAnalysisWorker(
-    useCallback(async (worker) => worker.eu4GetProvinces(countryFilter), [countryFilter]),
+    useCallback(
+      async (worker) =>
+        worker.eu4GetProvinces(
+          // The filter of countries can leave out the one whose provinces are asked for
+          provinceOwner
+            ? {
+                ...countryFilter,
+                include: [...countryFilter.include, provinceOwner],
+                exclude: countryFilter.exclude.filter((x) => x !== provinceOwner),
+              }
+            : countryFilter,
+        ),
+      [countryFilter, provinceOwner],
+    ),
   );
 
   // The CSV export holds only the rows that the column filters keep.
@@ -285,11 +264,30 @@ export function ProvinceDataTable() {
   }, [visualizationDispatch]);
 
   return (
-    <ProvinceTable
-      provinces={data}
-      error={error}
-      showOwner={true}
-      onFilteredRowsChange={onFilteredRowsChange}
-    />
+    <>
+      <Alert.Error msg={error} />
+      <DataTable
+        columns={columns}
+        data={data ?? []}
+        pagination={true}
+        initialSorting={[{ id: "development", desc: true }]}
+        initialColumnFilters={
+          owner && [
+            {
+              id: "owner",
+              value: { mode: "only", values: [ownerLabel(owner)] } satisfies ChecklistFilter,
+            },
+          ]
+        }
+        enableColumnFilters={true}
+        rowNoun="provinces"
+        onFilteredRowsChange={onFilteredRowsChange}
+        onRow={{
+          hover: (row) => onMap.hover(row?.id ?? null),
+          focus: (row) => onMap.focus(row?.id ?? null),
+          press: (row) => onMap.go(row.id),
+        }}
+      />
+    </>
   );
 }

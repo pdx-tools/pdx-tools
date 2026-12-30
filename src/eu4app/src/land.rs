@@ -1,5 +1,5 @@
 use crate::{
-    models::{CountryLand, LandChange, LandHow, LandProvince},
+    models::{CountryLand, LandChange, LandProvince},
     workspace::Eu4Workspace,
 };
 use eu4save::{
@@ -7,17 +7,14 @@ use eu4save::{
     models::{Province, ProvinceEvent, WarEvent},
     query::{NationEventKind, ProvinceOwnerChange},
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One province that a country gained or lost
 struct Step<'a> {
     date: Eu4Date,
-    /// Counts the changes of the province on the day, as land can be taken
-    /// and passed on at once
-    nth: usize,
+    gained: bool,
     /// The former owner of a gain, the taker of a loss
     other: TagData,
-    how: LandHow,
     war: Option<&'a str>,
     province: ProvinceId,
 }
@@ -49,13 +46,16 @@ impl Eu4Workspace<'_> {
         let held_at_start: Vec<_> = holding.map(|(id, _)| id).collect();
 
         let peaces = self.peaces_with(country);
-        let on_day = |country, date, kind| {
+        let annexed = |country, date| {
             let mut nations = self.nation_events.iter().filter(|x| x.stored == country);
-            nations.any(|x| x.events.iter().any(|e| e.date == date && e.kind == kind))
+            nations.any(|x| {
+                let mut events = x.events.iter();
+                events.any(|e| e.date == date && e.kind == NationEventKind::Annexed)
+            })
         };
-        let mut steps: Vec<Step> = Vec::new();
-        // The step that lost each province that has not come back
-        let mut lost = HashMap::new();
+        // The last step of each province goes when its next one undoes it within
+        // the day, as land taken and passed on at once was never held
+        let mut steps: BTreeMap<ProvinceId, Vec<Step>> = BTreeMap::new();
         for (i, change) in changes.iter().enumerate() {
             let ProvinceOwnerChange { province, date, .. } = *change;
             let to = self.nation_at(change.to, date);
@@ -63,10 +63,7 @@ impl Eu4Workspace<'_> {
             // a dead country that comes back and ends on the day
             let next = changes.get(i + 1);
             let passed_on = next.is_some_and(|x| (x.date, x.province) == (date, province));
-            if passed_on
-                && (to.stored == CountryTag::NONE
-                    || on_day(to.stored, date, NationEventKind::Annexed))
-            {
+            if passed_on && (to.stored == CountryTag::NONE || annexed(to.stored, date)) {
                 continue;
             }
             let from = std::mem::replace(&mut holders[usize::from(province.as_u16())], to);
@@ -75,83 +72,38 @@ impl Eu4Workspace<'_> {
                 continue;
             }
 
+            let history = steps.entry(province).or_default();
+            if history.last().is_some_and(|x| x.date == date) {
+                history.pop();
+                continue;
+            }
             let other = if gain { from } else { to };
-            let unowned = other.stored == CountryTag::NONE;
             let mut war = peaces.get(&(date, other.stored)).copied();
-            let how = if gain {
-                let loss = lost.remove(&province).map(|i: usize| &mut steps[i]);
-                if unowned {
-                    LandHow::Settled
-                } else if war.is_some() {
-                    LandHow::TakenInWar
-                } else if on_day(country, date, NationEventKind::Appeared) {
-                    LandHow::Founding
-                } else if !on_day(other.stored, date, NationEventKind::Annexed) {
-                    LandHow::Received
-                } else if let Some(loss) = loss
-                    && loss.other.stored == other.stored
-                    && loss.how != LandHow::LostInWar
-                {
-                    loss.hand_over();
-                    LandHow::Returned
-                } else {
-                    LandHow::Integrated
-                }
-            } else {
-                lost.insert(province, steps.len());
-                if unowned {
-                    LandHow::Abandoned
-                } else if war.is_some() {
-                    LandHow::LostInWar
-                } else {
-                    // Another enemy's peace can force the country to give land up
-                    let mut peaces = peaces.range((date, CountryTag::NONE)..);
-                    war = peaces.next().filter(|x| x.0.0 == date).map(|x| *x.1);
-                    if on_day(to.stored, date, NationEventKind::Appeared) {
-                        LandHow::NewCountry
-                    } else if on_day(country, date, NationEventKind::Annexed) {
-                        LandHow::Annexed
-                    } else {
-                        LandHow::GivenAway
-                    }
-                }
-            };
-            let last = steps.last();
-            let same_day = last.filter(|x| x.date == date && x.province == province);
-            steps.push(Step {
+            if war.is_none() && !gain {
+                // Another enemy's peace can force the country to give land up
+                let mut peaces = peaces.range((date, CountryTag::NONE)..);
+                war = peaces.next().filter(|x| x.0.0 == date).map(|x| *x.1);
+            }
+            history.push(Step {
                 date,
-                nth: same_day.map_or(0, |x| x.nth + 1),
+                gained: gain,
                 other,
-                how,
                 war,
                 province,
             });
         }
 
-        let subjects = (save.game.diplomacy.dependencies.iter())
-            .filter(|x| x.first == tag)
-            .map(|x| self.nation_at(x.second, save.meta.date).stored)
-            .collect::<HashSet<_>>();
-        for step in lost.into_values() {
-            let step = &mut steps[step];
-            let holder = holders[usize::from(step.province.as_u16())].stored;
-            // A subject can also settle land that the country abandoned long before
-            let given = !matches!(step.how, LandHow::LostInWar | LandHow::Abandoned);
-            if given && subjects.contains(&holder) {
-                step.hand_over();
-            }
-        }
-
-        let changed: HashSet<_> = steps.iter().map(|x| x.province).collect();
-        let ids: BTreeSet<_> = held_at_start.iter().chain(&changed).copied().collect();
-        let key = |x: &Step| (x.date, x.nth, x.other.stored, x.how);
+        let mut steps: Vec<_> = steps.into_values().flatten().collect();
+        let changed = steps.iter().map(|x| x.province);
+        let ids: BTreeSet<_> = held_at_start.iter().copied().chain(changed).collect();
+        let key = |x: &Step| (x.date, !x.gained, x.other.stored);
         steps.sort_by_key(key);
         let changes = steps.chunk_by(|a, b| key(a) == key(b)).map(|group| {
             let first = &group[0];
             let owned = first.other.stored != CountryTag::NONE;
             LandChange {
                 date: first.date,
-                how: first.how,
+                gained: first.gained,
                 other: owned.then(|| self.localize_tag(first.other.current)),
                 war: first.war.map(String::from),
                 provinces: group.iter().map(|x| x.province).collect(),
@@ -203,14 +155,6 @@ impl Eu4Workspace<'_> {
             }
         }
         result
-    }
-}
-
-impl Step<'_> {
-    /// Make a loss one to the country's own subject, which no war took
-    fn hand_over(&mut self) {
-        self.how = LandHow::HandedOver;
-        self.war = None;
     }
 }
 

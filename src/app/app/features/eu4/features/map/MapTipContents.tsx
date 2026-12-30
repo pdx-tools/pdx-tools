@@ -2,6 +2,8 @@ import type { QuickTipPayload } from "../../types/map";
 import { Flag } from "../../components/avatars";
 import { formatInt } from "@/lib/format";
 import type { LocalizedTag } from "../../types/models";
+import { dateText } from "../country-details/land/land";
+import type { LandChange } from "../country-details/land/land";
 
 interface MapTipContentsProps {
   tip: QuickTipPayload;
@@ -128,13 +130,32 @@ const MapTipsTable = ({ tip }: MapTipContentsProps) => {
   }
 };
 
-export const MapTipContents = ({ tip }: MapTipContentsProps) => {
+/** When the country whose land the map shows gained and lost the province. */
+const LandChanges = ({ changes }: { changes: readonly LandChange[] }) => (
+  <table className="mt-2">
+    <tbody>
+      {changes.map((x) => (
+        <tr key={x.day}>
+          <td>{x.gained ? "Acquired:" : "Lost:"}</td>
+          <td className="px-2 tabular-nums">{dateText(x.day)}</td>
+          <td>{x.other ? <MapTipFlag tag={x.other.tag} name={x.other.name} /> : "Unowned"}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);
+
+export const MapTipContents = ({
+  tip,
+  land = [],
+}: MapTipContentsProps & { land?: readonly LandChange[] }) => {
   return (
     <div
       className={`no-break rounded-2xl border-2 border-solid border-gray-300 bg-white p-4 shadow-lg dark:border-gray-600 dark:bg-slate-900`}
     >
       <div className="mb-2 text-lg">{`${tip.provinceName} (${tip.provinceId})`}</div>
       <MapTipsTable tip={tip} />
+      {land.length > 0 && <LandChanges changes={land} />}
     </div>
   );
 };
