@@ -857,13 +857,17 @@ impl Eu5Presenter<'_, '_> {
         table.religions = religions
             .values
             .iter()
-            .map(|&id| ReligionRef {
-                name: id.present(&self.ctx).name,
-                color_hex: game
-                    .religion_manager
-                    .get(id)
-                    .map(|religion| religion.color.into())
-                    .unwrap_or_default(),
+            .map(|&id| {
+                let religion = game.religion_manager.get(id);
+                ReligionRef {
+                    key: religion
+                        .map(|religion| religion.key.to_str().to_owned())
+                        .unwrap_or_default(),
+                    name: id.present(&self.ctx).name,
+                    color_hex: religion
+                        .map(|religion| religion.color.into())
+                        .unwrap_or_default(),
+                }
             })
             .collect();
         let cultures = cultures.values.iter();
@@ -895,8 +899,16 @@ impl Eu5Presenter<'_, '_> {
                 .workers
                 .push((building.employed * POP_SIZE_SCALE) as f32);
         }
-        let kinds = kinds.values.iter();
-        table.kinds = kinds.map(|kind| text(&self.ctx, kind.to_str())).collect();
+        table.kind_keys = kinds
+            .values
+            .iter()
+            .map(|kind| kind.to_str().to_owned())
+            .collect();
+        table.kinds = kinds
+            .values
+            .iter()
+            .map(|kind| text(&self.ctx, kind.to_str()))
+            .collect();
         table
     }
 

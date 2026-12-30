@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useCampaignNavigation } from "@/features/campaign/CampaignProvider";
 import type { PauseReason } from "@/features/campaign/analysis/analysisState";
 import { useEu4Watch } from "@/features/eu4/campaignWatch";
@@ -16,7 +16,7 @@ import {
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
-import { nextSelection } from "@/features/campaign/analysis/selection";
+import { useCampaignSelection } from "@/features/campaign/analysis/useCampaignSelection";
 import type { AnalysisSelection } from "@/features/campaign/analysis/selection";
 import { dayNumber, formatLongDate } from "@/features/timeline/date";
 import { pluralize } from "@/lib/format";
@@ -83,7 +83,12 @@ export function useEu4Campaign() {
   );
   // The snapshots are deferred: new ones keep the figure on screen until it has their
   // answers, so the chart never shows empty or half drawn.
-  const selection = useDeferredValue(useCampaignSelection(playthroughId, read));
+  const generation = eu4Analysis.generation();
+  const wanted = useMemo((): AnalysisSelection | null => {
+    const ids = read.flatMap((x) => (x.snapshot ? [x.snapshot.id] : []));
+    return playthroughId && ids.length ? { campaignId: playthroughId, generation, ids } : null;
+  }, [playthroughId, generation, read]);
+  const selection = useDeferredValue(useCampaignSelection(wanted));
   const selected = useMemo(() => new Set(selection?.ids), [selection]);
   // The watched save's last write that is drawn, until the next one is too.
   const write = read.find(
@@ -234,34 +239,3 @@ function missingSaves({
 }
 
 export type Eu4Campaign = ReturnType<typeof useEu4Campaign>;
-
-/**
- * The snapshots that the figures read: those of the saves that the chart
- * shows, as one value with their campaign and session. A snapshot that the
- * campaign list left out, such as of a date it shows another save of, adds
- * no tag switches. While an import adds snapshots, the selection changes
- * at most once a second, then to the latest; another campaign, a clear or
- * none at all changes it at once.
- */
-function useCampaignSelection(playthroughId: string | null, saves: readonly AnalysisSave[]) {
-  const generation = eu4Analysis.generation();
-  const wanted = useMemo((): AnalysisSelection | null => {
-    const ids = saves.flatMap((x) => (x.snapshot ? [x.snapshot.id] : []));
-    return playthroughId && ids.length ? { campaignId: playthroughId, generation, ids } : null;
-  }, [playthroughId, generation, saves]);
-  const [shown, setShown] = useState(wanted);
-  // Another campaign, session or none shows in this render; more snapshots wait.
-  const next = nextSelection(shown, wanted);
-  if ("show" in next && next.show !== shown) setShown(next.show);
-  const shownAt = useRef(0);
-  useEffect(() => {
-    shownAt.current = Date.now();
-  }, [shown]);
-  useEffect(() => {
-    const due = nextSelection(shown, wanted, Date.now() - shownAt.current);
-    if (!("wait" in due)) return;
-    const timer = setTimeout(() => setShown(wanted), due.wait);
-    return () => clearTimeout(timer);
-  }, [shown, wanted]);
-  return shown;
-}

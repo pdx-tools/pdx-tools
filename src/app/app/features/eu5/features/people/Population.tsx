@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { startOfYear } from "@/features/timeline/date";
+import { ModeHistory } from "../../history/ModeHistory";
 import {
   Columns,
   countsOf,
@@ -74,6 +75,7 @@ function Population({ tables, scope }: { tables: PopulationTables; scope: Scope 
       </Columns>
       <Places tables={tables} view={view} />
       {view.scope.kind === "world" && <WorldRecord records={tables.records} people={view.people} />}
+      <ModeHistory mode="population" scope={view.scope} countries={tables.countries} />
       <Work tables={tables} view={view} />
     </Panel>
   );

@@ -1,5 +1,15 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useDeferredValue, useMemo } from "react";
+import { cx } from "class-variance-authority";
+import { atlasTextButton } from "@/components/atlas/buttons";
+import { yearOf } from "@/features/timeline/date";
 import { formatInt } from "@/lib/format";
+import type { MarketMetric } from "@/wasm/wasm_eu5";
+import { CampaignBoundary } from "../../history/CampaignBoundary";
+import { HistoryCsvButton, indexedValues } from "../../history/csv";
+import { HistoryPicker } from "../../history/HistoryPicker";
+import type { PickerItem } from "../../history/HistoryPicker";
+import { useCampaignQuery, useCampaignSaves } from "../../history/useCampaignSeries";
+import type { CampaignSaves } from "../../history/useCampaignSeries";
 import {
   Columns,
   countryColumn,
@@ -7,16 +17,21 @@ import {
   figure,
   firstRows,
   locationColumn,
+  Multiples,
   ofSubjects,
   ownerColumn,
   Panel,
   PanelWaiting,
+  Say,
+  Section,
+  Swatch,
+  useKept,
   useNarrowed,
   useOpen,
   useOwnCountry,
   useSet,
 } from "../../panel";
-import type { Column, Total } from "../../panel";
+import type { Column, SmallChart, Total } from "../../panel";
 import { byCountry, NONE } from "../../tables";
 import { goodsOf, knowsMakers, mainSource, makersOf, tradersOf } from "./figures";
 import type { Maker, Trader, TradeModel } from "./figures";
@@ -249,7 +264,214 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         {countryTable}
         {land}
       </Columns>
+      <GoodCampaignHistory model={model} good={good} chosen={chosen} own={own} />
     </Panel>
+  );
+}
+
+const MARKET_METRICS: readonly { label: string; metric: Exclude<MarketMetric, "totalTaken"> }[] = [
+  { label: "Price", metric: "price" },
+  { label: "Supply", metric: "supply" },
+  { label: "Demand", metric: "demand" },
+  { label: "Stockpile", metric: "stockpile" },
+];
+const MARKET_PICK_LIMIT = 6;
+const DEFAULT_MARKETS = 4;
+
+function GoodCampaignHistory({
+  model,
+  good,
+  chosen,
+  own,
+}: {
+  model: TradeModel;
+  good: number;
+  chosen: readonly Trader[];
+  own: number | null;
+}) {
+  const saves = useCampaignSaves();
+  if (!saves) return null;
+  return (
+    <CampaignBoundary
+      saves={saves}
+      waiting={<div className="h-[132px]" />}
+      failed={<Say>Could not read market history from earlier saves.</Say>}
+    >
+      <GoodCampaignHistoryBody saves={saves} model={model} good={good} chosen={chosen} own={own} />
+    </CampaignBoundary>
+  );
+}
+
+function GoodCampaignHistoryBody({
+  saves,
+  model,
+  good,
+  chosen,
+  own,
+}: {
+  saves: CampaignSaves;
+  model: TradeModel;
+  good: number;
+  chosen: readonly Trader[];
+  own: number | null;
+}) {
+  const open = useOpen();
+  const { trade } = model.tables;
+  const goodKey = trade.goods[good].key;
+  const metricLabels = useMemo(() => MARKET_METRICS.map((m) => m.label), []);
+  const [metricLabel, setMetricLabel] = useKept(`good-history:${goodKey}:metric`, metricLabels[0]);
+  const [pickedCenters, setPickedCenters] = useKept<number[]>(
+    `good-history:${goodKey}:markets`,
+    [],
+  );
+  const [indexed, setIndexed] = useKept(`good-history:${goodKey}:indexed`, false);
+  const choiceValue = metricLabels.includes(metricLabel) ? metricLabel : metricLabels[0];
+  const shownLabel = useDeferredValue(choiceValue);
+  const shownPicked = useDeferredValue(pickedCenters);
+  const active = MARKET_METRICS.find((m) => m.label === shownLabel) ?? MARKET_METRICS[0];
+
+  const rowByCenter = useMemo(() => {
+    const map = new Map<number, number>();
+    trade.centerId.forEach((center, row) => map.set(center, row));
+    return map;
+  }, [trade.centerId]);
+
+  const defaultCenters = useMemo(() => {
+    const ranked = chosen
+      .toSorted((a, b) => Math.max(b.deficit, b.surplus) - Math.max(a.deficit, a.surplus))
+      .slice(0, DEFAULT_MARKETS)
+      .map(({ row }) => trade.centerId[row]);
+    if (own !== null) {
+      const ownCenter = trade.centerId[own];
+      if (!ranked.includes(ownCenter)) ranked.unshift(ownCenter);
+    }
+    return ranked.slice(0, DEFAULT_MARKETS);
+  }, [chosen, own, trade.centerId]);
+
+  const centers = shownPicked.length > 0 ? shownPicked : defaultCenters;
+  const includeWeighted = active.metric === "price" && centers.length > 1;
+
+  const queries = useMemo(
+    () => ({
+      catalog: { kind: "analyticsCatalog" as const },
+      series: {
+        kind: "marketSeries" as const,
+        good: goodKey,
+        centers,
+        metric: active.metric,
+      },
+      weighted: includeWeighted
+        ? {
+            kind: "marketWeightedPrice" as const,
+            good: goodKey,
+            centers,
+          }
+        : null,
+    }),
+    [goodKey, centers, active.metric, includeWeighted],
+  );
+  const data = useCampaignQuery(saves, queries);
+  const at = useMemo(
+    () => data.snapshotIds.map((id) => saves.dates[id]),
+    [data.snapshotIds, saves.dates],
+  );
+
+  const { pickerItems, nameByCenter } = useMemo(() => {
+    const nameByCenter = new Map<number, string>();
+    const pickerItems: PickerItem[] = data.result.catalog.markets
+      .map(({ center, name }) => {
+        const row = rowByCenter.get(center);
+        const market = row !== undefined ? model.markets[row] : undefined;
+        const label = market?.ref.market.name ?? name;
+        nameByCenter.set(center, label);
+        return {
+          id: center,
+          name: label,
+          emblem: market ? <Swatch color={market.ref.colorHex} /> : undefined,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { pickerItems, nameByCenter };
+  }, [data.result.catalog.markets, rowByCenter, model.markets]);
+
+  const { charts, rawSeries } = useMemo(() => {
+    const rawSeries: { entity: string; values: (number | null)[] }[] = [];
+    const marketLines: SmallChart[] = data.result.series.map(({ key: center, values }) => {
+      const row = rowByCenter.get(center);
+      const market = row !== undefined ? model.markets[row] : undefined;
+      const name = market?.ref.market.name ?? nameByCenter.get(center) ?? `Location ${center}`;
+      const raw = values.map((v) => v ?? null);
+      rawSeries.push({ entity: name, values: raw });
+      return {
+        row: row ?? -center - 2,
+        name,
+        emblem: market ? <Swatch color={market.ref.colorHex} /> : undefined,
+        open: row !== undefined ? () => open.good(good, row) : undefined,
+        strong: row !== undefined && row === own,
+        values: indexedValues(raw, indexed),
+      };
+    });
+    if (data.result.weighted) {
+      const rawWeighted = data.result.weighted.map((v) => v ?? null);
+      if (rawWeighted.some((v) => v !== null)) {
+        rawSeries.unshift({ entity: "Combined (weighted)", values: rawWeighted });
+        marketLines.unshift({
+          row: -1,
+          name: "Combined (weighted)",
+          strong: true,
+          values: indexedValues(rawWeighted, indexed),
+        });
+      }
+    }
+    return { charts: marketLines, rawSeries };
+  }, [data.result, rowByCenter, model.markets, nameByCenter, open, good, own, indexed]);
+
+  if (at.length < 2) return null;
+  const form = indexed ? "amount" : active.metric === "price" ? "price" : "amount";
+
+  return (
+    <Section
+      title={`Markets since ${yearOf(at[0])}`}
+      choice={{ options: metricLabels, value: choiceValue, onChange: setMetricLabel }}
+      wide
+      action={
+        <>
+          <button
+            type="button"
+            aria-pressed={indexed}
+            title="Scale each market so its first save equals 100"
+            className={cx(atlasTextButton, indexed && "font-semibold text-ink")}
+            onClick={() => setIndexed(!indexed)}
+          >
+            First save = 100
+          </button>
+          <HistoryPicker
+            label="Compare markets"
+            trigger={pickedCenters.length > 0 ? `Markets (${pickedCenters.length})` : "Markets"}
+            searchPlaceholder="Search markets..."
+            emptyText="No markets match."
+            items={pickerItems}
+            selected={pickedCenters}
+            limit={MARKET_PICK_LIMIT}
+            onChange={setPickedCenters}
+          />
+          <HistoryCsvButton
+            saves={saves}
+            snapshotIds={data.snapshotIds}
+            series={rawSeries}
+            metric={active.label}
+            good={goodKey}
+            indexed={indexed}
+          />
+        </>
+      }
+    >
+      {charts.length > 0 ? (
+        <Multiples at={at} form={form} lines={charts} />
+      ) : (
+        <Say>Select markets to compare this good across saves.</Say>
+      )}
+    </Section>
   );
 }
 

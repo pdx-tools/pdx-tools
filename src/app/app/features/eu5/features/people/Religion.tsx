@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { BreakdownHistory } from "../../history/BreakdownHistory";
 import {
   Columns,
   countsOf,
@@ -17,7 +18,7 @@ import {
   useSet,
 } from "../../panel";
 import type { Axis, Column } from "../../panel";
-import { showsWorld, useScope, useTables, worldBehind } from "../../tables";
+import { byCountry, showsWorld, useScope, useTables, worldBehind } from "../../tables";
 import type { ReligionRef } from "@/wasm/wasm_eu5";
 import type { Scope, Tables } from "../../tables";
 import { LINES, religionLines, religionsOf, viewOf } from "./figures";
@@ -68,6 +69,16 @@ function Religion({ tables, scope }: { tables: ReligionTables; scope: Scope }) {
         <StateReligions tables={tables} view={view} own={own} faiths={faiths} />
       </Columns>
       <Countries countries={tables.countries} view={view} own={own} faiths={faiths} refs={refs} />
+      {(view.scope.kind === "world" ||
+        (byCountry(view.scope) && view.scope.countries.length === 1)) && (
+        <BreakdownHistory
+          dimension="religion"
+          countryId={
+            byCountry(view.scope) ? tables.countries.id[view.scope.countries[0]] : undefined
+          }
+          religions={refs}
+        />
+      )}
     </Panel>
   );
 }

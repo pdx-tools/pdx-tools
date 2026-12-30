@@ -206,7 +206,7 @@ pub fn analytics_follow_the_save(ws: &mut Eu5Workspace) {
     }
     let data = |id: &CountryId| game.countries.get_entry(*id).and_then(|e| e.data());
     for (actual, id) in series(CountryMetric::Income).zip(&ids) {
-        let income = data(id).map_or(0.0, |d| d.monthly_tax_and_trade_income());
+        let income = data(id).map_or(0.0, |d| d.economy.income);
         assert_close(actual.unwrap(), income, format!("income of {}", id.value()));
     }
     // The save numbers the countries without points after all others.

@@ -201,7 +201,14 @@ function Powers({
           />
         }
         after={
-          isWorld && <RankHistory countries={countries} powers={rows} own={own?.row ?? null} />
+          (isWorld || byCountry(scope)) && (
+            <RankHistory
+              countries={countries}
+              powers={rows}
+              own={own?.row ?? null}
+              isWorld={isWorld}
+            />
+          )
         }
         under={<Hegemons hegemons={leaders} countries={countries} own={own?.row ?? null} />}
       />

@@ -162,6 +162,7 @@ table! {
         owner: Uint32Array,
         levels: Float32Array,
         workers: Float32Array,
+        kind_keys as kindKeys: Vec<String>,
         kinds: Vec<String>,
     }
 }

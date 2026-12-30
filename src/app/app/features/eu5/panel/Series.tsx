@@ -18,6 +18,8 @@ import { nameWidth, usePlace } from "./MarkPlot";
 import { dayPlace, linePoints, placeNotes } from "./marks";
 import type { Note } from "./marks";
 import { nameLine } from "./names";
+import { useKept } from "./nav";
+import { ShowAll } from "./ShowAll";
 import { seriesScale } from "./scale";
 import type { Scale } from "./scale";
 
@@ -27,11 +29,11 @@ export interface SeriesLine {
   values: readonly (number | null)[];
 }
 
-/** A country and its line among small multiples */
-interface SmallChart extends SeriesLine {
+/** A subject and its line among small multiples */
+export interface SmallChart extends SeriesLine {
   row: number;
-  emblem: ReactNode;
-  open: () => void;
+  emblem?: ReactNode;
+  open?: () => void;
   /** The own one */
   strong?: boolean;
 }
@@ -72,14 +74,19 @@ function middleYear(first: number, last: number): number | null {
   return every === undefined ? null : Math.round((first + last) / 2 / every) * every;
 }
 
+/** Whether at least one line carries a plottable value */
+const hasValues = (lines: readonly Pick<SeriesLine, "values">[], log?: boolean) =>
+  lines.some((line) => line.values.some((v) => v !== null && (!log || v > 0)));
+
 /** How it got here: one line, or two in one unit. The last point is the save's date. */
 export function Series(props: SeriesProps) {
   const { lines, form, reference } = props;
+  const ok = props.at.length >= 2 && (hasValues(lines) || reference !== undefined);
   const scale = useMemo(
-    () => seriesScale(lines, { form, reference: reference?.value }),
-    [lines, form, reference],
+    () => (ok ? seriesScale(lines, { form, reference: reference?.value }) : null),
+    [ok, lines, form, reference],
   );
-  if (props.at.length < 2) return null;
+  if (!scale) return null;
   return <Plot {...props} scale={scale} height={104} />;
 }
 
@@ -88,15 +95,27 @@ export function Multiples({
   at,
   lines,
   form,
-  mark,
+  log,
+  top = Infinity,
 }: Pick<SeriesProps, "at" | "form"> & {
   lines: readonly SmallChart[];
-  /** The value of the only line across, printed at that of the first plot */
-  mark: number;
+  /** For growth over centuries */
+  log?: true;
+  /** The lines after these wait behind "Show all". */
+  top?: number;
 }) {
-  const scale = useMemo(() => seriesScale(lines, { form }), [lines, form]);
-  if (at.length < 2) return null;
-  return (
+  const [open, setOpen] = useKept("small charts: open", false);
+  const ok = at.length >= 2 && hasValues(lines, log);
+  // One scale also for those that wait, so that nothing changes as they come
+  const scale = useMemo(
+    () => (ok ? seriesScale(lines, { form, log }) : null),
+    [ok, lines, form, log],
+  );
+  if (!scale) return null;
+  // The only line across, printed at that of the first plot
+  const mark = scale.ticks[Math.floor(scale.ticks.length / 2)];
+  const drawn = open ? lines : lines.slice(0, top);
+  const charts = (
     <div
       className={cx(
         "grid grid-cols-2 gap-x-6 gap-y-3 @max-[420px]/panel:gap-x-3.5 @min-[680px]/panel:grid-cols-4",
@@ -104,7 +123,7 @@ export function Multiples({
         "[&>:not(:nth-last-child(-n+2))_[data-years]]:hidden @min-[680px]/panel:[&>:nth-last-child(-n+4)_[data-years]]:flex",
       )}
     >
-      {lines.map((line, i) => (
+      {drawn.map((line, i) => (
         <div key={line.row}>
           <div
             className={cx(
@@ -113,13 +132,17 @@ export function Multiples({
             )}
           >
             {line.emblem}
-            <button
-              type="button"
-              onClick={line.open}
-              className={cx("min-w-0 truncate", nameLine, focusRing)}
-            >
-              {line.name}
-            </button>
+            {line.open ? (
+              <button
+                type="button"
+                onClick={line.open}
+                className={cx("min-w-0 truncate", nameLine, focusRing)}
+              >
+                {line.name}
+              </button>
+            ) : (
+              <span className="min-w-0 truncate">{line.name}</span>
+            )}
             <span className="ml-auto font-game-num whitespace-nowrap tabular-nums">
               {line.values[0] != null && (
                 <span className="font-normal text-ink-2 @max-[460px]/panel:hidden">
@@ -141,6 +164,15 @@ export function Multiples({
         </div>
       ))}
     </div>
+  );
+  if (lines.length <= top) return charts;
+  return (
+    <>
+      {charts}
+      <ShowAll open={open} onClick={() => setOpen(!open)} className="mt-1">
+        {open ? `Show ${top}` : `Show all ${lines.length}`}
+      </ShowAll>
+    </>
   );
 }
 
