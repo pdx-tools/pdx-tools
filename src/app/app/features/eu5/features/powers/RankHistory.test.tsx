@@ -69,6 +69,10 @@ const powers: Power[] = [
   { row: 1, name: "Castile", rank: 2, isGreatPower: true } as Power,
 ];
 
+/** Where the lines across the small plots are, in percent of the height from the top */
+const linesAcross = (html: string) =>
+  Array.from(html.matchAll(/style="top:([-\d.]+)%"/g), ([, top]) => Number(top));
+
 beforeEach(() => {
   mocks.saves = twoSaves();
   mocks.kept.clear();
@@ -115,6 +119,8 @@ it("shows world great power ranks with compare picker and CSV export", () => {
   expect(html).toContain("Castile");
   expect(html).toContain('aria-label="Compare countries"');
   expect(html).toContain("Export Rank CSV");
+  // No country was ever 10th, so 10 has no place on this scale.
+  expect(linesAcross(html)).toEqual([100, 100]);
 });
 
 it("keeps filtered countries alongside extra compare picks when scoped", () => {
@@ -133,9 +139,9 @@ it("keeps filtered countries alongside extra compare picks when scoped", () => {
         markets: [],
       },
       series: [
-        { key: 10, values: [120, 240] },
-        { key: 20, values: [90, 180] },
-        { key: 99, values: [80, undefined] },
+        { key: 10, values: [320, 600] },
+        { key: 20, values: [400, 480] },
+        { key: 99, values: [350, undefined] },
       ],
     },
   };
@@ -152,4 +158,9 @@ it("keeps filtered countries alongside extra compare picks when scoped", () => {
   expect(html).toContain("Castile");
   expect(html).toContain("BYZ");
   expect(html).toContain("Compare (1)");
+  // The scale has no power of ten, and its line across is still inside each plot.
+  const across = linesAcross(html);
+  expect(across).toHaveLength(3);
+  for (const top of across) expect(top).toBeGreaterThanOrEqual(0);
+  for (const top of across) expect(top).toBeLessThanOrEqual(100);
 });

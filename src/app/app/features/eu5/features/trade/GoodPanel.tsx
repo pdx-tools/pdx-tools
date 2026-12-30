@@ -17,7 +17,6 @@ import {
   figure,
   firstRows,
   locationColumn,
-  middleMark,
   Multiples,
   ofSubjects,
   ownerColumn,
@@ -429,7 +428,6 @@ function GoodCampaignHistoryBody({
 
   if (at.length < 2) return null;
   const form = indexed ? "amount" : active.metric === "price" ? "price" : "amount";
-  const mark = middleMark(charts, form);
 
   return (
     <Section
@@ -469,7 +467,7 @@ function GoodCampaignHistoryBody({
       }
     >
       {charts.length > 0 ? (
-        <Multiples at={at} form={form} mark={mark} lines={charts} />
+        <Multiples at={at} form={form} lines={charts} />
       ) : (
         <Say>Select markets to compare this good across saves.</Say>
       )}

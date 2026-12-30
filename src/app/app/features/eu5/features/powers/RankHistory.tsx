@@ -11,7 +11,6 @@ import {
   Columns,
   CountryFlag,
   countryHead,
-  middleMark,
   Multiples,
   Say,
   Section,
@@ -20,7 +19,7 @@ import {
 } from "../../panel";
 import type { SmallChart } from "../../panel";
 import type { Tables } from "../../tables";
-import { GREAT_POWERS, lastingPowers } from "./figures";
+import { lastingPowers } from "./figures";
 import type { Power } from "./figures";
 
 const PICKER_LIMIT = 8;
@@ -181,8 +180,6 @@ function CampaignComparison({
   );
 
   if (at.length < 2) return null;
-  const mark =
-    active.metric === "greatPowerRank" ? GREAT_POWERS : middleMark(charts, active.form, active.log);
   const title =
     active.metric === "greatPowerRank"
       ? `Great power rank since ${yearOf(at[0])}`
@@ -216,7 +213,7 @@ function CampaignComparison({
         }
       >
         {charts.length > 0 ? (
-          <Multiples at={at} form={active.form} log={active.log} mark={mark} lines={charts} />
+          <Multiples at={at} form={active.form} log={active.log} lines={charts} />
         ) : (
           <Say>No recorded values across these saves.</Say>
         )}

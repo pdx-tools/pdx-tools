@@ -74,30 +74,10 @@ function middleYear(first: number, last: number): number | null {
   return every === undefined ? null : Math.round((first + last) / 2 / every) * every;
 }
 
-/** The power of ten in the middle of these lines on a log scale, for the line across small plots */
-export function middleDecade(lines: readonly Pick<SeriesLine, "values">[]): number {
-  const values = lines
-    .flatMap((line) => line.values)
-    .filter((v) => v !== null && v > 0) as number[];
-  if (values.length === 0) return 1;
-  const logs = values.map(Math.log10);
-  return 10 ** Math.round((Math.min(...logs) + Math.max(...logs)) / 2);
-}
-
 /** Whether at least one line carries a plottable value */
 const hasValues = (lines: readonly Pick<SeriesLine, "values">[], log?: boolean) =>
   lines.some((line) => line.values.some((v) => v !== null && (!log || v > 0)));
 
-/** A single reference tick across small multiples, on either a log or a linear scale */
-export function middleMark(
-  lines: readonly Pick<SeriesLine, "values">[],
-  form: Form,
-  log?: true,
-): number {
-  if (log) return middleDecade(lines);
-  const { ticks } = seriesScale(lines, { form });
-  return ticks[Math.floor(ticks.length / 2)] ?? 0;
-}
 /** How it got here: one line, or two in one unit. The last point is the save's date. */
 export function Series(props: SeriesProps) {
   const { lines, form, reference } = props;
@@ -116,7 +96,6 @@ export function Multiples({
   lines,
   form,
   log,
-  mark,
   top = Infinity,
 }: Pick<SeriesProps, "at" | "form"> & {
   lines: readonly SmallChart[];
@@ -124,8 +103,6 @@ export function Multiples({
   log?: true;
   /** The lines after these wait behind "Show all". */
   top?: number;
-  /** The value of the only line across, printed at that of the first plot */
-  mark: number;
 }) {
   const [open, setOpen] = useKept("small charts: open", false);
   const ok = at.length >= 2 && hasValues(lines, log);
@@ -135,6 +112,8 @@ export function Multiples({
     [ok, lines, form, log],
   );
   if (!scale) return null;
+  // The only line across, printed at that of the first plot
+  const mark = scale.ticks[Math.floor(scale.ticks.length / 2)];
   const drawn = open ? lines : lines.slice(0, top);
   const charts = (
     <div

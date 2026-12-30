@@ -2,7 +2,7 @@ import { useDeferredValue, useMemo } from "react";
 import { yearOf } from "@/features/timeline/date";
 import type { CountryDimension, GoodRef, ReligionRef } from "@/wasm/wasm_eu5";
 import { Eu5Icon } from "../components/icons/Eu5Icon";
-import { middleMark, Multiples, Say, Section, Swatch, useKept, useOpen } from "../panel";
+import { Multiples, Say, Section, Swatch, useKept, useOpen } from "../panel";
 import type { Form, SmallChart } from "../panel";
 import type { Tables } from "../tables";
 import { CampaignBoundary } from "./CampaignBoundary";
@@ -198,7 +198,6 @@ function BreakdownBody({
   if (at.length < 2 || lines.length === 0) return null;
   const config = CONFIG[dimension];
   const form: Form = asShare ? "percent" : config.form;
-  const mark = middleMark(lines, form);
 
   return (
     <Section
@@ -218,7 +217,7 @@ function BreakdownBody({
         />
       }
     >
-      <Multiples at={at} lines={lines} form={form} mark={mark} top={4} />
+      <Multiples at={at} lines={lines} form={form} top={4} />
     </Section>
   );
 }

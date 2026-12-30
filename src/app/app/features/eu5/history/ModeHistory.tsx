@@ -5,7 +5,6 @@ import {
   countryHead,
   Facts,
   figure,
-  middleMark,
   Multiples,
   Say,
   Section,
@@ -146,7 +145,6 @@ function ModeHistoryBody({
       const ownLine = allLines.find((line) => line.row === own);
       if (ownLine) lines[lines.length - 1] = ownLine;
     }
-    const mark = middleMark(lines, active.form);
     return (
       <Section
         title={`${active.label} since ${yearOf(at[0])}`}
@@ -162,7 +160,7 @@ function ModeHistoryBody({
           />
         }
       >
-        <Multiples at={at} lines={lines} form={active.form} mark={mark} top={4} />
+        <Multiples at={at} lines={lines} form={active.form} top={4} />
       </Section>
     );
   }
