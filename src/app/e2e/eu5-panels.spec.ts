@@ -109,6 +109,15 @@ test("the panels have the figures of the save, and the path leads back to a pick
   // The people of other faiths, and the share who follow the state religion
   await expect(row("Great Britain")).toContainText(/Catholicism.*1\.8M.*85\.6%/);
 
+  // The record of a year, and the land that the dated changes of owner add up to
+  await selectMapMode(page, "Political");
+  await inset.getByRole("radio", { name: "Locations" }).click();
+  await expect(inset.getByRole("application", { name: /^Locations since 1337/ })).toBeVisible();
+  await row("Great Britain").first().hover();
+  await expect(
+    inset.getByText("Great Britain 1617: 7,729 ducats, 12.7M people, 452 locations"),
+  ).toBeVisible();
+
   // Milan makes the sixth most cloth: 495.8 units, worth 1,336 ducats.
   await search(page, "Milan", /MLO Milan/);
   const goods = inset.getByRole("tab", { name: "Goods" });

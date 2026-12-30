@@ -894,7 +894,7 @@ export function ReadLine({
   onAdd,
   onClear,
 }: {
-  lit?: { name: string; figures: string };
+  lit?: { name: string; figures: ReactNode };
   shown: Pick<Narrowed, "rows" | "text"> | null;
   count: ReactNode;
   /** For a mouse: "Drag to filter"; empty where nothing narrows */

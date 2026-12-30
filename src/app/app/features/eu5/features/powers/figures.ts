@@ -65,6 +65,58 @@ export function powersOf(
     .sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || b.effective - a.effective);
 }
 
+/** So many are in color. In the world, so many of the largest have a line too. */
+export const COLORED = 10;
+/** The world's lines, unless more than these are great powers or among the largest now */
+const LINES = 15;
+
+/** A country's figure in a year, or null for none */
+export type ValueOf = (row: number, year: number) => number | null;
+
+interface Cast {
+  /** In color */
+  front: readonly Power[];
+  /** In gray */
+  back: readonly Power[];
+}
+
+/**
+ * Who has a line in the world's chart, of `rows` in the order of their rank: the great
+ * powers, or in a multiplayer save the first players; then who else is large by the
+ * measure now, and who was among the largest for most of the years.
+ */
+export function worldCast(
+  rows: readonly Power[],
+  own: number | null,
+  groupSave: boolean,
+  years: readonly number[],
+  valueOf: ValueOf,
+): Cast {
+  const largestIn = (year: number) =>
+    rows
+      .map((power) => ({ power, value: valueOf(power.row, year) ?? 0 }))
+      .filter(({ value }) => value > 0)
+      .sort((a, b) => b.value - a.value)
+      .slice(0, COLORED)
+      .map(({ power }) => power);
+  const front = groupSave
+    ? rows.filter(({ player }) => player !== "").slice(0, COLORED)
+    : rows.filter(({ row, isGreatPower }) => isGreatPower || row === own);
+  const now = largestIn(years[years.length - 1]);
+  const back = rows.filter((r) => !front.includes(r) && (r.isGreatPower || now.includes(r)));
+  const times = new Map<Power, number>();
+  for (const year of years)
+    for (const power of largestIn(year)) times.set(power, (times.get(power) ?? 0) + 1);
+  const others = [...times]
+    .filter(([power]) => !front.includes(power) && !back.includes(power))
+    .sort((a, b) => b[1] - a[1])
+    .map(([power]) => power);
+  return {
+    front,
+    back: [...back, ...others.slice(0, Math.max(0, LINES - front.length - back.length))],
+  };
+}
+
 /** What a country lives on, in ducats of last month */
 export interface CountryIncome {
   row: number;

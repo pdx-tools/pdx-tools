@@ -54,7 +54,7 @@ export {
   useOwnCountry,
   useRemoveCountry,
 } from "./scope";
-export { middleDecade, Multiples, Series } from "./Series";
+export { Multiples, Series } from "./Series";
 export type { SeriesLine } from "./Series";
 export { setActions, useLitRow, useNarrowed, useSet } from "./set";
 export { ShadedGrid } from "./ShadedGrid";

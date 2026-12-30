@@ -9,6 +9,7 @@ import { edgeFor } from "@/components/viz/edgeFor";
 import { dayNumber, MONTH_ABBR, startOfYear } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import { figure, tick } from "./forms";
+import type { Form } from "./forms";
 import { ReadLine, useNameWidth, usePlace } from "./MarkPlot";
 import { setActions, useLitRow, useNarrowed } from "./set";
 import type { RowKind } from "./set";
@@ -38,9 +39,13 @@ const LEAD = 8;
 /** Beside the plot, where those without a line have their ticks */
 const STUB = 9;
 const LINE = 15;
+/** The height is for at least and at most so many names. */
+const NAMES = [19, 22] as const;
+/** A longer name is cut. The line under the chart has it in full. */
+const NAME = 110;
 const REACH = { mouse: 16, touch: 28 };
 
-/** Its ratio to something at each date. It can start later than the chart, and ends with it. */
+/** Its value at each date. It can start later than the chart, and ends with it. */
 interface Line {
   row: number;
   name: string;
@@ -74,7 +79,7 @@ interface Stroke {
 }
 
 /** A country has its color on the map, which is beside the chart, also where two are alike. */
-function strokesOf(named: readonly Line[], kind: RowKind, scheme: ColorScheme) {
+function strokesOf(named: readonly Line[], kind: RowKind, scheme: ColorScheme, own: number | null) {
   if (kind !== "country")
     return new Map(
       Array.from(tonesOf(named, scheme), ([row, color]): [number, Stroke] => [
@@ -85,7 +90,10 @@ function strokesOf(named: readonly Line[], kind: RowKind, scheme: ColorScheme) {
   return new Map(
     named.map(({ row, colorHex }): [number, Stroke] => [
       row,
-      { color: colorHex, edge: edgeFor(colorHex, scheme === "dark", PAPER[scheme]) },
+      {
+        color: colorHex,
+        edge: row === own ? "var(--ink)" : edgeFor(colorHex, scheme === "dark", PAPER[scheme]),
+      },
     ]),
   );
 }
@@ -112,8 +120,13 @@ function placeEnds<E extends { y: number }>(ends: readonly E[], bottom: number) 
   return blocks.flatMap(({ of, top }) => of.map((end, i) => ({ ...end, top: top + i * LINE })));
 }
 
-/** Steps between the lines across on a scale from zero */
-const STEPS = [0.01, 0.02, 0.05, 0.1, 0.2];
+/** Between the lines across on a scale from zero: a round step that needs six of them at most */
+function stepTo(high: number) {
+  const power = 10 ** Math.floor(Math.log10(high));
+  return (
+    [0.1, 0.2, 0.5, 1].map((part) => part * power).find((step) => high / step <= 5) ?? 2 * power
+  );
+}
 
 /** From the least to the largest value, with some room on a log scale */
 function plotScale(low: number, high: number, height: number, isLog: boolean) {
@@ -142,18 +155,22 @@ const percent = (value: number) => figure(value, "percent");
 export const wide = "@min-[920px]/inset:col-span-2";
 
 /**
- * How a few of many went over the years, in one plot. Up to eight are named, and the
+ * How a few of many went over the years, in one plot. Some have a color, and the
  * others are gray. An arrow goes from one to the next, or along the dates.
  */
 export function LineChart({
   at,
   isMonthly = false,
   lines: courses,
-  named,
+  colored,
+  own = null,
   kind,
+  form = "percent",
   measure: label,
   others: otherNames,
+  othersLeave = false,
   around,
+  read,
   onOpen,
 }: {
   /** From the first to the last, not always equally far apart */
@@ -161,17 +178,27 @@ export function LineChart({
   /** Whether the reader is told the month, and an arrow goes a year on */
   isMonthly?: boolean;
   lines: readonly Line[];
-  /** The rows with a name, eight at most */
-  named: readonly number[];
+  /**
+   * The rows with a color, eight goods at most. All of them have a name. The largest of the
+   * others are too, as far as the height goes, where they have lines.
+   */
+  colored: readonly number[];
+  /** The row whose line stands out */
+  own?: number | null;
   kind: RowKind;
+  form?: Form;
   measure: string;
-  /** What those without a name are called */
+  /** What those without a color are called */
   others: string;
+  /** Another line can rise out of the plot before the last date, so that it does not press those in color down. */
+  othersLeave?: boolean;
   /**
    * The value that all are measured by. The scale is then a log one, on which half is as
    * far as double, and the others are only ticks at their last value: near it they are a tangle.
    */
   around?: number;
+  /** What the line under the chart says of a row at a date, which is the last one until the reader picks another */
+  read?: (row: number, date: number) => ReactNode;
   onOpen: (row: number) => void;
 }) {
   const field = useRef<HTMLDivElement>(null);
@@ -189,22 +216,27 @@ export function LineChart({
   const strokes = useMemo(
     () =>
       strokesOf(
-        courses.filter(({ row }) => named.includes(row)),
+        courses.filter(({ row }) => colored.includes(row)),
         kind,
         scheme,
+        own,
       ),
-    [courses, named, kind, scheme],
+    [courses, colored, kind, scheme, own],
   );
   const narrowed = useNarrowed(kind);
   const drawn = useMemo(() => {
     if (!place) return null;
-    const names = Math.max(...courses.map(({ name }) => measure(name, true)));
-    const left = AXIS + EMBLEM + LEAD;
+    const names = Math.min(NAME, Math.max(...courses.map(({ name }) => measure(name, true))));
+    // Amounts all start close to zero, where their emblems would say nothing.
+    const left = AXIS + (form === "percent" ? EMBLEM + LEAD : 0);
     const right = place.width - names - EMBLEM - LEAD - STUB - 6;
     const height = place.height - TOP - BOTTOM;
     let [low, high] = [around ?? 0, around ?? 0];
-    for (const { values } of courses)
-      for (const value of values) [low, high] = [Math.min(low, value), Math.max(high, value)];
+    for (const { row, values } of courses)
+      for (const value of othersLeave && !colored.includes(row) ? values.slice(-1) : values)
+        [low, high] = [Math.min(low, value), Math.max(high, value)];
+    // Those that set the scale can all be at zero.
+    high ||= 1;
     const y = plotScale(low, high, height, around !== undefined);
     const [start, end] = [dayNumber(at[0]), dayNumber(at[last])];
     const xOf = (day: number) => left + ((right - left) * (day - start)) / (end - start);
@@ -219,7 +251,11 @@ export function LineChart({
         path: points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "),
       };
     });
-    const front = named.flatMap((row) => lines.filter((line) => line.row === row));
+    const front = colored.flatMap((row) => lines.filter((line) => line.row === row));
+    const others = lines.filter(({ row }) => !colored.includes(row));
+    const room = Math.max(0, Math.floor(height / LINE) - front.length);
+    const alsoNamed =
+      around === undefined ? others.toSorted((a, b) => lastOf(b) - lastOf(a)).slice(0, room) : [];
     const ends = (of: typeof front, at: number) =>
       placeEnds(
         of.map(({ row, name, emblem, points }) => ({
@@ -232,7 +268,7 @@ export function LineChart({
       );
     const yTicks: number[] = [];
     if (around === undefined) {
-      const step = STEPS.find((step) => high / step <= 5) ?? 1;
+      const step = stepTo(high);
       for (let i = 0; i * step <= high; i++) yTicks.push(i * step);
     } else
       for (const value of ROUND.map((times) => times * around))
@@ -253,17 +289,14 @@ export function LineChart({
       y,
       lines,
       front,
-      others: lines.filter(({ row }) => !named.includes(row)),
+      others,
       // One that starts later was not there at the first date.
-      starts: ends(
-        front.filter(({ first }) => first === 0),
-        0,
-      ),
-      ends: ends(front, -1),
+      starts: ends(form === "percent" ? front.filter(({ first }) => first === 0) : [], 0),
+      ends: ends([...front, ...alsoNamed], -1),
       yTicks,
       years,
     };
-  }, [place, measure, courses, named, at, last, around]);
+  }, [place, measure, courses, colored, form, othersLeave, at, last, around]);
 
   const light = (row: number | null) => setActions.light(row === null ? null : { kind, row });
 
@@ -317,17 +350,19 @@ export function LineChart({
   const litLine = lit && drawn?.lines.find(({ row }) => row === lit.row);
   /** The name of a lit one that has none, which takes the place of those that it meets */
   const litTop =
-    litLine && !named.includes(litLine.row)
+    litLine && drawn?.ends.every(({ row }) => row !== litLine.row)
       ? litLine.points[litLine.points.length - 1].y - LINE / 2
       : null;
-  const date = lit ? Math.max(step ?? 0, last + 1 - lit.values.length) : last;
+  const date = lit ? Math.max(Math.min(step ?? 0, last), last + 1 - lit.values.length) : last;
   const then = lit?.values[date - last - 1 + lit.values.length];
   const dateName = ({ year, month }: DateComponents) =>
     isMonthly ? `${MONTH_ABBR[month]} ${year}` : `${year}`;
-  const readOut =
-    lit && then !== undefined
-      ? `${percent(lastOf(lit))} ${isMonthly ? "now" : `in ${at[last].year}`}${date === last ? "" : `, ${percent(then)} in ${dateName(at[date])}`}`
-      : "";
+  const readOut = !lit
+    ? ""
+    : read
+      ? read(lit.row, step === null ? last : date)
+      : then !== undefined &&
+        `${percent(lastOf(lit))} ${isMonthly ? "now" : `in ${at[last].year}`}${date === last ? "" : `, ${percent(then)} in ${dateName(at[date])}`}`;
   const title = `${label} since ${at[0].year}`;
   const faded = lit ? "opacity-25" : undefined;
 
@@ -336,7 +371,7 @@ export function LineChart({
       <h2 className="sr-only">{title}</h2>
       <div className="mb-1 flex min-h-5 items-center justify-between gap-3">
         <span>{label}</span>
-        {courses.length > named.length && (
+        {courses.some(({ row }) => !colored.includes(row)) && (
           <span className="flex items-center gap-[5px] whitespace-nowrap">
             <span aria-hidden className="w-2 border-t-[1.5px] border-mark" />
             {otherNames}
@@ -351,7 +386,12 @@ export function LineChart({
         aria-roledescription="chart"
         aria-label={`${title}. Up and down go from one to the next, left and right through the years, Enter opens.`}
         tabIndex={0}
-        className={cx("relative h-[270px] select-none", lit && "cursor-pointer", focusRing)}
+        className={cx("relative select-none", lit && "cursor-pointer", focusRing)}
+        style={{
+          height: isTicks
+            ? 270
+            : TOP + BOTTOM + LINE * Math.min(NAMES[1], Math.max(NAMES[0], courses.length)),
+        }}
         onPointerMove={(event) => {
           if (event.pointerType === "touch") return;
           setByTouch(false);
@@ -384,6 +424,7 @@ export function LineChart({
       >
         {drawn && place && (
           <div aria-hidden>
+            {/* It cuts off a line that leaves the plot. */}
             <svg width={place.width} height={place.height} fill="none" className="absolute">
               {drawn.yTicks.map((value) => (
                 <line
@@ -424,7 +465,13 @@ export function LineChart({
                 )}
                 {/* Paper around a line parts it from those that it crosses. */}
                 {drawn.front.toReversed().map(({ row, path }) => (
-                  <Course key={row} path={path} width={2} around={5} stroke={strokes.get(row)} />
+                  <Course
+                    key={row}
+                    path={path}
+                    width={row === own ? 3 : 2}
+                    around={row === own ? 6 : 5}
+                    stroke={strokes.get(row)}
+                  />
                 ))}
                 <path
                   d={[
@@ -453,7 +500,7 @@ export function LineChart({
                   )}
                   <Course
                     path={litLine.path}
-                    width={2.5}
+                    width={litLine.row === own ? 3 : 2.5}
                     around={6}
                     stroke={strokes.get(litLine.row)}
                   />
@@ -477,7 +524,7 @@ export function LineChart({
                   className="absolute -translate-y-1/2 text-right"
                   style={{ width: AXIS - 6, top: drawn.y(value) }}
                 >
-                  {tick(value, "percent")}
+                  {tick(value, form)}
                 </span>
               ))}
               {drawn.years.map(({ year, x }) => (
@@ -506,7 +553,10 @@ export function LineChart({
                     row={row}
                     emblem={emblem}
                     place={{ left: drawn.right + STUB + LEAD, top }}
-                    className={lit?.row === row ? "font-semibold" : faded}
+                    className={cx(
+                      lit?.row === row || (!lit && row === own) ? "font-semibold" : faded,
+                      colored.includes(row) || lit?.row === row ? "text-ink" : "text-ink-2",
+                    )}
                   >
                     {name}
                   </End>
@@ -516,7 +566,7 @@ export function LineChart({
                   row={litLine.row}
                   emblem={litLine.emblem}
                   place={{ left: drawn.right + STUB + LEAD, top: litTop }}
-                  className="font-semibold"
+                  className="font-semibold text-ink"
                 >
                   {litLine.name}
                 </End>
@@ -583,14 +633,15 @@ function End({
   return (
     <span
       data-line={row}
-      className={cx(
-        "absolute flex h-[15px] items-center gap-1 whitespace-nowrap text-ink",
-        className,
-      )}
+      className={cx("absolute flex h-[15px] items-center gap-1 whitespace-nowrap", className)}
       style={place}
     >
       {emblem}
-      {children}
+      {children && (
+        <span className="truncate" style={{ maxWidth: NAME }}>
+          {children}
+        </span>
+      )}
     </span>
   );
 }
