@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { Download, Page, TestInfo } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import {
   test,
   expect,
@@ -603,40 +603,23 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   );
   expect(new Set(frames)).toEqual(new Set(["Development", "Army size"]));
 
-  // A CSV taken during the switch is of the figure on screen, by its name and its rows; once
-  // Distribution draws, it is of Distribution.
-  const csvButton = /^Download (this distribution|every figure) as CSV$/;
-  const read = async (download: Download) => ({
-    distribution: download.suggestedFilename().endsWith("-campaign-development-distribution.csv"),
-    text: await fs.readFile(await download.path(), "utf8"),
-  });
-  await figure.click();
-  await page.getByRole("option", { name: /^Development/ }).click();
-  await expect(standings).toHaveAttribute("aria-label", /^Development, /);
-  // Pick Distribution and press the CSV button in one task, before Distribution can draw.
+  // Pick Navy and press the CSV button in one task, before Navy can draw: the CSV has the name
+  // of the figure on screen.
+  const csv = page.getByRole("button", { name: "Download every figure as CSV" });
   const [during] = await Promise.all([
     page.waitForEvent("download"),
-    page.evaluate(async (csvButton) => {
-      const option = [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
-      option.find((x) => x.textContent === "Distribution")!.click();
+    csv.evaluate(async (button: HTMLElement) => {
+      const options = [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
+      options.find((x) => x.textContent === "Navy")!.click();
       await new Promise(queueMicrotask);
-      const buttons = [...document.querySelectorAll<HTMLElement>("button")];
-      buttons.find((x) => new RegExp(csvButton).test(x.getAttribute("aria-label") ?? ""))!.click();
-    }, csvButton.source),
+      button.click();
+    }),
   ]);
-  const shown = await read(during);
-  expect(shown.distribution).toBe(false);
-  expect(shown.text).toMatch(/^figure,unit,/);
-  const [after] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download this distribution as CSV" }).click(),
-  ]);
-  const distribution = await read(after);
-  expect(distribution.distribution).toBe(true);
-  const [head, ...groups] = distribution.text.trim().split("\n");
-  expect(head).toMatch(/^development,provinces 1444-11-11,provinces \d{4}-\d\d-\d\d$/);
-  // The Ottomans own 90 provinces in the open save.
-  expect(groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0)).toBe(90);
+  expect(during.suggestedFilename()).toMatch(/-campaign-military-army\.csv$/);
+  expect(await fs.readFile(await during.path(), "utf8")).toMatch(/^figure,unit,/);
+  await expect(standings).toHaveAttribute("aria-label", /^Navy, /);
+  const [after] = await Promise.all([page.waitForEvent("download"), csv.click()]);
+  expect(after.suggestedFilename()).toMatch(/-campaign-military-navy\.csv$/);
 });
 
 test("EU4 country details show the land of a country, also of one that is gone", async ({
@@ -689,11 +672,12 @@ test("EU4 country details show the land of a country, also of one that is gone",
   await page.keyboard.press("Escape");
   await expect(changes.locator("[aria-expanded=true]")).toHaveCount(0);
 
-  // The table over the sheet lists what the chart ends on, and closes back to its link.
-  const count = (await held.getAttribute("aria-valuetext"))!.match(/([\d,]+) provinces/)![1];
+  // The chart has the colonies' land too; the table over the sheet lists what the country
+  // itself owns, and closes back to its link.
+  await expect(held).toHaveAttribute("aria-valuetext", /, 2,487 provinces$/);
   const link = page.getByRole("button", { name: "Province table" });
   await link.click();
-  await expect(page.getByText(new RegExp(`^${count} of [\\d,]+ provinces$`))).toBeVisible();
+  await expect(page.getByText(/^2,229 of [\d,]+ provinces$/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(link).toBeFocused();

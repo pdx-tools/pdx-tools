@@ -3,11 +3,9 @@ use crate::{
     workspace::Eu4Workspace,
 };
 use eu4save::{
-    CountryTag, Eu4Date, ProvinceId, TagData,
-    models::{Province, ProvinceEvent, WarEvent},
-    query::ProvinceOwnerChange,
+    CountryTag, Eu4Date, ProvinceId, TagData, models::WarEvent, query::ProvinceOwnerChange,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// One province that a country gained or lost
 struct Step<'a> {
@@ -21,7 +19,8 @@ struct Step<'a> {
 
 impl Eu4Workspace<'_> {
     /// All the land that a country gained and lost since the start. A tag
-    /// switch changes nothing.
+    /// switch changes nothing. Land that it passed on to a colony of its own
+    /// is still its land, until the colony loses it or leaves.
     pub fn country_land(&self, tag: CountryTag) -> CountryLand {
         let save = self.query.save();
         let provinces = &save.game.provinces;
@@ -46,36 +45,70 @@ impl Eu4Workspace<'_> {
         let held_at_start: Vec<_> = holding.map(|(id, _)| id).collect();
 
         let peaces = self.peaces_with(country);
+        let war = |date, gained, other: TagData| {
+            let war = peaces.get(&(date, other.stored)).copied();
+            // Another enemy's peace can force the country to give land up
+            let mut others = peaces.range((date, CountryTag::NONE)..);
+            let any = || others.next().filter(|x| x.0.0 == date).map(|x| *x.1);
+            if gained { war } else { war.or_else(any) }
+        };
+        let step = |date, gained, other, province| Step {
+            date,
+            gained,
+            other,
+            war: war(date, gained, other),
+            province,
+        };
+
+        let colonies = self.colonies_of(country, &peaces);
+        let is_colony = |holder: TagData, date| {
+            let colony = colonies.get(&holder.stored);
+            colony.is_some_and(|left| left.is_none_or(|left| date < left))
+        };
+        let left_by = |holder: TagData, date| {
+            let left = colonies.get(&holder.stored).copied().flatten();
+            left.filter(|left| *left <= date)
+        };
+        // What the country has itself, or passed on to a colony of its own
+        let mut land: Vec<_> = holders.iter().map(|x| x.stored == country).collect();
         let mut steps = Vec::new();
+        let mut had_today = false;
         for (i, change) in changes.iter().enumerate() {
             let ProvinceOwnerChange { province, date, .. } = *change;
             let to = self.nation_at(change.to, date);
+            had_today |= to.stored == country;
             // Only who held the province before and after the day counts: a peace
             // can hand land to its winner through others or through nobody
             let next = changes.get(i + 1);
             if next.is_some_and(|x| (x.date, x.province) == (date, province)) {
                 continue;
             }
-            let from = std::mem::replace(&mut holders[usize::from(province.as_u16())], to);
-            let gain = to.stored == country;
-            if from.stored == to.stored || !(gain || from.stored == country) {
-                continue;
+            let passed = std::mem::take(&mut had_today);
+            let slot = usize::from(province.as_u16());
+            let from = std::mem::replace(&mut holders[slot], to);
+            if land[slot]
+                && let Some(left) = left_by(from, date)
+            {
+                land[slot] = false;
+                steps.push(step(left, false, from, province));
             }
 
-            let other = if gain { from } else { to };
-            let mut war = peaces.get(&(date, other.stored)).copied();
-            if war.is_none() && !gain {
-                // Another enemy's peace can force the country to give land up
-                let mut peaces = peaces.range((date, CountryTag::NONE)..);
-                war = peaces.next().filter(|x| x.0.0 == date).map(|x| *x.1);
+            let kept = land[slot] || (passed && !is_colony(from, date));
+            let has = to.stored == country || (kept && is_colony(to, date));
+            if has != land[slot] {
+                land[slot] = has;
+                steps.push(step(date, has, if has { from } else { to }, province));
             }
-            steps.push(Step {
-                date,
-                gained: gain,
-                other,
-                war,
-                province,
-            });
+        }
+        for ((province, holder), _) in (0..)
+            .map(ProvinceId::new)
+            .zip(&holders)
+            .zip(&land)
+            .filter(|x| *x.1)
+        {
+            if let Some(left) = left_by(*holder, save.meta.date) {
+                steps.push(step(left, false, *holder, province));
+            }
         }
 
         let changed = steps.iter().map(|x| x.province);
@@ -104,11 +137,61 @@ impl Eu4Workspace<'_> {
                     LandProvince {
                         id,
                         name: province.name.clone(),
-                        start_development: start_development(province, start),
                     }
                 })
                 .collect(),
         }
+    }
+
+    /// The colonial nations that a country founded, each with the day that it
+    /// left, if it did. One that left on a day that the save does not tell is
+    /// not among them.
+    fn colonies_of(
+        &self,
+        country: CountryTag,
+        peaces: &BTreeMap<(Eu4Date, CountryTag), &str>,
+    ) -> HashMap<CountryTag, Option<Eu4Date>> {
+        let game = &self.query.save().game;
+        let now = self.query.save().meta.date;
+        let nation = |tag| self.nation_at(tag, now).stored;
+        let founded = game.countries.iter().filter(|(_, x)| {
+            let parent = x.colonial_parent;
+            parent.is_some_and(|parent| nation(parent) == country)
+        });
+        // Land changes hands at the peace, so a colony that still fights for its
+        // independence has not left
+        let fights = |tag| {
+            let mut wars = game.active_wars.iter();
+            wars.any(|war| {
+                let sides = [&war.attackers, &war.defenders];
+                let [ours, theirs] = [country, tag]
+                    .map(|x| sides.map(|side| side.iter().any(|member| nation(*member) == x)));
+                (ours[0] && theirs[1]) || (ours[1] && theirs[0])
+            })
+        };
+        let colonies = founded.filter_map(|(tag, colony)| {
+            let stored = nation(*tag);
+            // The game flags a colony that takes a nation's name, which is
+            // within weeks of its independence
+            let mut flags = colony.flags.iter();
+            let named = flags.find(|x| x.0 == "changed_from_colonial_nation");
+            let mut overlords = game.diplomacy.dependencies.iter();
+            if stored == country {
+                None
+            } else if overlords.any(|x| x.second == *tag && nation(x.first) == country) {
+                Some((stored, None))
+            } else if let Some((_, date)) = named {
+                Some((stored, Some(*date)))
+            } else if colony.num_of_cities == 0 || fights(stored) {
+                Some((stored, None))
+            } else {
+                // Its last war with the country is what freed it
+                let mut peaces = peaces.keys().rev();
+                let freed = peaces.find(|x| x.1 == stored);
+                freed.map(|x| (stored, Some(x.0)))
+            }
+        });
+        colonies.collect()
     }
 
     /// The war that ended between a country and another on a day
@@ -140,20 +223,4 @@ impl Eu4Workspace<'_> {
         }
         result
     }
-}
-
-fn start_development(province: &Province, start: Eu4Date) -> f32 {
-    let history = &province.history;
-    let mut tax = history.base_tax.unwrap_or_default();
-    let mut production = history.base_production.unwrap_or_default();
-    let mut manpower = history.base_manpower.unwrap_or_default();
-    for (_, event) in history.events.iter().take_while(|(date, _)| *date <= start) {
-        match event {
-            ProvinceEvent::BaseTax(x) => tax = *x,
-            ProvinceEvent::BaseProduction(x) => production = *x,
-            ProvinceEvent::BaseManpower(x) => manpower = *x,
-            _ => {}
-        }
-    }
-    tax + production + manpower
 }

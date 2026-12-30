@@ -5,7 +5,6 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { MEMORY_LIMIT_ERROR, STALE_GENERATION_ERROR } from "@/features/campaign/analysis/session";
 import type * as Eu4Wasm from "@/wasm/wasm_eu4";
 import type { Eu4Query } from "@/wasm/wasm_eu4";
-import { developmentsAt } from "@/features/eu4/features/campaign/distribution";
 import { parseOrExplain } from "../worker/parseOrExplain";
 import type { Eu4Snapshot } from "./analysisTypes";
 
@@ -133,28 +132,3 @@ it.skipIf(!ready)(
     store.free();
   },
 );
-
-it.skipIf(!ready)("totals a country's provinces as its development series", async () => {
-  const store = new wasm.Eu4AnalysisStore();
-  for (const { data } of parsed) store.append(0, data, Infinity);
-  const reply = store.query({
-    generation: 0,
-    campaignId: parsed[0].descriptor.campaignId,
-    queries: [
-      { kind: "countrySeries", tags: ["ITA"], metric: "provinceDevelopment" },
-      { kind: "provinceRuns", tags: ["ITA"] },
-    ],
-  });
-  if (reply.outcome.status !== "ok") throw Error(reply.outcome.status);
-  const [series, runs] = reply.outcome.answers;
-  if (series.kind !== "countrySeries" || runs.kind !== "provinceRuns") throw Error("kinds");
-  const values = series.value[0].values;
-  const { provinces } = runs.value[0];
-  // The table's provinces add up to the chart's value at every save.
-  for (const [i, value] of values.entries()) {
-    const total = developmentsAt(provinces, i).reduce((sum, x) => sum + x, 0);
-    expect(value?.kind === "value" && value.value).toBe(total);
-  }
-  expect(developmentsAt(provinces, 2)).toHaveLength(34);
-  store.free();
-});

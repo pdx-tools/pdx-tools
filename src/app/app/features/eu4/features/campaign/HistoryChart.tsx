@@ -45,8 +45,6 @@ const MOST_PUSH = 40;
 const MOST_PLACED = 20;
 /** With more saves than this, the zoom strip shows at rest. */
 const STRIP_SAVES = 40;
-/** The least plot that a chart filling its parent keeps. */
-const FILL_LEAST = 48;
 
 export type HistoryChartProps = {
   days: readonly number[];
@@ -97,8 +95,6 @@ export type HistoryChartProps = {
   axis: readonly [number, number];
   /** How many saves are known, read or not. */
   known: number;
-  /** The plot takes the height that the parent gives, as a chart beside a table does. */
-  fill?: boolean;
   /**
    * The lane of the followed country's wars, with the open save's day where a
    * running war's bar stops; absent where the figure has no lane. No wars, or
@@ -128,8 +124,7 @@ const MemoStandings = memo(Standings);
 export function HistoryChart(props: HistoryChartProps) {
   const { days, lines, rows, values, world, selected, waiting } = props;
   const wrapper = useRef<HTMLDivElement>(null);
-  const fill = !!props.fill;
-  const [size, setSize] = useState({ width: 800, room: 0, height: 0 });
+  const [size, setSize] = useState({ width: 800, room: 0 });
   useLayoutEffect(() => {
     const element = wrapper.current;
     if (!element) return;
@@ -137,11 +132,7 @@ export function HistoryChart(props: HistoryChartProps) {
     const measure = () => {
       const width = Math.floor(element.clientWidth);
       const room = Math.floor(window.innerHeight - element.getBoundingClientRect().top);
-      // Only a filling chart follows its own height, which its parent sets.
-      const height = fill ? Math.floor(element.clientHeight) : 0;
-      setSize((x) =>
-        x.width === width && x.room === room && x.height === height ? x : { width, room, height },
-      );
+      setSize((x) => (x.width === width && x.room === room ? x : { width, room }));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -151,7 +142,7 @@ export function HistoryChart(props: HistoryChartProps) {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [fill]);
+  }, []);
   const { width } = size;
   const dark = isDarkMode();
   const palette = palettes[dark ? "dark" : "light"];
@@ -216,16 +207,14 @@ export function HistoryChart(props: HistoryChartProps) {
   // 384 px (330 narrow), grown to at most 520 px where the drawer has the room.
   const base = narrow ? 330 : 384;
   const grown = Math.min(520, size.room - AXIS - (slider ? SLIDER : 0) - 104);
-  const plotHeight = fill
-    ? Math.max(FILL_LEAST, size.height - TOP - AXIS - MARKS - laneRoom - (slider ? SLIDER : 0))
-    : world
-      ? narrow
-        ? 220
-        : 280
-      : // With the table under it, the plot keeps its usual height, so the table shows too.
-        crowded
-        ? base
-        : Math.max(base, grown, many && !scroll ? ROW * liveCount - 20 : 0);
+  const plotHeight = world
+    ? narrow
+      ? 220
+      : 280
+    : // With the table under it, the plot keeps its usual height, so the table shows too.
+      crowded
+      ? base
+      : Math.max(base, grown, many && !scroll ? ROW * liveCount - 20 : 0);
 
   // The scale follows what is in view, as late values would flatten a view of early saves.
   const scale = useMemo((): ValueScale => {
@@ -608,8 +597,8 @@ export function HistoryChart(props: HistoryChartProps) {
   return (
     <div
       ref={wrapper}
-      className={fill ? "relative h-full overflow-hidden" : "relative"}
-      style={fill ? undefined : { minHeight: Math.max(chartHeight, standingsHeight + 4) }}
+      className="relative"
+      style={{ minHeight: Math.max(chartHeight, standingsHeight + 4) }}
     >
       <EChart option={option} onInit={onInit} style={{ height: chartHeight, width: "100%" }} />
       <Marks

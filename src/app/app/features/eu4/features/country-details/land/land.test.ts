@@ -35,7 +35,7 @@ const land: CountryLand = {
     change("1490-01-01", true, "MKU", [7]),
     change("1491-01-01", true, "FNJ", [8]),
   ],
-  provinces: [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: `P${id}`, startDevelopment: 1 })),
+  provinces: [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: `P${id}` })),
 };
 const model = landModel(land, wars, end);
 

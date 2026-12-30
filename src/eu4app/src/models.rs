@@ -1394,7 +1394,8 @@ pub struct ProvinceConquer {
     pub development: f32,
 }
 
-/// The land that a country held since the start
+/// The land that a country held since the start. Land that it passed on to
+/// its colonial nation stays its own until the colony loses it or leaves.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -1415,8 +1416,9 @@ pub struct LandChange {
     pub date: Eu4Date,
     /// Lost otherwise
     pub gained: bool,
-    /// The former owner of a gain or the taker of a loss, by its present
-    /// tag, or none for land that nobody owned
+    /// The former owner of a gain or the taker of a loss, which can be a
+    /// colonial nation that left with the land. By its present tag, or none
+    /// for land that nobody owned.
     pub other: Option<LocalizedTag>,
     /// The war between the two that ended that day. For a loss to a country
     /// that was no enemy, it is a war that the country ended that day.
@@ -1430,7 +1432,6 @@ pub struct LandChange {
 pub struct LandProvince {
     pub id: ProvinceId,
     pub name: String,
-    pub start_development: f32,
 }
 
 #[derive(Debug, Serialize)]

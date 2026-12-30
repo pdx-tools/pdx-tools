@@ -1,6 +1,6 @@
 use crate::{parse, premade2_workspace, workspace};
 use eu4app::{Eu4Workspace, LandChange};
-use eu4save::{CountryTag, PdsDate, ProvinceId};
+use eu4save::{CountryTag, PdsDate, ProvinceId, models::Eu4Save};
 use std::collections::BTreeSet;
 
 /// An earlier save of the campaign records who owned each province then,
@@ -39,19 +39,36 @@ fn land_changes_replay_to_an_earlier_save() {
             .partition_point(|x| x.date <= earlier.meta.date);
         let (before, since) = land.changes.split_at(split);
         before.iter().for_each(|x| replay(&mut held, x));
-        let owned = earlier.game.provinces.iter();
-        let owned = owned.filter(|(_, x)| x.owner.map(now) == Some(tag));
-        assert_eq!(held, owned.map(|(id, _)| *id).collect(), "{tag}");
+        assert_holds(&held, tag, &earlier, now);
         then += held.len();
 
         let owned_then = held.clone();
         since.iter().for_each(|x| replay(&mut held, x));
         lost_since += owned_then.difference(&held).count();
-        let owned = ws.query().save().game.provinces.iter();
-        let owned = owned.filter(|(_, x)| x.owner == Some(tag));
-        assert_eq!(held, owned.map(|(id, _)| *id).collect(), "{tag}");
+        assert_holds(&held, tag, ws.query().save(), |x| x);
     }
     assert!(then > 2000 && lost_since > 100, "{then} {lost_since}");
+}
+
+/// A country holds what it owns in a save, and of the rest only land of its
+/// own colonies
+fn assert_holds(
+    held: &BTreeSet<ProvinceId>,
+    tag: CountryTag,
+    save: &Eu4Save,
+    now: impl Fn(CountryTag) -> CountryTag,
+) {
+    let colonies = save.game.countries.iter();
+    let colonies = colonies.filter(|(_, x)| x.colonial_parent.map(&now) == Some(tag));
+    let colonies: Vec<_> = colonies.map(|(colony, _)| *colony).collect();
+    for (id, province) in &save.game.provinces {
+        let owner = province.owner.map(&now);
+        let colonial = province.owner.is_some_and(|x| colonies.contains(&x));
+        assert!(
+            held.contains(id) == (owner == Some(tag)) || colonial,
+            "{tag} {id:?}"
+        );
+    }
 }
 
 /// The setup files give France the land of the vassals that it starts with.
@@ -66,10 +83,6 @@ fn land_of_the_start() {
     for vassal in [*b"BOU", *b"AMG", *b"ORL", *b"AUV", *b"FOI"] {
         assert!(inherited.contains(&CountryTag::new(vassal)));
     }
-
-    let mut provinces = land.provinces.iter();
-    let paris = provinces.find(|x| x.id == ProvinceId::new(183)).unwrap();
-    assert_eq!(paris.start_development, 23.0);
 }
 
 #[test]
@@ -112,6 +125,20 @@ fn land_wars() {
     // Portugal left Antigua, which its colonial nation settled later
     let antigua = ["1560-10-12 from nobody", "1561-07-11 to nobody"];
     assert_eq!(history(&ws, b"POR", 495), antigua);
+
+    // A colonial nation's land stays the land of its overlord, until another
+    // takes it
+    let taken = "1674-04-20 to FRA, French Conquest of Armor";
+    assert_eq!(
+        history(&ws, b"NED", 2010),
+        ["1647-08-02 from nobody", taken]
+    );
+    let armor = ["1674-04-20 from C11, French Conquest of Armor"];
+    assert_eq!(history(&ws, b"FRA", 2010), armor);
+
+    // Mexico had this land from 1499 and became independent later
+    let mexico = ["1485-11-10 from nobody", "1521-02-16 to MEX"];
+    assert_eq!(history(&workspace("Bologna.eu4"), b"BLG", 2499), mexico);
 
     // The history of London names its last owner England, not Britain
     let london = ["1726-07-22 from GBR, Byzantine-British Imperialist War"];

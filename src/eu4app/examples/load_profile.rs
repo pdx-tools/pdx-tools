@@ -231,10 +231,6 @@ fn campaign(paths: &[String], tokens: &FlatResolver, tags: &[CountryTag]) {
                 types,
             },
         ),
-        (
-            "province runs",
-            Eu4Query::ProvinceRuns { tags: tags.clone() },
-        ),
     ] {
         let s = stage(name);
         let answer = query.answer(&view);

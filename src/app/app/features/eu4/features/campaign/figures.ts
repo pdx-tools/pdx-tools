@@ -5,7 +5,6 @@ import { formatInt } from "@/lib/format";
 export type FigureId =
   | "development"
   | "autonomy-development"
-  | "development-distribution"
   | "core-income"
   | "army"
   | "navy"
@@ -20,11 +19,9 @@ export type FigureId =
 /** The rows of the figure picker. */
 export type FamilyId = "development" | "core-income" | "military" | "casualties" | "mana" | "world";
 
-/** What a figure plots: a country metric, the world total, a mana view, or a country's
- * provinces by development. */
+/** What a figure plots: a country metric, the world total, or a mana view. */
 export type FigureKind =
   | { kind: "country"; metric: CountryMetric }
-  | { kind: "distribution" }
   | { kind: "world"; measure: "raw" | "autonomy" }
   | { kind: "mana"; view: "use" | "country" | "banked" };
 
@@ -98,13 +95,6 @@ export const campaignFigures: Record<FigureId, CampaignFigure> = {
     metric: "autonomyDevelopment",
     ...plain,
   },
-  "development-distribution": {
-    option: "Distribution",
-    title: "Development",
-    unit: "development points",
-    kind: "distribution",
-    ...plain,
-  },
   "core-income": {
     option: "Core income",
     title: "Core income",
@@ -165,11 +155,7 @@ export type Family = {
 
 /** The families in the picker's order, each with its figures in segment order. */
 export const families: readonly Family[] = [
-  {
-    id: "development",
-    title: "Development",
-    figures: ["development", "autonomy-development", "development-distribution"],
-  },
+  { id: "development", title: "Development", figures: ["development", "autonomy-development"] },
   { id: "core-income", title: "Core income", figures: ["core-income"] },
   { id: "military", title: "Military", figures: ["army", "navy", "max-manpower"] },
   { id: "casualties", title: "Casualties", figures: ["casualties"] },

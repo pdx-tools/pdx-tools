@@ -46,11 +46,3 @@ export const countryWarsQuery = (save: number, tag: string) =>
         }),
     ...kept,
   });
-
-/** The land that a country held since the start, by the tag it holds in the open save. */
-export const countryLandQuery = (save: number, tag: string | null) =>
-  queryOptions({
-    queryKey: ["eu4-country-land", save, tag] as const,
-    queryFn: async () => (tag === null ? null : getEu4Worker().eu4CountryLand(tag)),
-    ...kept,
-  });

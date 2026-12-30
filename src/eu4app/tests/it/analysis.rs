@@ -367,63 +367,6 @@ fn leaders(named: &eu4save::query::CountryManaSpend, artillery: bool) -> i32 {
         }
 }
 
-/// The runs of a lineage's provinces give each one's development in every
-/// save that has it under the lineage. Milan formed Italy before these saves.
-#[test]
-fn province_runs_agree_with_the_parsed_saves() {
-    if crate::skip_without_assets() {
-        return;
-    }
-    let italy = CountryTag::new(*b"ITA");
-    let snapshots = ita2();
-    let saves: Vec<_> = snapshots.iter().map(|(query, _)| query).collect();
-    let (session, campaign) = session(snapshots.iter().map(|(_, observed)| observed));
-    let view = View::select(session.store(), &campaign, &Selection::All);
-    let Eu4Answer::ProvinceRuns(lineages) =
-        (Eu4Query::ProvinceRuns { tags: vec![italy] }).answer(&view)
-    else {
-        panic!("province runs");
-    };
-    let [lineage] = lineages.as_slice() else {
-        panic!("one lineage: {lineages:?}");
-    };
-
-    let owned: BTreeSet<_> = saves
-        .iter()
-        .flat_map(|save| &save.save().game.provinces)
-        .filter(|(_, province)| province.owner == Some(italy))
-        .map(|(id, _)| *id)
-        .collect();
-    let listed: BTreeSet<_> = lineage.provinces.iter().map(|x| x.id).collect();
-    assert_eq!(listed, owned);
-    for province in &lineage.provinces {
-        for pair in province.runs.windows(2) {
-            assert_ne!(
-                pair[0].development, pair[1].development,
-                "{:?}",
-                province.id
-            );
-        }
-        for (i, save) in saves.iter().enumerate() {
-            let run = province.runs.iter().rfind(|run| run.from <= i).unwrap();
-            let saved = &save.save().game.provinces[&province.id];
-            let held = saved.owner == Some(italy);
-            let development = held.then(|| f64::from(analysis::province_development(saved)));
-            assert_eq!(run.development, development, "{:?} {i}", province.id);
-        }
-    }
-
-    // Savoy had Nice until Italy took it; Roma grew under Italy.
-    let runs = |id: u16| {
-        let mut provinces = lineage.provinces.iter();
-        let province = provinces.find(|x| x.id == ProvinceId::new(id)).unwrap();
-        let runs = province.runs.iter().map(|x| (x.from, x.development));
-        runs.collect::<Vec<_>>()
-    };
-    assert_eq!(runs(102), [(0, None), (2, Some(9.0))]);
-    assert_eq!(runs(118), [(0, Some(28.0)), (2, Some(30.0))]);
-}
-
 /// The men a country lost never go down from one save to a later one, and
 /// are at least what the save's war records say it lost on land.
 #[test]

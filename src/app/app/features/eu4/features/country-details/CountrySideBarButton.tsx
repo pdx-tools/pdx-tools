@@ -145,9 +145,14 @@ const CountryDetailsContent = () => {
                   longer ago. Land that it lost and took back has the shade of the day it came back.
                 </p>
                 <p>
-                  Land that the country gave to its own subjects counts as lost. The war is
-                  inferred: it is one that the country ended that day. Two countries that used one
-                  tag can have their histories mixed.
+                  Land that the country passed on to its colonial nation still counts as its land,
+                  until the colonial nation loses it or becomes independent. Land that it gave to
+                  other subjects counts as lost. The province table has only what the country itself
+                  owns.
+                </p>
+                <p>
+                  The war is inferred: it is one that the country ended that day. Two countries that
+                  used one tag can have their histories mixed.
                 </p>
               </Sheet.Body>
             </Sheet.Content>
