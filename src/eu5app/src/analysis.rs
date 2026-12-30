@@ -261,7 +261,6 @@ pub struct Eu5Analysis;
 
 impl Game for Eu5Analysis {
     const GAME: &'static str = "eu5";
-    const PAYLOAD_VERSION: u8 = 2;
     type Detail = Eu5Detail;
     type Payload = Eu5Payload;
     type Shared = Eu5Shared;
