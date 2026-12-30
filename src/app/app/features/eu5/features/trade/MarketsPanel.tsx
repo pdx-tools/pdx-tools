@@ -1,26 +1,26 @@
 import { useCallback, useMemo } from "react";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Panel, Waiting } from "@/components/panel/Panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { ShadedGrid } from "@/components/panel/ShadedGrid";
+import { Swatch } from "@/components/panel/names";
+import { axisFloor } from "@/components/panel/scale";
+import { useSet } from "@/components/panel/set";
 import {
-  axisFloor,
-  Columns,
   countryColumn,
   countryText,
-  DataTable,
   firstRows,
   goodColumn,
   goodText,
   marketColumn,
   marketText,
-  Panel,
   PanelWaiting,
-  Scatter,
-  ShadedGrid,
-  Swatch,
   useOpen,
   useOwnCountry,
-  useSet,
-  Waiting,
 } from "../../panel";
-import type { Axis, Column, Head } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Head } from "@/components/panel/ShadedGrid";
+import type { Axis } from "@/components/panel/scale";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import { byCountry, showsWorld, useTables, worldScope } from "../../tables";
 import type { Tables } from "../../tables";

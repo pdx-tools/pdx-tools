@@ -1,24 +1,23 @@
 import { useMemo } from "react";
 import { dayNumber, startOfYear } from "@/lib/gameDate";
 import { ModeHistory } from "../../history/ModeHistory";
+import { DataTable } from "@/components/panel/DataTable";
+import { ChartAndTable, Panel } from "@/components/panel/Panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { useNarrowed, useSet } from "@/components/panel/set";
 import {
   countsOf,
-  ChartAndTable,
   countryColumn,
-  DataTable,
   firstRows,
-  Panel,
   PanelWaiting,
   PEOPLE_FLOOR,
-  Scatter,
   SMALL,
-  useNarrowed,
   useOpen,
   useOwnCountry,
   useRemoveCountry,
-  useSet,
 } from "../../panel";
-import type { Axis, Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Axis } from "@/components/panel/scale";
 import { useEu5Timeline } from "../../store";
 import {
   GAME_START,

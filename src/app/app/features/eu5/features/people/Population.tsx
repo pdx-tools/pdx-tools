@@ -2,32 +2,30 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { startOfYear } from "@/lib/gameDate";
 import { ModeHistory } from "../../history/ModeHistory";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Panel, Section } from "@/components/panel/Panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { Series } from "@/components/panel/Series";
+import { figure } from "@/components/panel/forms";
+import { Quiet } from "@/components/panel/names";
+import { useNarrowed, useSet } from "@/components/panel/set";
 import {
-  Columns,
   countsOf,
   countryColumn,
-  DataTable,
-  figure,
   firstRows,
   LocationName,
   ofSubjects,
   ownerColumn,
-  Panel,
   PanelWaiting,
   PEOPLE_FLOOR,
-  Quiet,
-  Scatter,
-  Section,
-  Series,
   shareHead,
   SMALL,
-  useNarrowed,
   useOpen,
   useOwnCountry,
   useRemoveCountry,
-  useSet,
 } from "../../panel";
-import type { Axis, Column, Curves } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Axis, Curves } from "@/components/panel/scale";
 import {
   LOCATION_RANKS,
   POP_TYPES,

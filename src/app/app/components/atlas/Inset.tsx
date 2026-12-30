@@ -4,7 +4,6 @@ import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { atlasIconButton, atlasTextButton } from "./buttons";
 import { INSET_MIN, setInsetWidth, useInsetMax, useInsetWidth } from "./insetWidth";
-import { setActions, usePanelSet } from "@/components/panel/set";
 import { Chevron } from "./Menu";
 import { usePlateKey } from "./plateKey";
 import { usePlateLayout } from "./plateLayout";
@@ -56,6 +55,7 @@ export function Inset({
   path,
   filter,
   onBack,
+  onEscape,
   onSheetHeight,
   children,
 }: {
@@ -71,6 +71,8 @@ export function Inset({
   filter?: React.ReactNode;
   /** One level up the path. Absent at the root. */
   onBack?: () => void;
+  /** Esc goes to what the inset holds first. Says whether that took it, as a narrowed chart does. */
+  onEscape: () => boolean;
   /** A phone's sheet reports how much of the plate it covers. */
   onSheetHeight: (height: number) => void;
   children: React.ReactNode;
@@ -92,13 +94,14 @@ export function Inset({
   const focusNext = useRef<"open" | "collapse" | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // Esc lets go of what a chart narrowed, then undoes. Without a step to undo it
+  // Esc goes to the contents, then undoes. Without a step to undo it
   // goes up the path, and at the root it collapses the inset.
   const undo = useUndo();
   usePlateKey(ref, (event) => {
     if (event.key !== "Escape") return;
-    if (usePanelSet.getState().narrowed) setActions.clear();
-    else if (undo?.canUndo) undo.undo();
+    if (onEscape()) {
+      // What is in the inset took it.
+    } else if (undo?.canUndo) undo.undo();
     else if (onBack) {
       undo?.skip();
       onBack();

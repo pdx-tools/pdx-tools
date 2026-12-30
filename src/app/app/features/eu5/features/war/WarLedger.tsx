@@ -1,16 +1,11 @@
 import { yearOf } from "@/lib/gameDate";
 import type { War } from "@/wasm/wasm_eu5";
-import {
-  change,
-  CountryFlag,
-  CountryName,
-  Facts,
-  figure,
-  Ledger,
-  Quiet,
-  Section,
-} from "../../panel";
-import type { Fact, LedgerSide } from "../../panel";
+import { Facts, Ledger } from "@/components/panel/Facts";
+import { Section } from "@/components/panel/Panel";
+import { change, figure } from "@/components/panel/forms";
+import { Quiet } from "@/components/panel/names";
+import { CountryFlag, CountryName } from "../../panel";
+import type { Fact, LedgerSide } from "@/components/panel/Facts";
 import type { Tables } from "../../tables";
 import { namedCountries, sidesOf, warYears } from "./figures";
 import type { SideView } from "./figures";

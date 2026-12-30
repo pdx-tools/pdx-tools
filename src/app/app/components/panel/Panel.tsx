@@ -60,13 +60,13 @@ function TabWord({ children }: { children: string }) {
 
 /** Every figure is of the save's date. While the map shows another, the panel says so, where that moves nothing. */
 function Stamp() {
-  const { isLive, saveDate } = usePanelHost();
+  const { figuresDate } = usePanelHost();
   return (
     // It stays mounted, so that it is announced.
     <span role="status" className="ml-auto shrink-0 pl-3 text-ink-2">
-      {!isLive && (
+      {figuresDate && (
         <>
-          at <span className="font-game-num tabular-nums">{formatPlateDate(saveDate)}</span>
+          at <span className="font-game-num tabular-nums">{formatPlateDate(figuresDate)}</span>
         </>
       )}
     </span>

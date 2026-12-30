@@ -1,4 +1,4 @@
-import type { Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 
 /** What land has, of a location or of several. Money is ducats a month. */
 export interface Land {

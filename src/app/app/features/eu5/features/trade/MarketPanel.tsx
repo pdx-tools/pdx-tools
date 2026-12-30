@@ -1,21 +1,18 @@
 import { useMemo } from "react";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Panel, Waiting } from "@/components/panel/Panel";
+import { NameLink, Swatch } from "@/components/panel/names";
+import { useSet } from "@/components/panel/set";
 import {
-  Columns,
   countryColumn,
-  DataTable,
   goodColumn,
   goodText,
   locationColumn,
-  NameLink,
   ownerColumn,
-  Panel,
   PanelWaiting,
-  Swatch,
   useOpen,
-  useSet,
-  Waiting,
 } from "../../panel";
-import type { Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { NONE, POP_TYPES, popGroups, rankOf, useTables } from "../../tables";
 import type { PopGroup, Tables } from "../../tables";
 import { goodsOf, inTurn, leaders } from "./figures";

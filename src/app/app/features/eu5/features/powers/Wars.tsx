@@ -1,15 +1,10 @@
 import { useMemo } from "react";
-import {
-  countryText,
-  DataTable,
-  figure,
-  CountryCell,
-  ownerName,
-  Stacks,
-  useOpen,
-  useSet,
-} from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Stacks } from "@/components/panel/Panel";
+import { figure } from "@/components/panel/forms";
+import { useSet } from "@/components/panel/set";
+import { countryText, CountryCell, ownerName, useOpen } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import type { Tables } from "../../tables";
 import { WarLedger, warPage, warYears } from "../war";
 import type { OwnWar } from "../war";

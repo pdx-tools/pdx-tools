@@ -1,5 +1,5 @@
 import { powerColumn } from "../../panel";
-import type { Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import type { Tables } from "../../tables";
 import type { Power } from "./figures";
 

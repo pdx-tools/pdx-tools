@@ -1,5 +1,8 @@
 import { useMemo } from "react";
-import { Columns, CountryCell, DataTable, ownerName, useSet, Waiting } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Waiting } from "@/components/panel/Panel";
+import { useSet } from "@/components/panel/set";
+import { CountryCell, ownerName } from "../../panel";
 import { useTables } from "../../tables";
 import type { Tables } from "../../tables";
 import { buildingKinds } from "../country/figures";

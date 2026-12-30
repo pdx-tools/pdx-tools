@@ -2,15 +2,19 @@ import { useLayoutEffect } from "react";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { usePanelHost } from "./host";
-import type { PanelCommands } from "./host";
+import type { PanelPaint } from "./host";
 import type { Area } from "./marks";
 import { LAST_SET, SET_BEFORE, useLeftState } from "./nav";
 
-/**
- * What a row or a mark is about, as its game calls it. Every game has "country", whose rows can
- * join the selection and stay narrowed through a change of the map mode.
- */
-export type SubjectKind = string;
+/** What a row or a mark can be about, in any game, and what several of them are called */
+export const PLURALS = {
+  /** Its rows can join the selection, and stay narrowed through a change of the map mode. */
+  country: "countries",
+  location: "locations",
+  market: "markets",
+  good: "goods",
+} as const;
+export type SubjectKind = keyof typeof PLURALS;
 
 /** A subject by its row in the table of its kind */
 export interface SubjectRow {
@@ -79,10 +83,12 @@ export const setActions = {
     anchor = chart;
     narrowInPlace(narrowed);
   },
-  /** `part` is what the reader pressed, if it is not the chart. */
-  clear(part: Element | null = null) {
+  /** `part` is what the reader pressed, if it is not the chart. Says whether anything was narrowed. */
+  clear(part: Element | null = null): boolean {
     anchor = part ?? anchor;
-    if (usePanelSet.getState().narrowed) narrowInPlace(null);
+    const isNarrowed = usePanelSet.getState().narrowed !== null;
+    if (isNarrowed) narrowInPlace(null);
+    return isNarrowed;
   },
 };
 
@@ -118,7 +124,7 @@ export function keptNarrowed(
  * Back and the way back from another tab find it as it was.
  */
 export function useSet(kind: PanelSet["kind"], subject: string | number) {
-  const revision = usePanelHost().selectionRevision;
+  const revision = usePanelHost().selection?.landRevision;
   const left = useLeftState<PanelSet>(`set ${kind} ${subject}`, String(revision));
   const last = useLeftState<PanelSet>(LAST_SET, String(revision));
   const before = useLeftState<PanelSet>(SET_BEFORE, String(revision));
@@ -149,12 +155,12 @@ export function useSet(kind: PanelSet["kind"], subject: string | number) {
  * Lights and paints on the map what the set has, from now until the function
  * that it gives back, which leaves neither.
  */
-export function followSet({ highlight, narrow }: PanelCommands): () => void {
+export function followSet({ highlight, narrow }: PanelPaint): () => void {
   const update = (set: PanelSet, before: PanelSet) => {
     const { kind, narrowed, lit } = set;
     if (narrowed !== before.narrowed)
-      narrow(kind !== null && narrowed ? { kind, rows: narrowed.rows } : null);
-    if (lit !== before.lit) highlight(lit);
+      narrow?.(kind !== null && narrowed ? { kind, rows: narrowed.rows } : null);
+    if (lit !== before.lit) highlight?.(lit);
   };
   // The page can have found a set as it was left before the map is there to show it.
   update(usePanelSet.getState(), EMPTY);

@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import type { WasmCameraView } from "@/wasm/wasm_pdx_map";
 import { check } from "@/lib/isPresent";
 import { usePanelHost } from "./host";
-import type { PanelHost } from "./host";
+import type { PanelSelection } from "./host";
 import type { SubjectRow } from "./set";
 
 /** One page of the inset's path, with the state in which Back finds it. */
@@ -44,7 +44,7 @@ const step = (opened: Page | null, kept?: Record<string, unknown>): Step => ({
 export interface Page {
   subject: SubjectRow;
   name: string;
-  /** What the map outlines while the page shows, and goes to as it opens; null for none */
+  /** Its land on the map, which the game shows; null for none */
   land: SubjectRow | null;
   /** The page that holds this one, where the way here can have passed it by: the market of a good */
   within?: Page;
@@ -74,7 +74,7 @@ interface PanelNav {
   /** The next selection is one to compare: a single country in it is not `picked`. */
   compare: () => void;
   /** The subject whose page the selection opens, if that is not one to compare */
-  picked: PanelHost["picked"];
+  picked: PanelSelection["picked"];
   /** Leaves `length` opened pages, and `next` on them; 0 is the root. */
   popTo: (length: number, next?: Page) => void;
   trail: Trail;
@@ -97,8 +97,8 @@ export const usePanelNav = () => check(useContext(NavContext), "Missing PanelPro
  * change of the map mode alone, it gets the set of the panel before it.
  */
 export function PathProvider({ children }: { children: ReactNode }) {
-  const host = usePanelHost();
-  const { save, userSelectionRevision: revision, mapMode, scope, commands } = host;
+  const { save, selection, root: base, camera } = usePanelHost();
+  const revision = selection?.revision ?? 0;
   // The selections that a panel made in a row, up to the one that the worker still owes. Each save
   // counts its revisions from 0.
   const [compared, setCompared] = useState<{
@@ -108,12 +108,9 @@ export function PathProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const isCompared =
     compared?.save === save && compared.from <= revision && revision <= compared.to;
-  const picked = isCompared ? null : host.picked;
-  const root = picked
-    ? `${picked.kind} ${picked.key}`
-    : scope === "players"
-      ? `players ${mapMode}`
-      : mapMode;
+  const picked = isCompared ? null : (selection?.picked ?? null);
+  const { kind, key } = picked ?? base;
+  const root = `${kind} ${key}`;
   const [tabs] = useState(() => new Map<string, string>());
   const [state, setState] = useState(() => ({ save, revision, root, steps: [step(null)] }));
   let { steps } = state;
@@ -132,22 +129,22 @@ export function PathProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback(
     (opened: Page, kept: Record<string, unknown>) => {
-      const view = commands.mapView();
+      const view = camera?.mapView();
       setState((s) => ({ ...s, steps: [...s.steps, { ...step(opened, kept), view }] }));
     },
-    [commands],
+    [camera],
   );
   const popTo = useCallback(
     (length: number, next?: Page) => {
       if (!next && length === steps.length - 1) return;
       const left = steps.at(length + 1)?.view;
-      if (next === undefined) void left?.then(commands.returnToView);
+      if (next === undefined) void left?.then(camera?.returnToView);
       setState((s) => ({
         ...s,
         steps: [...s.steps.slice(0, length + 1), ...(next ? [{ ...step(next), view: left }] : [])],
       }));
     },
-    [commands, steps],
+    [camera, steps],
   );
   const trail = useMemo(() => ({ steps, root, isCompared }), [steps, root, isCompared]);
   const follow = useCallback(
@@ -158,8 +155,6 @@ export function PathProvider({ children }: { children: ReactNode }) {
     [save, revision],
   );
   const top = steps[steps.length - 1];
-  const land = top.opened?.land ?? null;
-  useEffect(() => commands.outline(land), [commands, land]);
   const nav = useMemo<PanelNav>(
     () => ({
       path: steps.flatMap(({ opened }) => opened ?? []),
@@ -208,9 +203,9 @@ export function useTab(tabs: readonly string[]) {
   const last = useContext(TabsContext);
   const opened = useContext(StepContext)?.opened;
   const { picked } = usePanelNav();
-  const { mapMode } = usePanelHost();
+  const { root } = usePanelHost();
   // The same page can stand at the root and be opened from a row.
-  const kind = opened?.subject.kind ?? picked?.kind ?? mapMode;
+  const kind = opened?.subject.kind ?? picked?.kind ?? root.kind;
   const [chosen, setChosen] = useKept("tab", last?.get(kind) ?? tabs[0]);
   const choose = (tab: string) => {
     last?.set(kind, tab);
@@ -283,12 +278,12 @@ export function useArrival<T extends HTMLElement>() {
 }
 
 /**
- * Opens a page over the one that shows, and brings its land into view. `state` is what the
+ * Opens a page over the one that shows. A game that then moves the map does so after it, as Back
+ * returns to where the map is now. `state` is what the
  * page's `useKept` finds, for a row that is about one part of it.
  */
 export function useOpenPage() {
   const { push } = usePanelNav();
-  const { commands } = usePanelHost();
   const kept = useContext(StepContext)?.kept;
   return useCallback(
     (page: Page, state?: Record<string, unknown>) => {
@@ -299,9 +294,8 @@ export function useOpenPage() {
         kept?.set(FOCUS, { at, ...describe(from) } satisfies Opener);
       } else kept?.delete(FOCUS);
       push(page, { ...state, ...(byKey && { [FOCUS]: HEAD }) });
-      if (page.land) commands.jumpTo(page.land);
     },
-    [push, commands, kept],
+    [push, kept],
   );
 }
 
@@ -316,26 +310,26 @@ export const isAdding = ({ shiftKey, ctrlKey, metaKey }: Modifiers) =>
   shiftKey || ctrlKey || metaKey;
 
 /**
- * Adds a country to the user's selection, and says whether the subject was one. Also a first
- * country then stands in the panel of the map mode, for others to join it.
+ * Adds a country to the user's selection. False for what cannot join one, as in a game that
+ * selects one thing at a time; the caller then opens its page. Also a first country stands in the
+ * panel of the map mode, for others to join it.
  */
 export function useAdd() {
-  const { commands, scope } = usePanelHost();
+  const countries = usePanelHost().selection?.countries;
   const { compare } = usePanelNav();
   return (subject: SubjectRow | undefined): boolean => {
-    if (subject?.kind !== "country") return false;
-    // The players are all there already, so the first country leaves them.
-    if (commands.changeFilter(scope === "players" ? "replace" : "add", subject.row)) compare();
+    if (subject?.kind !== "country" || !countries) return false;
+    if (countries.add(subject.row)) compare();
     return true;
   };
 }
 
 /** Takes the country of a row out of the filter. A last country stays in the panel that shows. */
 export function useRemove() {
-  const { commands } = usePanelHost();
+  const countries = usePanelHost().selection?.countries;
   const { compare } = usePanelNav();
   return (row: number) => {
-    if (commands.changeFilter("remove", row)) compare();
+    if (countries?.remove(row)) compare();
   };
 }
 

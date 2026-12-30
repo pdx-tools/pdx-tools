@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
-import type { PanelHost } from "@/components/panel/host";
+import type { PanelCamera, PanelHost, PanelPaint, PanelSelection } from "@/components/panel/host";
+import { usePanelNav } from "@/components/panel/nav";
 import { PanelProvider } from "@/components/panel/PanelProvider";
 import type { ActiveProfileIdentity } from "@/wasm/wasm_eu5";
 import {
@@ -14,9 +15,7 @@ import {
   useEu5UserSelectionRevision,
 } from "../store";
 import { useTablesOrError } from "../tables/useTables";
-import { useJumpToEntity } from "../useJumpToEntity";
-import { PanelMapContext, panelMap } from "./map";
-import { SUBJECTS } from "./scope";
+import { isLandKind, PanelMapContext, panelMap, usePanelMap } from "./map";
 
 const NEEDED = ["countries", "locations", "trade"] as const;
 
@@ -42,10 +41,9 @@ export function Eu5PanelProvider({ children }: { children: ReactNode }) {
   // A closed inset has no pages, so a save that opens with it reads nothing yet.
   const { tables } = useTablesOrError(...(isOpen ? NEEDED : []));
   const map = useMemo(() => (isOpen && tables ? panelMap(tables) : null), [isOpen, tables]);
-  const jumpTo = useJumpToEntity();
 
-  const commands = useMemo((): PanelHost["commands"] => {
-    const { commands, trigger } = engine;
+  const paint = useMemo((): PanelPaint => {
+    const { commands } = engine;
     return {
       highlight(subject) {
         const target = subject && map?.target(subject);
@@ -53,63 +51,79 @@ export function Eu5PanelProvider({ children }: { children: ReactNode }) {
         else if (map) void commands.clearMapHoverHighlight();
       },
       narrow(part) {
-        if (map) void commands.narrowMap(part && map.land(part.kind, part.rows));
+        if (!map) return;
+        if (!part) void commands.narrowMap(null);
+        else if (isLandKind(part.kind)) void commands.narrowMap(map.land(part.kind, part.rows));
       },
-      outline(subject) {
-        // The land of the open page stays outlined while the inset is closed.
-        if (subject && !map) return;
-        void commands.outline((subject && map?.target(subject)) ?? null);
-      },
-      changeFilter(change, row) {
-        const part = map?.countryPart(row);
-        if (part) void commands.changeFilter(change, part);
-        return part !== undefined;
-      },
-      jumpTo(subject) {
-        const anchor = map?.anchor(subject);
-        if (anchor !== undefined) jumpTo(anchor);
-      },
-      mapView: () => trigger.mapView(),
-      returnToView: (view) => void trigger.returnToView(view),
     };
-  }, [engine, map, jumpTo]);
+  }, [engine, map]);
 
+  const camera = useMemo(
+    (): PanelCamera => ({
+      mapView: () => engine.trigger.mapView(),
+      returnToView: (view) => void engine.trigger.returnToView(view),
+    }),
+    [engine],
+  );
+
+  const revision = useEu5UserSelectionRevision();
+  const landRevision = useEu5SelectionRevision();
+  const state = useEu5SelectionState();
+  const isEmpty = state?.isEmpty ?? true;
+  const isPlayers = !isEmpty && state?.isPlayers === true;
+  const activeProfile = state?.activeProfile;
+  const selection = useMemo((): PanelSelection => {
+    const change = (by: "replace" | "add" | "remove", row: number) => {
+      const part = map?.countryPart(row);
+      if (part) void engine.commands.changeFilter(by, part);
+      return part !== undefined;
+    };
+    return {
+      revision,
+      landRevision,
+      picked: activeProfile ? { kind: activeProfile.kind, key: keyOf(activeProfile) } : null,
+      countries: {
+        isEmpty: isEmpty || isPlayers,
+        // The players are all there already, so the first country leaves them.
+        add: (row) => change(isPlayers ? "replace" : "add", row),
+        remove: (row) => change("remove", row),
+      },
+    };
+  }, [engine, map, revision, landRevision, activeProfile, isEmpty, isPlayers]);
+
+  const mapMode = useEu5MapMode();
   const saveDate = useEu5SaveDate();
   const isLive = useEu5TimelineLive();
-  const mapMode = useEu5MapMode();
-  const selectionRevision = useEu5SelectionRevision();
-  const userSelectionRevision = useEu5UserSelectionRevision();
-  const selection = useEu5SelectionState();
   const host = useMemo(
     (): PanelHost => ({
       save: engine,
-      saveDate,
-      isLive,
-      mapMode,
-      selectionRevision,
-      userSelectionRevision,
-      picked: selection?.activeProfile
-        ? { kind: selection.activeProfile.kind, key: keyOf(selection.activeProfile) }
-        : null,
-      scope:
-        !selection || selection.isEmpty ? "world" : selection.isPlayers ? "players" : "selection",
-      plurals: SUBJECTS,
-      commands,
-    }),
-    [
-      engine,
-      saveDate,
-      isLive,
-      mapMode,
-      selectionRevision,
-      userSelectionRevision,
+      root: { kind: mapMode, key: isPlayers ? "players" : undefined },
       selection,
-      commands,
-    ],
+      figuresDate: isLive ? undefined : saveDate,
+      paint,
+      camera,
+    }),
+    [engine, mapMode, isPlayers, selection, isLive, saveDate, paint, camera],
   );
   return (
     <PanelMapContext value={map}>
-      <PanelProvider host={host}>{children}</PanelProvider>
+      <PanelProvider host={host}>
+        <PageOutline />
+        {children}
+      </PanelProvider>
     </PanelMapContext>
   );
+}
+
+/** Outlines the land of the opened page on the map. */
+function PageOutline() {
+  const { commands } = useEu5Engine();
+  const map = usePanelMap();
+  const land = usePanelNav().path.at(-1)?.land ?? null;
+  useEffect(() => {
+    // The land of the open page stays outlined while the inset is closed.
+    if (land && !map) return;
+    void commands.outline((land && map?.target(land)) ?? null);
+  }, [commands, map, land]);
+  return null;
 }

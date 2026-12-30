@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { Scatter, useOpen } from "../../panel";
-import type { Axis } from "../../panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { useOpen } from "../../panel";
+import type { Axis } from "@/components/panel/scale";
 import type { Tables } from "../../tables";
 
 type Place = { row: number };

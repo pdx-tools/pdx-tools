@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import type { OverlayTable } from "@/wasm/wasm_eu5";
 import { useEu5Engine, useEu5MapMode } from "../../store";
-import { usePanelNav } from "../../panel";
+import { usePanelNav } from "@/components/panel/nav";
 import type { Trader, TradeModel } from "./figures";
 
 type Rgb = [number, number, number];

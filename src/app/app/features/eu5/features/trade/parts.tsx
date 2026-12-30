@@ -1,7 +1,10 @@
 import { useMemo } from "react";
 import type { MarketRef } from "@/wasm/wasm_eu5";
-import { figure, marketColumn, NameLink, Swatch, useOpen } from "../../panel";
-import type { Column, Total } from "../../panel";
+import { figure } from "@/components/panel/forms";
+import { NameLink, Swatch } from "@/components/panel/names";
+import { marketColumn, useOpen } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Total } from "@/components/panel/Panel";
 import { Eu5Icon } from "../../components/icons/Eu5Icon";
 import { useScope, useTables } from "../../tables";
 import { tradeModel } from "./figures";

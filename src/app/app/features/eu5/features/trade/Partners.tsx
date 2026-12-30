@@ -1,6 +1,8 @@
 import { useMemo } from "react";
-import { DataTable, goodText, marketColumn, Waiting } from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Waiting } from "@/components/panel/Panel";
+import { goodText, marketColumn } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { useTables } from "../../tables";
 import type { TradeModel } from "./figures";
 import { goodFlows, partnersOf } from "./flows";

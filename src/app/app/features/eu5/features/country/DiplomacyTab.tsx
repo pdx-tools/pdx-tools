@@ -1,23 +1,15 @@
 import { useMemo } from "react";
 import { yearOf } from "@/lib/gameDate";
 import type { RelationKind, Subject } from "@/wasm/wasm_eu5";
-import {
-  ChartAndTable,
-  Columns,
-  countryColumn,
-  CountryName,
-  countryText,
-  DataTable,
-  Facts,
-  NameLink,
-  NOT_RECORDED,
-  Quiet,
-  Say,
-  useKept,
-  useSet,
-  Waiting,
-} from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Facts } from "@/components/panel/Facts";
+import { ChartAndTable, Columns, Say, Waiting } from "@/components/panel/Panel";
+import { NOT_RECORDED } from "@/components/panel/forms";
+import { NameLink, Quiet } from "@/components/panel/names";
+import { useKept } from "@/components/panel/nav";
+import { useSet } from "@/components/panel/set";
+import { countryColumn, CountryName, countryText } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { useTables } from "../../tables";
 import { CHOSEN_WAR, WarLedger, warYears } from "../war";
 import type { OwnWar } from "../war";

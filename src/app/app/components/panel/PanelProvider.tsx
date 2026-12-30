@@ -7,8 +7,8 @@ import { followSet } from "./set";
 
 /** The panels of one game: their path, and the way of what they light and narrow to its map */
 export function PanelProvider({ host, children }: { host: PanelHost; children: ReactNode }) {
-  const { commands } = host;
-  useEffect(() => followSet(commands), [commands]);
+  const { paint } = host;
+  useEffect(() => followSet(paint), [paint]);
   return (
     <PanelHostContext value={host}>
       <PathProvider>{children}</PathProvider>

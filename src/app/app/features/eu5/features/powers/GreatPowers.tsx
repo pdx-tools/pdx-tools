@@ -1,22 +1,22 @@
 import { useMemo } from "react";
 import { pluralize } from "@/lib/format";
+import { DataTable } from "@/components/panel/DataTable";
+import { ChartAndTable, Panel } from "@/components/panel/Panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { NameLink } from "@/components/panel/names";
+import { axisFloor } from "@/components/panel/scale";
+import { useSet } from "@/components/panel/set";
 import {
-  axisFloor,
-  ChartAndTable,
   countsOf,
-  DataTable,
-  NameLink,
-  Panel,
   PanelWaiting,
   PEOPLE_FLOOR,
-  Scatter,
   SMALL,
   useOpen,
   useOwnCountry,
   useRemoveCountry,
-  useSet,
 } from "../../panel";
-import type { Axis, Column, Curves } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Axis, Curves } from "@/components/panel/scale";
 import { useEu5Engine, useEu5GroupSave, useEu5SelectionState } from "../../store";
 import { byCountry, landOf, showsWorld, useTables, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";

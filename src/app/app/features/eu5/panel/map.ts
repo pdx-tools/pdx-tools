@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
-import type { PanelHost } from "@/components/panel/host";
+import type { PanelSelection } from "@/components/panel/host";
 import type { Page } from "@/components/panel/nav";
-import type { SubjectRow } from "@/components/panel/set";
+import type { SubjectKind, SubjectRow } from "@/components/panel/set";
 import type {
   CountryRef,
   FilterSubjectData,
@@ -11,10 +11,10 @@ import type {
 } from "@/wasm/wasm_eu5";
 
 /** The kinds that have land on the map. A good has none. */
-export type LandKind = "country" | "location" | "market";
+export type LandKind = Extract<SubjectKind, "country" | "location" | "market">;
 export type LandRow = { kind: LandKind; row: number };
 
-const isLandKind = (kind: string): kind is LandKind =>
+export const isLandKind = (kind: SubjectKind): kind is LandKind =>
   kind === "country" || kind === "location" || kind === "market";
 const hasLand = (subject: SubjectRow): subject is LandRow => isLandKind(subject.kind);
 
@@ -24,13 +24,13 @@ export interface PanelMap {
   /** The LocationIdx that shows a subject when it opens */
   anchor: (subject: SubjectRow) => number | undefined;
   /** The LocationIdx of all land of these rows */
-  land: (kind: string, rows: ReadonlySet<number>) => Uint32Array<ArrayBuffer>;
+  land: (kind: LandKind, rows: ReadonlySet<number>) => Uint32Array<ArrayBuffer>;
   page: (subject: LandRow) => Page;
   goodName: (row: number) => string;
   /** The country in a row, as a part of the filter; undefined for one that is gone */
   countryPart: (row: number) => FilterSubjectData | undefined;
   /** The subject that the map or the search picked; null for land that nobody owns or lives on */
-  rowOf: (picked: NonNullable<PanelHost["picked"]>) => LandRow | null;
+  rowOf: (picked: NonNullable<PanelSelection["picked"]>) => LandRow | null;
 }
 
 /** The parts of the tables that name a row and place it on the map */
@@ -99,7 +99,7 @@ export function panelMap({ countries, locations, trade }: MapTables): PanelMap {
           ? countries.refs.findIndex(({ country }) => country.key === key)
           : kind === "market"
             ? trade.markets.findIndex(({ market }) => market.key === key)
-            : locations.location.indexOf(Number(key));
+            : locations.location.indexOf(key);
       return row < 0 ? null : { kind, row };
     },
   };

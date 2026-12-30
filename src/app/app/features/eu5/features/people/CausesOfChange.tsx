@@ -1,15 +1,9 @@
 import { useMemo } from "react";
-import {
-  countryHead,
-  firstRows,
-  ofSubjects,
-  scopeName,
-  ShadedGrid,
-  useNarrowed,
-  useOpen,
-  Waiting,
-} from "../../panel";
-import type { Head } from "../../panel";
+import { Waiting } from "@/components/panel/Panel";
+import { ShadedGrid } from "@/components/panel/ShadedGrid";
+import { useNarrowed } from "@/components/panel/set";
+import { countryHead, firstRows, ofSubjects, scopeName, useOpen } from "../../panel";
+import type { Head } from "@/components/panel/ShadedGrid";
 import { byCountry, NONE, useTables } from "../../tables";
 import type { Tables } from "../../tables";
 import { CAUSES, changeBy, foldCauses } from "./causes";

@@ -1,23 +1,22 @@
 import { useMemo } from "react";
 import { BreakdownHistory } from "../../history/BreakdownHistory";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Panel } from "@/components/panel/Panel";
+import { Strip } from "@/components/panel/Strip";
+import { Swatch } from "@/components/panel/names";
+import { useNarrowed, useSet } from "@/components/panel/set";
 import {
-  Columns,
   countsOf,
   countryColumn,
-  DataTable,
   firstRows,
-  Panel,
   PanelWaiting,
   shareHead,
-  Strip,
-  Swatch,
-  useNarrowed,
   useOpen,
   useOwnCountry,
   useRemoveCountry,
-  useSet,
 } from "../../panel";
-import type { Axis, Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Axis } from "@/components/panel/scale";
 import { byCountry, showsWorld, useScope, useTables, worldBehind } from "../../tables";
 import type { ReligionRef } from "@/wasm/wasm_eu5";
 import type { Scope, Tables } from "../../tables";

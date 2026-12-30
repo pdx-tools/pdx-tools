@@ -1,6 +1,9 @@
 import { useMemo } from "react";
 import { BreakdownHistory } from "../../history/BreakdownHistory";
-import { Columns, DataTable, ShadedGrid, useSet, Waiting } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Waiting } from "@/components/panel/Panel";
+import { ShadedGrid } from "@/components/panel/ShadedGrid";
+import { useSet } from "@/components/panel/set";
 import { LOCATION_RANKS, POP_TYPES, settlementsOf, useTables } from "../../tables";
 import type { PopGroup } from "../../tables";
 import type { CountryTab } from "./CountryPanel";

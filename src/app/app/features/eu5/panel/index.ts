@@ -1,4 +1,3 @@
-export * from "@/components/panel";
 export {
   countryColumn,
   countryText,

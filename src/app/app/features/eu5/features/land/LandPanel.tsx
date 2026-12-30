@@ -1,28 +1,27 @@
 import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
 import { ModeHistory } from "../../history/ModeHistory";
+import { DataTable } from "@/components/panel/DataTable";
+import { Distribution } from "@/components/panel/Distribution";
+import { Panel, Section } from "@/components/panel/Panel";
+import { ShadedGrid } from "@/components/panel/ShadedGrid";
+import { median } from "@/components/panel/scale";
+import { useNarrowed, useSet } from "@/components/panel/set";
 import {
   countryColumn,
   countryHead,
-  DataTable,
-  Distribution,
   firstRows,
   locationColumn,
-  median,
   ofSubjects,
   ownerColumn,
-  Panel,
   PanelWaiting,
   countsOf,
   scopeName,
-  Section,
-  ShadedGrid,
-  useNarrowed,
   useOpen,
   useOwnCountry,
-  useSet,
 } from "../../panel";
-import type { Column, Head } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Head } from "@/components/panel/ShadedGrid";
 import { showsWorld, useScope, useTables, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { lost } from "./measures";

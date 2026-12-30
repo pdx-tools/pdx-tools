@@ -25,7 +25,7 @@ vi.mock("./useCampaignSeries", () => ({
 vi.mock("../store", () => ({ useEu5PlaythroughName: () => "Campaign" }));
 vi.mock("../components/flags/Eu5Flag", () => ({ Eu5Flag: () => null }));
 vi.mock("../components/icons/Eu5Icon", () => ({ Eu5Icon: () => null }));
-vi.mock("../panel/MarkPlot", async (original) => ({
+vi.mock("@/components/panel/MarkPlot", async (original) => ({
   ...(await original<object>()),
   nameWidth: (text: string) => text.length * 6,
 }));

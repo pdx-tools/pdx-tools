@@ -1,31 +1,30 @@
 import { useCallback, useMemo } from "react";
 import { BreakdownHistory } from "../../history/BreakdownHistory";
 import { ModeHistory } from "../../history/ModeHistory";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Panel } from "@/components/panel/Panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { median } from "@/components/panel/scale";
+import { useNarrowed, useSet } from "@/components/panel/set";
 import {
-  Columns,
   countOf,
   countryColumn,
-  DataTable,
   firstRows,
   goodColumn,
   goodText,
   locationColumn,
-  median,
   ofSubjects,
   ownerColumn,
-  Panel,
   PanelWaiting,
   PEOPLE_FLOOR,
-  Scatter,
   countsOf,
   SMALL,
-  useNarrowed,
   useOpen,
   useOwnCountry,
   useRemoveCountry,
-  useSet,
 } from "../../panel";
-import type { Axis, Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Axis } from "@/components/panel/scale";
 import { byCountry, landOf, NONE, rowsIn, showsWorld, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { inTurn, leaders } from "./figures";

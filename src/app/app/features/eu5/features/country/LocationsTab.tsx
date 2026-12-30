@@ -1,15 +1,10 @@
 import { useMemo } from "react";
 import { yearOf } from "@/lib/gameDate";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import {
-  Columns,
-  CountryCell,
-  DataTable,
-  ownerName,
-  useNarrowed,
-  useSet,
-  Waiting,
-} from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Waiting } from "@/components/panel/Panel";
+import { useNarrowed, useSet } from "@/components/panel/set";
+import { CountryCell, ownerName } from "../../panel";
 import { useEu5MapMode, useEu5Timeline } from "../../store";
 import { NONE, UNKNOWN, useTables } from "../../tables";
 import type { TableName, Tables } from "../../tables";

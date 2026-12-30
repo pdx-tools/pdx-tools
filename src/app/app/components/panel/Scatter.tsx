@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
 import { figure, tick } from "./forms";
-import { usePanelHost } from "./host";
 import { MarkPlot } from "./MarkPlot";
+import { PLURALS } from "./set";
 import type { Count, PlotMark } from "./MarkPlot";
 import type { Area } from "./marks";
 import {
@@ -166,7 +166,7 @@ export function Scatter<R extends { row: number }>({
   missing,
   only,
 }: ScatterProps<R>) {
-  const noun = usePanelHost().plurals[subject];
+  const noun = PLURALS[subject];
 
   // The far places of a country are its pattern; its axes know where to start.
   const { x, y, axes } = useMemo(() => {

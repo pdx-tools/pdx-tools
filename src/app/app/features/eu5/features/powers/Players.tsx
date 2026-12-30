@@ -1,18 +1,11 @@
 import { useMemo } from "react";
 import { dayNumber, startOfYear } from "@/lib/gameDate";
-import {
-  Change,
-  Columns,
-  countOf,
-  DataTable,
-  Panel,
-  PanelWaiting,
-  CountryCell,
-  ownerName,
-  useRemoveCountry,
-  useSet,
-} from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Change } from "@/components/panel/Facts";
+import { Columns, Panel } from "@/components/panel/Panel";
+import { useSet } from "@/components/panel/set";
+import { countOf, PanelWaiting, CountryCell, ownerName, useRemoveCountry } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { useEu5SaveDate, useEu5Timeline } from "../../store";
 import {
   landMoves,

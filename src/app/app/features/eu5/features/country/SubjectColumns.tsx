@@ -3,16 +3,11 @@ import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { formatInt } from "@/lib/format";
 import type { Subject } from "@/wasm/wasm_eu5";
-import {
-  besideTable,
-  figure,
-  ReadLine,
-  setActions,
-  useLitRow,
-  useOpen,
-  usePanelHost,
-  usePlace,
-} from "../../panel";
+import { besideTable, ReadLine, usePlace } from "@/components/panel/MarkPlot";
+import { figure } from "@/components/panel/forms";
+import { usePanelHost } from "@/components/panel/host";
+import { setActions, useLitRow } from "@/components/panel/set";
+import { useOpen } from "../../panel";
 import type { World } from "./parts";
 
 /** Of the highest column, in px */
@@ -82,7 +77,7 @@ export function SubjectColumns({
   blocks: ReturnType<typeof subjectBlocks>;
 }) {
   const open = useOpen();
-  const { commands } = usePanelHost();
+  const { paint } = usePanelHost();
   const field = useRef<HTMLDivElement>(null);
   const width = usePlace(field)?.width ?? 0;
   const litRow = useLitRow("country");
@@ -103,9 +98,9 @@ export function SubjectColumns({
   // The outline of one country is hard to find among the colors of all.
   useEffect(() => {
     const rows = new Set(parts.slice(first, last).map(({ row }) => row));
-    commands.narrow(rows.size > 0 ? { kind: "country", rows } : null);
-  }, [commands, parts, first, last]);
-  useEffect(() => () => commands.narrow(null), [commands]);
+    paint.narrow?.(rows.size > 0 ? { kind: "country", rows } : null);
+  }, [paint, parts, first, last]);
+  useEffect(() => () => paint.narrow?.(null), [paint]);
 
   const light = (from: number | null) => {
     setOnOthers(from !== null && from === named);

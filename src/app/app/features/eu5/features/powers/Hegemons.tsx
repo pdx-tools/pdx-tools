@@ -2,8 +2,9 @@ import { useMemo } from "react";
 import { cx } from "class-variance-authority";
 import { yearOf } from "@/lib/gameDate";
 import type { Hegemon, HegemonKind } from "@/wasm/wasm_eu5";
-import { CountryCell, DataTable, ownerName } from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { CountryCell, ownerName } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import type { Tables } from "../../tables";
 
 const KINDS: Record<HegemonKind, string> = {

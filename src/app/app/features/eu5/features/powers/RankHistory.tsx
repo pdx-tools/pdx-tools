@@ -7,17 +7,11 @@ import type { PickerItem } from "../../history/HistoryPicker";
 import { COMPARE_METRICS } from "../../history/measures";
 import { useCampaignQuery, useCampaignSaves } from "../../history/useCampaignSeries";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
-import {
-  Columns,
-  CountryFlag,
-  countryHead,
-  Multiples,
-  Say,
-  Section,
-  useKept,
-  useOpen,
-} from "../../panel";
-import type { SmallChart } from "../../panel";
+import { Columns, Say, Section } from "@/components/panel/Panel";
+import { Multiples } from "@/components/panel/Series";
+import { useKept } from "@/components/panel/nav";
+import { CountryFlag, countryHead, useOpen } from "../../panel";
+import type { SmallChart } from "@/components/panel/Series";
 import type { Tables } from "../../tables";
 import { lastingPowers } from "./figures";
 import type { Power } from "./figures";

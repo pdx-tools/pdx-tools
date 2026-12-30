@@ -1,6 +1,8 @@
 import { useMemo } from "react";
-import { countryHead, ShadedGrid, useOpen, useSet } from "../../panel";
-import type { Head } from "../../panel";
+import { ShadedGrid } from "@/components/panel/ShadedGrid";
+import { useSet } from "@/components/panel/set";
+import { countryHead, useOpen } from "../../panel";
+import type { Head } from "@/components/panel/ShadedGrid";
 import type { Tables } from "../../tables";
 import { TRADE } from "./figures";
 import type { IncomeSources } from "./figures";

@@ -8,7 +8,7 @@ import { dequal } from "@/lib/dequal";
 import { sameDate } from "@/lib/gameDate";
 import type { Eu5DateComponents, LastingFilter, MapMode } from "@/wasm/wasm_eu5";
 import { useMapHistory } from "./history/context";
-import { usePanelNav } from "./panel";
+import { usePanelNav } from "@/components/panel/nav";
 import {
   useEu5Engine,
   useEu5MapMode,

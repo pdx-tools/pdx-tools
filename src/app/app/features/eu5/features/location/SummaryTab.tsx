@@ -1,21 +1,14 @@
 import { useMemo } from "react";
 import { dayNumber, yearOf } from "@/lib/gameDate";
-import {
-  Change,
-  Columns,
-  CountryCell,
-  DataTable,
-  Facts,
-  figure,
-  GoodLink,
-  ownerName,
-  Section,
-  KeyFigures,
-  Swatch,
-  useSet,
-  Waiting,
-} from "../../panel";
-import type { Fact, Form } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Change, Facts, KeyFigures } from "@/components/panel/Facts";
+import { Columns, Section, Waiting } from "@/components/panel/Panel";
+import { figure } from "@/components/panel/forms";
+import { Swatch } from "@/components/panel/names";
+import { useSet } from "@/components/panel/set";
+import { CountryCell, GoodLink, ownerName } from "../../panel";
+import type { Fact } from "@/components/panel/Facts";
+import type { Form } from "@/components/panel/forms";
 import { useEu5Timeline } from "../../store";
 import { GAME_START, NONE, popGroups, rankOf, useTables } from "../../tables";
 import type { Place } from "../country/figures";

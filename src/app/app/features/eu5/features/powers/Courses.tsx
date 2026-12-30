@@ -1,17 +1,12 @@
 import { useMemo } from "react";
 import { cx } from "class-variance-authority";
 import { dayNumber } from "@/lib/gameDate";
-import {
-  CountryFlag,
-  countOf,
-  figure,
-  LineChart,
-  Section,
-  useKept,
-  useOpen,
-  wide,
-} from "../../panel";
-import type { Form } from "../../panel";
+import { LineChart, wide } from "@/components/panel/LineChart";
+import { Section } from "@/components/panel/Panel";
+import { figure } from "@/components/panel/forms";
+import { useKept } from "@/components/panel/nav";
+import { CountryFlag, countOf, useOpen } from "../../panel";
+import type { Form } from "@/components/panel/forms";
 import { useEu5GroupSave, useEu5SaveDate, useEu5Timeline } from "../../store";
 import { landByYear, recordedYears, recordIn, useTables } from "../../tables";
 import type { Tables } from "../../tables";

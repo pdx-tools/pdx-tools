@@ -10,28 +10,26 @@ import { HistoryPicker } from "../../history/HistoryPicker";
 import type { PickerItem } from "../../history/HistoryPicker";
 import { useCampaignQuery, useCampaignSaves } from "../../history/useCampaignSeries";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Panel, Say, Section } from "@/components/panel/Panel";
+import { Multiples } from "@/components/panel/Series";
+import { figure } from "@/components/panel/forms";
+import { Swatch } from "@/components/panel/names";
+import { useKept } from "@/components/panel/nav";
+import { useNarrowed, useSet } from "@/components/panel/set";
 import {
-  Columns,
   countryColumn,
-  DataTable,
-  figure,
   firstRows,
   locationColumn,
-  Multiples,
   ofSubjects,
   ownerColumn,
-  Panel,
   PanelWaiting,
-  Say,
-  Section,
-  Swatch,
-  useKept,
-  useNarrowed,
   useOpen,
   useOwnCountry,
-  useSet,
 } from "../../panel";
-import type { Column, SmallChart, Total } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Total } from "@/components/panel/Panel";
+import type { SmallChart } from "@/components/panel/Series";
 import { byCountry, NONE } from "../../tables";
 import { goodsOf, knowsMakers, mainSource, makersOf, tradersOf } from "./figures";
 import type { Maker, Trader, TradeModel } from "./figures";

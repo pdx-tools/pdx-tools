@@ -1,6 +1,10 @@
 import type { MapMode } from "@/wasm/wasm_eu5";
-import type { Axis, Column, Curves, Form, Total } from "../../panel";
-import { figure, SMALL } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Total } from "@/components/panel/Panel";
+import type { Form } from "@/components/panel/forms";
+import type { Axis, Curves } from "@/components/panel/scale";
+import { figure } from "@/components/panel/forms";
+import { SMALL } from "../../panel";
 import { developmentOf, gap, landColumn, lost } from "./measures";
 import type { CountryRow, LandFigures, LocationRow } from "./rows";
 

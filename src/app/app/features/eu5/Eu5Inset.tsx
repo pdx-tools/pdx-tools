@@ -6,7 +6,10 @@ import { PanelBody } from "@/features/engine/PanelBody";
 import { MAP_MODES } from "./plate/modeConfig";
 import { ErrorCatcher } from "@/features/errors";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import { FilterLine, FilterName, Panel, PanelWaiting, usePanelMap, usePanelNav } from "./panel";
+import { Panel } from "@/components/panel/Panel";
+import { usePanelNav } from "@/components/panel/nav";
+import { setActions } from "@/components/panel/set";
+import { FilterLine, FilterName, PanelWaiting, usePanelMap } from "./panel";
 import { useTables } from "./tables";
 import {
   useEu5Engine,
@@ -126,6 +129,7 @@ export function Eu5Inset() {
         ) : undefined
       }
       onBack={atRoot || onPlayers ? undefined : back}
+      onEscape={() => setActions.clear()}
       onSheetHeight={setSheetHeight}
     >
       {open ? <InsetBody subject={subject} /> : null}

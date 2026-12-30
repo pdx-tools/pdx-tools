@@ -2,20 +2,13 @@ import { useMemo } from "react";
 import { yearOf } from "@/lib/gameDate";
 import { formatInt } from "@/lib/format";
 import type { CountryDetail, ExpenseKind, Person } from "@/wasm/wasm_eu5";
-import {
-  Change,
-  ChartAndTable,
-  CountryName,
-  Facts,
-  figure,
-  Ledger,
-  LocationName,
-  Section,
-  KeyFigures,
-  useSet,
-  Waiting,
-} from "../../panel";
-import type { Fact, Form, LedgerSide, KeyFigure } from "../../panel";
+import { Change, Facts, Ledger, KeyFigures } from "@/components/panel/Facts";
+import { ChartAndTable, Section, Waiting } from "@/components/panel/Panel";
+import { figure } from "@/components/panel/forms";
+import { useSet } from "@/components/panel/set";
+import { CountryName, LocationName } from "../../panel";
+import type { Fact, LedgerSide, KeyFigure } from "@/components/panel/Facts";
+import type { Form } from "@/components/panel/forms";
 import { ESTATES, NONE, rankOf, sumBy, useTables } from "../../tables";
 import type { CountryTab, DetailTab } from "./CountryPanel";
 import { ownLevels } from "./figures";
