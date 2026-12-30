@@ -556,7 +556,12 @@ function Course({
     <g strokeLinejoin="round">
       <polyline points={path} strokeWidth={around} className="stroke-paper-2" />
       {stroke.edge && <polyline points={path} strokeWidth={width + 1} stroke={stroke.edge} />}
-      <polyline points={path} strokeWidth={width} stroke={stroke.color} />
+      {/* Narrower in an edge, which then shows without a heavier line */}
+      <polyline
+        points={path}
+        strokeWidth={stroke.edge ? width - 0.5 : width}
+        stroke={stroke.color}
+      />
     </g>
   );
 }
