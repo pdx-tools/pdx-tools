@@ -490,6 +490,7 @@ impl<'a> AchievementHunter<'a> {
             self.mehmet_ambition(),
             self.tiger_of_mysore(),
             self.pandya_empire(),
+            self.the_animal_kingdom(),
             self.the_third_way(),
             //            self.gothic_invasion(),
         ]
@@ -3029,6 +3030,29 @@ impl<'a> AchievementHunter<'a> {
         };
 
         let desc = "owns the Coromandel region and the Malabar, Mysore, and Rayalaseema areas";
+        result.and(AchievementCondition::new(has_all_provinces, desc));
+        result
+    }
+
+    pub fn the_animal_kingdom(&self) -> AchievementResult {
+        let mut result = AchievementResult::new(176);
+        result.and(self.no_custom_nations());
+        result.and(self.normal_start_date());
+
+        let starter = self.starting_country == "MLB";
+        let desc = "started as Manipur";
+        result.and(AchievementCondition::new(starter, desc));
+
+        let has_all_provinces = if result.completed() {
+            self.all_provs_in_region("bengal_region", |prov, _| {
+                self.owns_or_non_sovereign_subject_of_province(prov)
+                    && prov.religion.as_ref().is_some_and(|x| x == "animism")
+            })
+        } else {
+            false
+        };
+
+        let desc = "player or non-tributary subjects own the Bengal region, all of it Animist";
         result.and(AchievementCondition::new(has_all_provinces, desc));
         result
     }
