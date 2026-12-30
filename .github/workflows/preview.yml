@@ -189,9 +189,10 @@ jobs:
           name: preview-build
           path: src/app/.cloudflare/output
 
-      # Crawlers use up the free plan's CPU limit. Cloudflare's noindex header
-      # on previews does not stop them from requesting pages.
-      - name: Block crawlers
+      # Bots read robots.txt before they request pages. Cloudflare's noindex
+      # header is too late: a bot sees it only after the Worker renders a page.
+      # The Worker refuses known bots that ignore this file.
+      - name: Disallow crawlers
         run: |
           printf 'User-agent: *\nDisallow: /\n' > src/app/.cloudflare/output/v1/workers/default/assets/robots.txt
 
