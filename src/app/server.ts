@@ -12,9 +12,16 @@ const requestHandler = createRequestHandler(
 
 export const app = {
   async fetch(request: Request, env: CloudflareWorkerEnv, ctx: ExecutionContext) {
+    const { hostname, pathname } = new URL(request.url);
+
+    // Only previews use workers.dev. Meta's crawler ignores their robots.txt,
+    // and rendering pages for it exceeds the free plan's CPU limit.
+    if (hostname.endsWith(".workers.dev") && request.cf?.verifiedBotCategory) {
+      return new Response("Previews do not allow bots", { status: 403 });
+    }
+
     // Crawlers still ask for asset paths of the old Next.js site. A 410 tells
     // them that these files are gone permanently.
-    const { pathname } = new URL(request.url);
     if (pathname.startsWith("/_next/")) {
       return new Response(null, { status: 410 });
     }
