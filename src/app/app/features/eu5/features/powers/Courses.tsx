@@ -15,7 +15,8 @@ import type { Form } from "../../panel";
 import { useEu5GroupSave, useEu5SaveDate, useEu5Timeline } from "../../store";
 import { landByYear, recordedYears, recordIn, useTables } from "../../tables";
 import type { Tables } from "../../tables";
-import type { Power } from "./figures";
+import { COLORED, worldCast } from "./figures";
+import type { Power, ValueOf } from "./figures";
 
 const MEASURES = ["Tax base", "Population", "Locations"] as const;
 type Measure = (typeof MEASURES)[number];
@@ -27,57 +28,6 @@ const UNITS: Record<Measure, { unit: string; form: Form }> = {
 
 /** Dates in the chart. Over centuries, a line of every year only shakes. */
 const DATES = 60;
-/** So many are in color. In the world, so many of the largest have a line too. */
-const TOP = 10;
-/** The world's lines, unless more than these are great powers or among the largest now */
-const LINES = 15;
-
-type ValueOf = (row: number, year: number) => number | null;
-
-interface Cast {
-  /** In color */
-  front: readonly Power[];
-  /** In gray */
-  back: readonly Power[];
-}
-
-/**
- * Who has a line in the world's chart, of `rows` in the order of their rank: the great
- * powers, or in a multiplayer save the first players; then who else is large by the
- * measure now, and who was among the largest for most of the years.
- */
-function worldCast(
-  rows: readonly Power[],
-  own: number | null,
-  groupSave: boolean,
-  years: readonly number[],
-  valueOf: ValueOf,
-): Cast {
-  const largestIn = (year: number) =>
-    rows
-      .map((power) => ({ power, value: valueOf(power.row, year) ?? 0 }))
-      .filter(({ value }) => value > 0)
-      .sort((a, b) => b.value - a.value)
-      .slice(0, TOP)
-      .map(({ power }) => power);
-  const front = groupSave
-    ? rows.filter(({ player }) => player !== "").slice(0, TOP)
-    : rows.filter(({ row, isGreatPower }) => isGreatPower || row === own);
-  const now = largestIn(years[years.length - 1]);
-  const back = rows.filter((r) => !front.includes(r) && (r.isGreatPower || now.includes(r)));
-  const times = new Map<Power, number>();
-  for (const year of years)
-    for (const power of largestIn(year)) times.set(power, (times.get(power) ?? 0) + 1);
-  const others = [...times]
-    .filter(([power]) => !front.includes(power) && !back.includes(power))
-    .sort((a, b) => b[1] - a[1])
-    .map(([power]) => power);
-  return {
-    front,
-    back: [...back, ...others.slice(0, Math.max(0, LINES - front.length - back.length))],
-  };
-}
-
 interface CoursesProps {
   /** Countries with land, by rank */
   rows: readonly Power[];
@@ -137,9 +87,9 @@ function Recorded({
     };
   }, [records, rows, land, lastYear]);
 
-  const { lines, named } = useMemo(() => {
+  const { lines, colored } = useMemo(() => {
     const value: ValueOf = (row, year) => valueOf(measure, row, year);
-    const { front, back }: Cast =
+    const { front, back } =
       of === "world"
         ? worldCast(
             // A civil war's side ends with it.
@@ -149,7 +99,7 @@ function Recorded({
             years,
             value,
           )
-        : { front: rows.slice(0, TOP), back: rows.slice(TOP) };
+        : { front: rows.slice(0, COLORED), back: rows.slice(COLORED) };
     const drawn = [...front, ...back].map((power) => ({
       power,
       all: years.map((year) => value(power.row, year)),
@@ -170,7 +120,7 @@ function Recorded({
         values: all.slice(first).map((value, i) => (value ?? 0) / (wholes[first + i] || 1)),
       };
     });
-    return { lines, named: front.map(({ row }) => row) };
+    return { lines, colored: front.map(({ row }) => row) };
   }, [rows, own, of, countries, groupSave, years, valueOf, measure]);
   const at = useMemo(() => years.map((year) => ({ year, month: 1, day: 1 })), [years]);
   if (at.length < 2) return null;
@@ -192,13 +142,13 @@ function Recorded({
           <LineChart
             at={at}
             lines={lines}
-            named={named}
+            colored={colored}
             own={own}
             kind="country"
             form={isShare ? "percent" : form}
             measure={isShare ? "% of all players" : unit}
             others={isShare ? "Other players" : "Other countries"}
-            // In a civil war the game records the people of both sides for each.
+            // Civil wars double the largest populations for a while.
             othersLeave={measure === "Population"}
             read={(row, date) => (
               <Amounts

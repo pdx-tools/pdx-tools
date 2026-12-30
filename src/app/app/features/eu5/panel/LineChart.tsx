@@ -162,7 +162,7 @@ export function LineChart({
   at,
   isMonthly = false,
   lines: courses,
-  named,
+  colored,
   own = null,
   kind,
   form = "percent",
@@ -179,18 +179,18 @@ export function LineChart({
   isMonthly?: boolean;
   lines: readonly Line[];
   /**
-   * The rows with a color, eight goods at most. All of them are named. The largest of the
+   * The rows with a color, eight goods at most. All of them have a name. The largest of the
    * others are too, as far as the height goes, where they have lines.
    */
-  named: readonly number[];
+  colored: readonly number[];
   /** The row whose line stands out */
   own?: number | null;
   kind: RowKind;
   form?: Form;
   measure: string;
-  /** What those without a name are called */
+  /** What those without a color are called */
   others: string;
-  /** Another line can rise out of the plot before the last date, so that it does not press the named ones down. */
+  /** Another line can rise out of the plot before the last date, so that it does not press those in color down. */
   othersLeave?: boolean;
   /**
    * The value that all are measured by. The scale is then a log one, on which half is as
@@ -216,12 +216,12 @@ export function LineChart({
   const strokes = useMemo(
     () =>
       strokesOf(
-        courses.filter(({ row }) => named.includes(row)),
+        courses.filter(({ row }) => colored.includes(row)),
         kind,
         scheme,
         own,
       ),
-    [courses, named, kind, scheme, own],
+    [courses, colored, kind, scheme, own],
   );
   const narrowed = useNarrowed(kind);
   const drawn = useMemo(() => {
@@ -233,7 +233,7 @@ export function LineChart({
     const height = place.height - TOP - BOTTOM;
     let [low, high] = [around ?? 0, around ?? 0];
     for (const { row, values } of courses)
-      for (const value of othersLeave && !named.includes(row) ? values.slice(-1) : values)
+      for (const value of othersLeave && !colored.includes(row) ? values.slice(-1) : values)
         [low, high] = [Math.min(low, value), Math.max(high, value)];
     // Those that set the scale can all be at zero.
     high ||= 1;
@@ -251,8 +251,8 @@ export function LineChart({
         path: points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "),
       };
     });
-    const front = named.flatMap((row) => lines.filter((line) => line.row === row));
-    const others = lines.filter(({ row }) => !named.includes(row));
+    const front = colored.flatMap((row) => lines.filter((line) => line.row === row));
+    const others = lines.filter(({ row }) => !colored.includes(row));
     const room = Math.max(0, Math.floor(height / LINE) - front.length);
     const alsoNamed =
       around === undefined ? others.toSorted((a, b) => lastOf(b) - lastOf(a)).slice(0, room) : [];
@@ -296,7 +296,7 @@ export function LineChart({
       yTicks,
       years,
     };
-  }, [place, measure, courses, named, form, othersLeave, at, last, around]);
+  }, [place, measure, courses, colored, form, othersLeave, at, last, around]);
 
   const light = (row: number | null) => setActions.light(row === null ? null : { kind, row });
 
@@ -371,7 +371,7 @@ export function LineChart({
       <h2 className="sr-only">{title}</h2>
       <div className="mb-1 flex min-h-5 items-center justify-between gap-3">
         <span>{label}</span>
-        {courses.some(({ row }) => !named.includes(row)) && (
+        {courses.some(({ row }) => !colored.includes(row)) && (
           <span className="flex items-center gap-[5px] whitespace-nowrap">
             <span aria-hidden className="w-2 border-t-[1.5px] border-mark" />
             {otherNames}
@@ -555,7 +555,7 @@ export function LineChart({
                     place={{ left: drawn.right + STUB + LEAD, top }}
                     className={cx(
                       lit?.row === row || (!lit && row === own) ? "font-semibold" : faded,
-                      named.includes(row) || lit?.row === row ? "text-ink" : "text-ink-2",
+                      colored.includes(row) || lit?.row === row ? "text-ink" : "text-ink-2",
                     )}
                   >
                     {name}

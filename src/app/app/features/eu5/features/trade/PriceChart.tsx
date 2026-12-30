@@ -104,7 +104,7 @@ export function PriceChart({
       at={chart.at}
       isMonthly
       lines={chart.courses}
-      named={chart.named}
+      colored={chart.named}
       kind="good"
       measure="% of base price"
       others="Other goods"
