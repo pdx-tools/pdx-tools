@@ -119,9 +119,13 @@ const META_KEYS: &[&[u8]] = &[
     b"is_scholar_modifier",
 ];
 
-/// Fields of a block that mixes modifiers with other fields that are known not
-/// to be modifiers. A field that is neither here nor in the vocabulary may be
-/// a modifier that the catalog misses, so the compiler warns about it.
+/// Fields of a block that mixes modifiers with other fields that are not
+/// modifiers. A field that is neither here nor in the vocabulary may be a
+/// modifier that the catalog misses, so the compiler warns about it.
+///
+/// Before you add a field, look for it in the game's
+/// `common/event_modifiers/02_test_modifiers.txt`, which lists most modifiers.
+/// Of these fields it has only `immortal`, a dummy that sets an icon.
 const NOT_MODIFIERS: &[&str] = &[
     "alliance_acceptance",
     "allow_banners",
