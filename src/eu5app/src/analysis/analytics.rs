@@ -30,7 +30,7 @@ pub struct CountryColumns {
     pub tax: Vec<f32>,
     pub effective_development: Vec<f32>,
     pub state_capacity: Vec<f32>,
-    pub births: Vec<f32>,
+    pub natural_growth: Vec<f32>,
     pub rural_population: Vec<f32>,
     pub urban_population: Vec<f32>,
     pub rgo_levels: Vec<f32>,
@@ -48,7 +48,7 @@ campaign_analysis::columns!(rows CountryColumns, "countries" {
     tax,
     effective_development,
     state_capacity,
-    births,
+    natural_growth,
     rural_population,
     urban_population,
     rgo_levels,
@@ -70,7 +70,7 @@ impl CountryColumns {
                 self.effective_development.get(row).copied().map(f64::from)
             }
             CountryMetric::StateCapacity => self.state_capacity.get(row).copied().map(f64::from),
-            CountryMetric::Births => self.births.get(row).copied().map(f64::from),
+            CountryMetric::NaturalGrowth => self.natural_growth.get(row).copied().map(f64::from),
             CountryMetric::RuralPopulation => {
                 self.rural_population.get(row).copied().map(f64::from)
             }
@@ -99,7 +99,7 @@ impl CountryColumns {
             CountryMetric::Tax => sum_f32(&self.tax),
             CountryMetric::EffectiveDevelopment => sum_f32(&self.effective_development),
             CountryMetric::StateCapacity => sum_f32(&self.state_capacity),
-            CountryMetric::Births => sum_f32(&self.births),
+            CountryMetric::NaturalGrowth => sum_f32(&self.natural_growth),
             CountryMetric::RuralPopulation => sum_f32(&self.rural_population),
             CountryMetric::UrbanPopulation => sum_f32(&self.urban_population),
             CountryMetric::RgoLevels => sum_f32(&self.rgo_levels),
@@ -119,7 +119,7 @@ impl CountryColumns {
             &self.tax,
             &self.effective_development,
             &self.state_capacity,
-            &self.births,
+            &self.natural_growth,
             &self.rural_population,
             &self.urban_population,
             &self.rgo_levels,
@@ -551,7 +551,7 @@ struct CountryAccumulator<'a> {
     tax: f64,
     effective_development: f64,
     state_capacity: f64,
-    births: f64,
+    natural_growth: f64,
     rural_population: f64,
     urban_population: f64,
     rgo_levels: f64,
@@ -676,8 +676,8 @@ impl Analytics {
             total.tax += finite(location.tax).unwrap_or(0.0);
             total.effective_development += effective;
             total.state_capacity += finite(pop * effective).unwrap_or(0.0);
-            total.births +=
-                finite(crate::population::location_yearly_births(location)).unwrap_or(0.0);
+            total.natural_growth +=
+                finite(crate::population::location_natural_change(location)).unwrap_or(0.0);
             match location.rank {
                 LocationRank::RuralSettlement => total.rural_population += pop,
                 LocationRank::Town | LocationRank::City | LocationRank::Megalopolis => {
@@ -738,7 +738,7 @@ impl Analytics {
         let mut tax = Vec::with_capacity(country_count);
         let mut effective_development = Vec::with_capacity(country_count);
         let mut state_capacity = Vec::with_capacity(country_count);
-        let mut births = Vec::with_capacity(country_count);
+        let mut natural_growth = Vec::with_capacity(country_count);
         let mut rural_population = Vec::with_capacity(country_count);
         let mut urban_population = Vec::with_capacity(country_count);
         let mut rgo_levels = Vec::with_capacity(country_count);
@@ -756,7 +756,7 @@ impl Analytics {
             tax.push(finite_f32(acc.tax).unwrap_or(0.0));
             effective_development.push(finite_f32(acc.effective_development).unwrap_or(0.0));
             state_capacity.push(finite_f32(acc.state_capacity).unwrap_or(0.0));
-            births.push(finite_f32(acc.births).unwrap_or(0.0));
+            natural_growth.push(finite_f32(acc.natural_growth).unwrap_or(0.0));
             rural_population.push(finite_f32(acc.rural_population).unwrap_or(0.0));
             urban_population.push(finite_f32(acc.urban_population).unwrap_or(0.0));
             rgo_levels.push(finite_f32(acc.rgo_levels).unwrap_or(0.0));
@@ -777,7 +777,7 @@ impl Analytics {
                 tax,
                 effective_development,
                 state_capacity,
-                births,
+                natural_growth,
                 rural_population,
                 urban_population,
                 rgo_levels,
@@ -1030,7 +1030,7 @@ pub enum CountryMetric {
     Tax,
     EffectiveDevelopment,
     StateCapacity,
-    Births,
+    NaturalGrowth,
     RuralPopulation,
     UrbanPopulation,
     RgoLevels,

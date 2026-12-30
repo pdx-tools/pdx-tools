@@ -147,6 +147,7 @@ function Levels({ tables, scope }: { tables: LevelTables; scope: Scope }) {
         <BreakdownHistory
           dimension="building"
           countryId={byCountry(scope) ? tables.countries.id[scope.countries[0]] : undefined}
+          buildings={tables.buildings}
         />
       )}
     </Panel>

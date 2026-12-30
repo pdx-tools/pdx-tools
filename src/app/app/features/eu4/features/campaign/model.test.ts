@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
+import { csvLine } from "@/lib/csv";
 import type { LineageValues } from "@/wasm/wasm_eu4";
 import type { CampaignRow } from "./model";
-import { alignColumns, campaignCsv, csvLine, lineageRows } from "./model";
+import { alignColumns, campaignCsv, lineageRows } from "./model";
 
 const save = (id: string, year: number) =>
   ({

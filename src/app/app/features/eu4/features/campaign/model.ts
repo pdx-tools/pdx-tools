@@ -5,8 +5,6 @@ import { formatIsoDate } from "@/features/timeline/date";
 import { csvLine } from "@/lib/csv";
 import { valueOf } from "./history";
 
-export { csvLine };
-
 /** One country over time: a series of the chart and a row of the table. */
 export type CampaignRow = {
   key: string;

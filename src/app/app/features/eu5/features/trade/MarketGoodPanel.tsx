@@ -296,7 +296,8 @@ function Since({
           saves={saves}
           snapshotIds={snapshotIds}
           series={seriesLines.map((line) => ({
-            entity: seriesLines.length > 1 ? `${marketName} (${line.name})` : marketName,
+            entity: marketName,
+            metric: seriesLines.length > 1 ? line.name : undefined,
             values: line.values,
           }))}
           metric={active}

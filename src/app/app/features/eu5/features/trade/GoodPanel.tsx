@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useDeferredValue, useMemo } from "react";
 import { cx } from "class-variance-authority";
 import { atlasTextButton } from "@/components/atlas/buttons";
 import { yearOf } from "@/features/timeline/date";
@@ -326,7 +326,10 @@ function GoodCampaignHistoryBody({
     [],
   );
   const [indexed, setIndexed] = useKept(`good-history:${goodKey}:indexed`, false);
-  const active = MARKET_METRICS.find((m) => m.label === metricLabel) ?? MARKET_METRICS[0];
+  const choiceValue = metricLabels.includes(metricLabel) ? metricLabel : metricLabels[0];
+  const shownLabel = useDeferredValue(choiceValue);
+  const shownPicked = useDeferredValue(pickedCenters);
+  const active = MARKET_METRICS.find((m) => m.label === shownLabel) ?? MARKET_METRICS[0];
 
   const rowByCenter = useMemo(() => {
     const map = new Map<number, number>();
@@ -346,7 +349,7 @@ function GoodCampaignHistoryBody({
     return ranked.slice(0, DEFAULT_MARKETS);
   }, [chosen, own, trade.centerId]);
 
-  const centers = pickedCenters.length > 0 ? pickedCenters : defaultCenters;
+  const centers = shownPicked.length > 0 ? shownPicked : defaultCenters;
   const includeWeighted = active.metric === "price" && centers.length > 1;
 
   const queries = useMemo(
@@ -431,18 +434,18 @@ function GoodCampaignHistoryBody({
   return (
     <Section
       title={`Markets since ${yearOf(at[0])}`}
-      unit={indexed ? "First save = 100" : undefined}
-      choice={{ options: metricLabels, value: active.label, onChange: setMetricLabel }}
+      choice={{ options: metricLabels, value: choiceValue, onChange: setMetricLabel }}
       wide
       action={
         <>
           <button
             type="button"
             aria-pressed={indexed}
+            title="Scale each market so its first save equals 100"
             className={cx(atlasTextButton, indexed && "font-semibold text-ink")}
             onClick={() => setIndexed(!indexed)}
           >
-            Index = 100
+            First save = 100
           </button>
           <HistoryPicker
             label="Compare markets"

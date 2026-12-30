@@ -899,8 +899,16 @@ impl Eu5Presenter<'_, '_> {
                 .workers
                 .push((building.employed * POP_SIZE_SCALE) as f32);
         }
-        let kinds = kinds.values.iter();
-        table.kinds = kinds.map(|kind| text(&self.ctx, kind.to_str())).collect();
+        table.kind_keys = kinds
+            .values
+            .iter()
+            .map(|kind| kind.to_str().to_owned())
+            .collect();
+        table.kinds = kinds
+            .values
+            .iter()
+            .map(|kind| text(&self.ctx, kind.to_str()))
+            .collect();
         table
     }
 

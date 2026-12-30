@@ -117,15 +117,16 @@ it("shows world great power ranks with compare picker and CSV export", () => {
   expect(html).toContain("Export Rank CSV");
 });
 
-it("falls back to campaign catalog tag for extinct countries picked for comparison", () => {
+it("keeps filtered countries alongside extra compare picks when scoped", () => {
   mocks.kept.set("powers:history-metric", "Income");
-  mocks.kept.set("powers:history-countries", [10, 99]);
+  mocks.kept.set("powers:history-countries", [99]);
   mocks.queryReply = {
     snapshotIds: ["s1", "s2"],
     result: {
       catalog: {
         countries: [
           { countryId: 10, tag: "FRA" },
+          { countryId: 20, tag: "CAS" },
           { countryId: 99, tag: "BYZ" },
         ],
         goods: [],
@@ -133,6 +134,7 @@ it("falls back to campaign catalog tag for extinct countries picked for comparis
       },
       series: [
         { key: 10, values: [120, 240] },
+        { key: 20, values: [90, 180] },
         { key: 99, values: [80, undefined] },
       ],
     },
@@ -142,11 +144,12 @@ it("falls back to campaign catalog tag for extinct countries picked for comparis
   );
   expect(mocks.lastQueries?.series).toEqual({
     kind: "countrySeries",
-    countryIds: [10, 99],
+    countryIds: [10, 20, 99],
     metric: "income",
   });
   expect(html).toContain("Income since 1400");
   expect(html).toContain("France");
+  expect(html).toContain("Castile");
   expect(html).toContain("BYZ");
-  expect(html).toContain("Compare (2)");
+  expect(html).toContain("Compare (1)");
 });

@@ -54,9 +54,9 @@ export const countryPlots: readonly CampaignPlot<CountryMetric>[] = [
     ratio: "Urban",
   },
   {
-    name: "Births",
+    name: "Natural growth",
     form: "people",
-    lines: [{ name: "Yearly births", metric: "births" }],
+    lines: [{ name: "Natural growth", metric: "naturalGrowth" }],
   },
   {
     name: "Buildings",
@@ -132,8 +132,8 @@ export const MODE_PLOTS: Partial<Record<MapMode, readonly ModePlotOption[]>> = {
       form: "amount",
       metrics: ["development", "effectiveDevelopment"],
       lines: [
-        { name: "Development", value: direct("development") },
         { name: "Eff. dev.", value: direct("effectiveDevelopment") },
+        { name: "Development", value: direct("development") },
       ],
       ratio: {
         label: "Control",
@@ -221,19 +221,19 @@ export const MODE_PLOTS: Partial<Record<MapMode, readonly ModePlotOption[]>> = {
   ],
   populationGrowth: [
     {
-      label: "Yearly births",
+      label: "Natural growth",
       form: "people",
-      metrics: ["births"],
-      lines: [{ name: "Yearly births", value: direct("births") }],
+      metrics: ["naturalGrowth"],
+      lines: [{ name: "Natural growth", value: direct("naturalGrowth") }],
     },
     {
-      label: "Reproduction rate",
+      label: "Natural growth rate",
       form: "rate",
-      metrics: ["births", "population"],
+      metrics: ["naturalGrowth", "population"],
       lines: [
         {
-          name: "Reproduction rate",
-          value: (read, i) => safeRatio(read("births", i), read("population", i)),
+          name: "Natural growth rate",
+          value: (read, i) => safeRatio(read("naturalGrowth", i), read("population", i)),
         },
       ],
     },

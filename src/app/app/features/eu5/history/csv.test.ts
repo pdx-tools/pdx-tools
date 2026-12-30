@@ -62,3 +62,21 @@ it("records indexed basis when indexed export is requested", () => {
     "1450-01-01,camp-1,1.4.0,Paris,iron,Price,first_observation_100,150,hash-s2",
   );
 });
+
+it("places per-line names in the metric column rather than entity", () => {
+  const snapshots = { s1: snap("s1", 1400) };
+  const csv = campaignHistoryCsv(
+    snapshots,
+    ["s1"],
+    [
+      { entity: "France", metric: "Development", values: [120] },
+      { entity: "France", metric: "Eff. dev.", values: [80] },
+    ],
+    { metric: "Development" },
+  );
+  expect(csv.trim().split("\n")).toEqual([
+    "date,campaign,game_version,entity,good,metric,value_basis,value,save_content_hash",
+    "1400-01-01,camp-1,1.4.0,France,,Development,raw,120,hash-s1",
+    "1400-01-01,camp-1,1.4.0,France,,Eff. dev.,raw,80,hash-s1",
+  ]);
+});

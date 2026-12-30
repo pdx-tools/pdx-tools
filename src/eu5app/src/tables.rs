@@ -220,6 +220,8 @@ pub struct BuildingTable {
     pub levels: Vec<f32>,
     /// People who work there.
     pub workers: Vec<f32>,
+    /// The raw keys of the kinds, by kind.
+    pub kind_keys: Vec<String>,
     /// The names of the kinds, by kind.
     pub kinds: Vec<String>,
 }

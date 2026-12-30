@@ -26,6 +26,8 @@ export function indexedValues(
 
 export interface CsvSeriesRow {
   entity: string;
+  /** Optional per-line metric override when one chart plots multiple lines */
+  metric?: string;
   values: readonly (number | null | undefined)[];
 }
 
@@ -52,6 +54,7 @@ export function campaignHistoryCsv(
   const good = options.good ?? "";
   const plotted = series.map((line) => ({
     entity: line.entity,
+    metric: line.metric ?? options.metric,
     values: indexedValues(line.values, indexed),
   }));
   const rows: (string | number)[][] = [header];
@@ -67,7 +70,7 @@ export function campaignHistoryCsv(
         snap.gameVersion,
         line.entity,
         good,
-        options.metric,
+        line.metric,
         basis,
         value == null ? "" : Number(value.toPrecision(7)),
         snap.contentHash,

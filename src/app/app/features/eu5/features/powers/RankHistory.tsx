@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { yearOf } from "@/features/timeline/date";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
 import { HistoryCsvButton } from "../../history/csv";
@@ -62,7 +62,10 @@ function CampaignComparison({
   const metricLabels = useMemo(() => COMPARE_METRICS.map((m) => m.label), []);
   const [metricLabel, setMetricLabel] = useKept("powers:history-metric", metricLabels[0]);
   const [pickedIds, setPickedIds] = useKept<number[]>("powers:history-countries", []);
-  const active = COMPARE_METRICS.find((m) => m.label === metricLabel) ?? COMPARE_METRICS[0];
+  const shownLabel = useDeferredValue(metricLabel);
+  const shownPicked = useDeferredValue(pickedIds);
+  const choiceValue = metricLabels.includes(metricLabel) ? metricLabel : metricLabels[0];
+  const active = COMPARE_METRICS.find((m) => m.label === shownLabel) ?? COMPARE_METRICS[0];
   const ownId = own === null ? null : countries.id[own];
 
   const { rowById, pickerBase } = useMemo(() => {
@@ -74,14 +77,25 @@ function CampaignComparison({
   }, [countries.id, countries.refs]);
 
   const askedIds = useMemo(() => {
-    if (pickedIds.length > 0) return pickedIds;
-    if (active.metric === "greatPowerRank" && isWorld) {
+    if (!isWorld) {
+      const base = powers.slice(0, DEFAULT_SHOWN).map(({ row }) => countries.id[row]);
+      const seen = new Set(base);
+      for (const id of shownPicked) {
+        if (!seen.has(id)) {
+          seen.add(id);
+          base.push(id);
+        }
+      }
+      return base;
+    }
+    if (shownPicked.length > 0) return shownPicked;
+    if (active.metric === "greatPowerRank") {
       return powers.map(({ row }) => countries.id[row]);
     }
     const top = powers.slice(0, DEFAULT_SHOWN).map(({ row }) => countries.id[row]);
     if (ownId !== null && !top.includes(ownId)) top.push(ownId);
     return top;
-  }, [pickedIds, active.metric, isWorld, powers, countries.id, ownId]);
+  }, [shownPicked, active.metric, isWorld, powers, countries.id, ownId]);
 
   const queries = useMemo(
     () => ({
@@ -137,12 +151,14 @@ function CampaignComparison({
   );
 
   const selectedLines = useMemo(() => {
-    if (pickedIds.length > 0) return rawLines;
+    if (shownPicked.length > 0 && isWorld) return rawLines;
     if (active.metric === "greatPowerRank" && isWorld) {
       return lastingPowers(rawLines, ownId);
     }
-    return rawLines.filter((line) => line.values.some((v) => v !== null));
-  }, [pickedIds.length, rawLines, active.metric, isWorld, ownId]);
+    return rawLines.filter(
+      (line) => shownPicked.includes(line.id) || line.values.some((v) => v !== null),
+    );
+  }, [shownPicked, rawLines, active.metric, isWorld, ownId]);
 
   const charts = useMemo(
     (): SmallChart[] =>
@@ -177,7 +193,7 @@ function CampaignComparison({
       <Section
         title={title}
         wide
-        choice={{ options: metricLabels, value: active.label, onChange: setMetricLabel }}
+        choice={{ options: metricLabels, value: choiceValue, onChange: setMetricLabel }}
         action={
           <>
             <HistoryPicker

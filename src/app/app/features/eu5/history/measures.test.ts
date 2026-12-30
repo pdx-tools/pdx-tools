@@ -24,9 +24,13 @@ it("computes derived mode ratios and gaps safely with missing or zero denominato
     tax: [30, 0, 5],
     population: [1000, 0, null],
     urbanPopulation: [250, 0, 10],
-    births: [20, 5, null],
+    naturalGrowth: [20, -5, null],
   };
   const read = (metric: CountryMetric, i: number) => values[metric]?.[i] ?? null;
+
+  const [effDev] = MODE_PLOTS.stateEfficacy!;
+  expect(effDev.lines[0].name).toBe("Eff. dev.");
+  expect(effDev.lines[0].value(read, 0)).toBe(40);
 
   const [control, uncontrolled] = MODE_PLOTS.control!;
   expect(control.lines[0].value(read, 0)).toBeCloseTo(0.4);
@@ -44,7 +48,8 @@ it("computes derived mode ratios and gaps safely with missing or zero denominato
   expect(urban.lines[0].value(read, 0)).toBeCloseTo(0.25);
   expect(urban.lines[0].value(read, 1)).toBeNull();
 
-  const [, repro] = MODE_PLOTS.populationGrowth!;
-  expect(repro.lines[0].value(read, 0)).toBeCloseTo(0.02);
-  expect(repro.lines[0].value(read, 1)).toBeNull();
+  const [growth, growthRate] = MODE_PLOTS.populationGrowth!;
+  expect(growth.lines[0].value(read, 1)).toBe(-5);
+  expect(growthRate.lines[0].value(read, 0)).toBeCloseTo(0.02);
+  expect(growthRate.lines[0].value(read, 1)).toBeNull();
 });

@@ -116,18 +116,20 @@ it("queries countrySeries for multi-country selection and ignores location-only 
   };
   const multi = renderToStaticMarkup(
     <ModeHistory
-      mode="development"
-      scope={{ kind: "countries", countries: Uint32Array.of(0, 1) } as unknown as Scope}
+      mode="stateEfficacy"
+      scope={{ kind: "countries", countries: Uint32Array.of(1, 0) } as unknown as Scope}
       countries={countries}
     />,
   );
   expect(mocks.lastQueries?.development).toEqual({
     kind: "countrySeries",
-    countryIds: [10, 20],
+    countryIds: [20, 10],
     metric: "development",
   });
-  expect(multi).toContain("France");
-  expect(multi).toContain("Castile");
+  // Sorted descending by Effective Development (Castile 180 > France 150) and plotted as Eff. dev.
+  expect(multi).toContain("180");
+  expect(multi).not.toContain("300");
+  expect(multi.indexOf("Castile")).toBeLessThan(multi.indexOf("France"));
 
   expect(
     renderToStaticMarkup(
@@ -191,12 +193,16 @@ it("renders religion, material, and building breakdowns over campaign saves", ()
     },
   };
   const buildingHtml = renderToStaticMarkup(
-    <BreakdownHistory dimension="building" countryId={10} />,
+    <BreakdownHistory
+      dimension="building"
+      countryId={10}
+      buildings={{ kindKeys: ["counting_house"], kinds: ["Counting-House Guild"] }}
+    />,
   );
   expect(mocks.lastQueries).toEqual({
     breakdown: { kind: "countryBreakdown", countryId: 10, dimension: "building" },
     population: null,
   });
   expect(buildingHtml).toContain("Building types since 1400");
-  expect(buildingHtml).toContain("Counting House");
+  expect(buildingHtml).toContain("Counting-House Guild");
 });

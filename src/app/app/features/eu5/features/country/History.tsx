@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 import type { ReactNode } from "react";
 import { addMonths, dayNumber, startOfYear, yearOf } from "@/features/timeline/date";
 import type { CountryDetail, CountryMetric } from "@/wasm/wasm_eu5";
@@ -86,16 +86,17 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
   const plots = saves ? countryPlots : [];
   // The campaign comes last: its saves can be read late, and the chart in view then stays.
   const options = [...new Set([...views.keys(), ...plots.map(({ name }) => name)])];
+  const value = options.includes(wanted) ? wanted : (options[0] ?? "");
+  const shown = useDeferredValue(value);
   if (options.length === 0) return null;
-  const value = options.includes(wanted) ? wanted : options[0];
-  const plot = plots.find(({ name }) => name === value);
+  const plot = plots.find(({ name }) => name === shown);
   const record = views.get(value);
   return (
     <Section title="History" choice={{ options, value, onChange: setWanted }}>
       {record}
       {saves && plot && (
         <CampaignBoundary
-          key={plot.name}
+          key="campaign"
           saves={saves}
           waiting={<div className="h-[132px]" />}
           failed={<Say>Could not read the other saves of this campaign.</Say>}
@@ -145,6 +146,10 @@ function CampaignChart({
   const now = ratios.at(-1);
   const was = ratios[first];
   const seriesLines = measures.map(({ name, metric }) => ({ name, values: valuesOf(metric) }));
+  const hasAny = seriesLines.some((line) => line.values.some((v) => v !== null));
+  if (!hasAny) {
+    return underRecord ? null : <Say>No recorded values across these saves.</Say>;
+  }
   return (
     <>
       <div
@@ -159,13 +164,15 @@ function CampaignChart({
           saves={saves}
           snapshotIds={snapshotIds}
           series={seriesLines.map((line) => ({
-            entity: seriesLines.length > 1 ? `${countryName} (${line.name})` : countryName,
+            entity: countryName,
+            metric: seriesLines.length > 1 ? line.name : undefined,
             values: line.values,
           }))}
           metric={plotName}
         />
       </div>
       <Series
+        key={plotName}
         at={at}
         form={form}
         lines={seriesLines}

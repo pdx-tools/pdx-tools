@@ -261,6 +261,7 @@ pub struct Eu5Analysis;
 
 impl Game for Eu5Analysis {
     const GAME: &'static str = "eu5";
+    const PAYLOAD_VERSION: u8 = 2;
     type Detail = Eu5Detail;
     type Payload = Eu5Payload;
     type Shared = Eu5Shared;
@@ -540,7 +541,7 @@ mod tests {
                 tax: vec![5.0],
                 effective_development: vec![8.0],
                 state_capacity: vec![800.0],
-                births: vec![12.0],
+                natural_growth: vec![12.0],
                 rural_population: vec![60.0],
                 urban_population: vec![40.0],
                 rgo_levels: vec![4.0],

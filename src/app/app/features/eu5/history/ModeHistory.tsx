@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { yearOf } from "@/features/timeline/date";
 import type { CountryMetric, MapMode } from "@/wasm/wasm_eu5";
 import {
@@ -44,7 +44,7 @@ export function ModeHistory({
   const options = MODE_PLOTS[mode];
   const isWorld = scope.kind === "world";
   const countryRows = useMemo(
-    () => (byCountry(scope) ? Array.from(scope.countries).slice(0, MAX_COMPARE) : null),
+    () => (byCountry(scope) ? Array.from(scope.countries) : null),
     [scope],
   );
   if (!saves || !options?.length || (!isWorld && !countryRows?.length)) return null;
@@ -85,7 +85,9 @@ function ModeHistoryBody({
   const own = useOwnCountry(countries, scope);
   const labels = useMemo(() => options.map((o) => o.label), [options]);
   const [chosen, setChosen] = useKept(`mode-history:${mode}`, labels[0]);
-  const active = options.find((o) => o.label === chosen) ?? options[0];
+  const choiceValue = labels.includes(chosen) ? chosen : labels[0];
+  const shownChosen = useDeferredValue(choiceValue);
+  const active = options.find((o) => o.label === shownChosen) ?? options[0];
   const countryIds = useMemo(
     () => countryRows?.map((row) => countries.id[row]) ?? null,
     [countryRows, countries.id],
@@ -111,25 +113,39 @@ function ModeHistoryBody({
 
   const isMulti = countryRows !== null && countryRows.length > 1;
   const choice =
-    options.length > 1 ? { options: labels, value: active.label, onChange: setChosen } : undefined;
+    options.length > 1 ? { options: labels, value: choiceValue, onChange: setChosen } : undefined;
 
   if (isMulti && countryRows) {
     const primary = active.lines[0];
-    const lines = countryRows.map((row, idx) => {
-      const read = (metric: CountryMetric, i: number) => {
-        const series = data.result[metric];
-        if (!Array.isArray(series)) return null;
-        const entry = series[idx];
-        return entry && typeof entry === "object" && "values" in entry
-          ? (entry.values[i] ?? null)
-          : null;
-      };
-      return {
-        ...countryHead({ row, ref: countries.refs[row] }, open),
-        values: at.map((_, i) => primary.value(read, i)),
-        strong: row === own,
-      };
-    });
+    const lastFinite = (values: readonly (number | null)[]) => {
+      for (let i = values.length - 1; i >= 0; i--) {
+        const v = values[i];
+        if (v != null && Number.isFinite(v)) return v;
+      }
+      return -Infinity;
+    };
+    const allLines = countryRows
+      .map((row, idx) => {
+        const read = (metric: CountryMetric, i: number) => {
+          const series = data.result[metric];
+          if (!Array.isArray(series)) return null;
+          const entry = series[idx];
+          return entry && typeof entry === "object" && "values" in entry
+            ? (entry.values[i] ?? null)
+            : null;
+        };
+        return {
+          ...countryHead({ row, ref: countries.refs[row] }, open),
+          values: at.map((_, i) => primary.value(read, i)),
+          strong: row === own,
+        };
+      })
+      .sort((a, b) => lastFinite(b.values) - lastFinite(a.values) || a.name.localeCompare(b.name));
+    const lines = allLines.slice(0, MAX_COMPARE);
+    if (own !== null && !lines.some((line) => line.row === own)) {
+      const ownLine = allLines.find((line) => line.row === own);
+      if (ownLine) lines[lines.length - 1] = ownLine;
+    }
     const mark = middleMark(lines, active.form);
     return (
       <Section
@@ -189,7 +205,8 @@ function ModeHistoryBody({
           saves={saves}
           snapshotIds={data.snapshotIds}
           series={seriesLines.map((line) => ({
-            entity: seriesLines.length > 1 ? `${entity} (${line.name})` : entity,
+            entity,
+            metric: seriesLines.length > 1 ? line.name : undefined,
             values: line.values,
           }))}
           metric={active.label}

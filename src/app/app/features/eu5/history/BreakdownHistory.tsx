@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { yearOf } from "@/features/timeline/date";
 import type { CountryDimension, GoodRef, ReligionRef } from "@/wasm/wasm_eu5";
 import { Eu5Icon } from "../components/icons/Eu5Icon";
 import { middleMark, Multiples, Say, Section, Swatch, useKept, useOpen } from "../panel";
 import type { Form, SmallChart } from "../panel";
+import type { Tables } from "../tables";
 import { CampaignBoundary } from "./CampaignBoundary";
 import { HistoryCsvButton } from "./csv";
 import { useCampaignQuery, useCampaignSaves } from "./useCampaignSeries";
@@ -36,6 +37,8 @@ const CONFIG: Record<CountryDimension, BreakdownConfig> = {
 
 const RELIGION_VIEWS = ["Followers", "% of people"] as const;
 
+type BuildingNames = Pick<Tables["buildings"], "kindKeys" | "kinds">;
+
 /**
  * Breakdown across campaign saves for religion, raw material, or building type,
  * for either the whole world (`countryId` omitted) or one country. Renders
@@ -46,6 +49,7 @@ export function BreakdownHistory({
   countryId,
   religions,
   goods,
+  buildings,
 }: {
   dimension: CountryDimension;
   countryId?: number;
@@ -53,6 +57,8 @@ export function BreakdownHistory({
   religions?: readonly ReligionRef[];
   /** Optional open-save good refs for localized names, icons, and click-to-open */
   goods?: readonly GoodRef[];
+  /** Optional open-save building table for localized building type names */
+  buildings?: BuildingNames;
 }) {
   const saves = useCampaignSaves();
   if (!saves) return null;
@@ -68,6 +74,7 @@ export function BreakdownHistory({
         countryId={countryId}
         religions={religions}
         goods={goods}
+        buildings={buildings}
       />
     </CampaignBoundary>
   );
@@ -79,19 +86,22 @@ function BreakdownBody({
   countryId,
   religions,
   goods,
+  buildings,
 }: {
   saves: CampaignSaves;
   dimension: CountryDimension;
   countryId?: number;
   religions?: readonly ReligionRef[];
   goods?: readonly GoodRef[];
+  buildings?: BuildingNames;
 }) {
   const open = useOpen();
   const [religionView, setReligionView] = useKept(
     "breakdown:religion",
     RELIGION_VIEWS[0] as string,
   );
-  const asShare = dimension === "religion" && religionView === RELIGION_VIEWS[1];
+  const shownView = useDeferredValue(religionView);
+  const asShare = dimension === "religion" && shownView === RELIGION_VIEWS[1];
 
   const queries = useMemo(
     () => ({
@@ -119,6 +129,10 @@ function BreakdownBody({
   const goodByKey = useMemo(
     () => new Map(goods?.map((g, row) => [g.key, { good: g, row }])),
     [goods],
+  );
+  const buildingByKey = useMemo(
+    () => new Map(buildings?.kindKeys.map((key, i) => [key, buildings.kinds[i]] as const)),
+    [buildings],
   );
 
   const population = useMemo((): readonly (number | null)[] | null => {
@@ -166,11 +180,20 @@ function BreakdownBody({
       }
       return {
         row,
-        name: humanize(series.key),
+        name: buildingByKey.get(series.key) ?? humanize(series.key),
         values,
       };
     });
-  }, [data.result.breakdown, asShare, population, dimension, goodByKey, religionByKey, open]);
+  }, [
+    data.result.breakdown,
+    asShare,
+    population,
+    dimension,
+    goodByKey,
+    religionByKey,
+    buildingByKey,
+    open,
+  ]);
 
   if (at.length < 2 || lines.length === 0) return null;
   const config = CONFIG[dimension];
