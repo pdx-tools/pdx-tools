@@ -7,8 +7,8 @@ import { captureException } from "@/lib/captureException";
 
 /**
  * Provinces on the map: the ones with the pointer, else the ones with keyboard
- * focus, else the province picked on the map, are lit, and going to one pans
- * the map to it, clear of the sheet.
+ * focus, else the ones picked in a list, else the province picked on the map,
+ * are lit, and going to one pans the map to it, clear of the sheet.
  */
 export function useProvinceOnMap() {
   const map = useEu4Map();
@@ -19,6 +19,7 @@ export function useProvinceOnMap() {
     () => () => {
       highlight.hover(null);
       highlight.focus(null);
+      highlight.pick(null);
     },
     [highlight],
   );
@@ -26,6 +27,7 @@ export function useProvinceOnMap() {
     () => ({
       hover: highlight.hover,
       focus: highlight.focus,
+      pick: highlight.pick,
       go: (provinces: number | readonly number[]) =>
         void (async () => {
           await sheet.fold?.();
@@ -77,6 +79,12 @@ export function provinceHighlight(map: MapController) {
       }
       applyHighlight(map, s);
     },
+    /** Keep provinces lit while the pointer is elsewhere, as on the map. */
+    pick: (provinces: Provinces) => {
+      if (provinces === null && s.picked?.owner !== owner) return;
+      s.picked = provinces === null ? null : held(provinces);
+      applyHighlight(map, s);
+    },
   };
 }
 
@@ -93,6 +101,7 @@ type Held = { ids: readonly number[]; owner: object };
 type Highlight = {
   hovered: Held | null;
   focused: Held | null;
+  picked: Held | null;
   /** The color index of the province picked on the map */
   selected: number | null;
   /** The map's color index of each province ID, once the worker answers. */
@@ -110,6 +119,7 @@ function highlightOf(map: MapController) {
     s = {
       hovered: null,
       focused: null,
+      picked: null,
       selected: null,
       colorIndex: null,
       loading: false,
@@ -122,7 +132,7 @@ function highlightOf(map: MapController) {
 
 /** Send the map what should be lit now. The map's calls run in order, so the last one wins. */
 function applyHighlight(map: MapController, s: Highlight) {
-  const held = (s.hovered ?? s.focused)?.ids;
+  const held = (s.hovered ?? s.focused ?? s.picked)?.ids;
   const colorIndex = s.colorIndex;
   if (held && !colorIndex) {
     if (s.loading) return;

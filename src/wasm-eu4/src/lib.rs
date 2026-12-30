@@ -2,14 +2,14 @@ use crate::models::{
     CountriesCasualties, CountriesExpenses, CountriesIncome, CountryCultures, CountryInfoList,
     CountryLeaders, CountryStateDetailsList, CountryTags, CountryWars, Estates, GreatPowers,
     IdeaGroups, LocalizedTags, OptionalCountryTag, OwnedDevelopmentStatesList, PlayerHistories,
-    Players, ProvinceList, ProvincePlaces, RunningMonarchs, SingleCountryWarCasualtiesList,
-    StringList, Wars,
+    Players, ProvinceList, RunningMonarchs, SingleCountryWarCasualtiesList, StringList, Wars,
 };
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
-    CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData, LocalizedLedger,
-    MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails, ProvinceDevDensity, Reparse,
-    RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData, TimelineKind, WarInfo,
+    CountryLand, CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData,
+    LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails,
+    ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
+    TimelineKind, WarInfo,
 };
 use eu4game::{
     Eu4GameError,
@@ -261,11 +261,6 @@ impl SaveFile {
         into_ts(self.ws.geographical_development(&payload.to_rust()?))
     }
 
-    pub fn province_places(&self, ids: Vec<u16>) -> Result<Ts<ProvincePlaces>, JsError> {
-        let ids: Vec<_> = ids.into_iter().map(ProvinceId::new).collect();
-        into_ts(self.ws.province_places(&ids).into())
-    }
-
     pub fn get_province_details(
         &self,
         province_id: u16,
@@ -432,6 +427,10 @@ impl SaveFile {
     /// The wars of a country, by the tag it holds in this save.
     pub fn country_wars(&self, tag: &str) -> Result<Ts<CountryWars>, JsError> {
         into_ts(self.ws.country_wars(parse_tag(tag)?).into())
+    }
+
+    pub fn country_land(&self, tag: &str) -> Result<Ts<CountryLand>, JsError> {
+        into_ts(self.ws.country_land(parse_tag(tag)?))
     }
 
     pub fn get_country_casualties(

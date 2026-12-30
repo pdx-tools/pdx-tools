@@ -41,6 +41,7 @@ import type { FamilyId, FigureId } from "../features/campaign/figures";
 import { DEFAULT_MANA_VIEW } from "../features/campaign/mana";
 import type { ManaView } from "../features/campaign/mana";
 import type { Direction, FacetKey } from "../features/charts/health/facets";
+import type { LandChange } from "../features/country-details/land/land";
 import { replaceInput } from "@/features/engine/engineStore";
 import { localSaveName } from "@/features/campaign/types";
 import type { FileVersion } from "@/features/campaign/types";
@@ -80,6 +81,14 @@ export type Eu4State = Eu4StateProps & {
   /** Which save the save worker holds: each load and each update counts on from the last. */
   saveSerial: number;
   mapMode: MapPayload["kind"];
+  /** The mode without a date that `showMapDay` replaced, which the save's date brings back. */
+  modeBeforeDay: MapPayload["kind"] | null;
+  /**
+   * The country whose land over time is open. Its land has the map in place of
+   * the map mode's colors, until a mode is picked. `movedDay` is whether it
+   * moved the map's day, which closing it gives back.
+   */
+  mapLand: { land: MapLand | null; movedDay: boolean } | null;
   showSecondaryColor: boolean;
   paintSubjectInOverlordHue: boolean;
   countryFilter: CountryMatcher;
@@ -89,8 +98,11 @@ export type Eu4State = Eu4StateProps & {
   showMapModeBorders: boolean;
   selectedTag: string;
   countryDrawerVisible: boolean;
-  /** The war whose report is open over the country drawer. A campaign step closes it. */
-  countryWar: string | null;
+  /**
+   * The war whose report is open over the country drawer, from the side of the
+   * tag that the country had in it. A campaign step closes it.
+   */
+  countryWar: { name: string; tag: string } | null;
   /** The world charts drawer. A campaign step keeps it. */
   charts: ChartDrawer;
   /** The campaign sheet: watching and every save of the campaign. A campaign step keeps it. */
@@ -125,8 +137,10 @@ export type Eu4State = Eu4StateProps & {
   expandInfrastructureCosts: ReadonlyMap<CountryTag, number>;
   actions: {
     setCountryDrawer: (open: boolean) => void;
-    setCountryWar: (war: string | null) => void;
+    setCountryWar: (war: Eu4State["countryWar"]) => void;
     setCharts: (charts: Partial<ChartDrawer>) => void;
+    /** Open a chart from a link, over the drawer that has the link. */
+    openChart: (chart: Chart) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
     setHealth: (view: Partial<HealthView>) => void;
     setCampaignWar: (war: Eu4State["campaignWar"]) => void;
@@ -135,6 +149,11 @@ export type Eu4State = Eu4StateProps & {
     panToProvince: (provinces: number | readonly number[], offset?: number) => Promise<void>;
     nextMapMode: () => void;
     setMapMode: (mode: Eu4State["mapMode"]) => Promise<void>;
+    /** Show a country's land. One that is open already, and lost the map to a mode, stays without. */
+    openMapLand: (land: MapLand) => Promise<void>;
+    /** Show the land on a day, also after a mode was picked. */
+    showMapLandDay: (land: MapLand, day: number) => Promise<void>;
+    closeMapLand: () => Promise<void>;
     setMapShowStripes: (enabled: boolean) => Promise<void>;
     setPaintSubjectInOverlordHue: (enabled: boolean) => Promise<void>;
     setShowProvinceBorders: (enabled: boolean) => void;
@@ -147,7 +166,7 @@ export type Eu4State = Eu4StateProps & {
     setSelectedDateDay: (days: number) => Promise<void>;
     /**
      * Show the map on a day, as a pressed date does: playback pauses, and a
-     * mode without a date shows political.
+     * mode without a date shows political until the save's date.
      */
     showMapDay: (day: number) => Promise<void>;
     returnToPresent: () => Promise<void>;
@@ -174,7 +193,22 @@ export type Eu4State = Eu4StateProps & {
   };
 };
 
-export type ChartDrawer = { open: boolean; viz: VizModules; expanded: boolean };
+/** A chart of the drawer. The province table can start on the provinces of one owner. */
+type Chart = { kind: Exclude<VizModules, "provinces"> } | { kind: "provinces"; owner?: CountryTag };
+
+export type ChartDrawer = {
+  open: boolean;
+  chart: Chart;
+  expanded: boolean;
+  /** How many times a link has opened a chart, each time over what was open. */
+  linked: number;
+};
+export type MapLand = {
+  /** The colors by color index on a day after the timeline's start, from those of the map mode. */
+  paint: (days: number, colors: Uint8Array) => Uint8Array<ArrayBuffer>;
+  /** The changes of a province up to a day. */
+  changesOf: (province: number, days: number) => readonly LandChange[];
+};
 export type HealthView = {
   /** The facet that orders the rows, best-first or trouble-first */
   facet: FacetKey;
@@ -232,6 +266,8 @@ export const createEu4Store = async ({
   let playbackFrame: number | null = null;
   let rewindTimer: ReturnType<typeof setTimeout> | null = null;
   let timelapseStopped = false;
+  /** What a recording keeps of the view it began with, and whether the map then goes to the present. */
+  let film: { land: MapLand | null; day: number; toPresent: boolean } | null = null;
   const defaults = {
     mapMode: "political",
     paintSubjectInOverlordHue: false,
@@ -243,7 +279,12 @@ export const createEu4Store = async ({
     showCountryBorders: true,
     showMapModeBorders: false,
     countryDrawerVisible: false,
-    charts: { open: false, viz: "overview", expanded: false } as ChartDrawer,
+    charts: {
+      open: false,
+      chart: { kind: "overview" },
+      expanded: false,
+      linked: 0,
+    } as ChartDrawer,
     campaignSheet: {
       open: false,
       family: "development",
@@ -281,6 +322,35 @@ export const createEu4Store = async ({
     });
   };
 
+  const switchMapMode = async (mode: Eu4State["mapMode"]) => {
+    const { getState: get, setState: set } = store;
+    if (get().locked) return;
+    if (dateEnabledMapMode(mode)) await ensureTimeline(timelineKindForMode(mode));
+    const countryColors =
+      !dateEnabledMapMode(mode) && dateEnabledMapMode(get().mapMode)
+        ? new Uint8Array(get().save.initialPoliticalMapColors)
+        : undefined;
+    // A mode without a date hides the timeline, so it can't play unseen
+    if (!dateEnabledMapMode(mode)) get().actions.pauseTimeline();
+    set({ mapMode: mode, modeBeforeDay: null });
+    emitEvent({ kind: "Map mode switch", mode });
+    syncMapSettings(get());
+    await get().actions.updateProvinceColors({ countryColors });
+    get().map.redrawMap();
+  };
+
+  const paintMap = (
+    days: number,
+    primary: Uint8Array,
+    secondary: Uint8Array,
+    country: Uint8Array | undefined,
+  ) => {
+    const { map, mapLand, showSecondaryColor } = store.getState();
+    const land = (film ?? mapLand)?.land?.paint(days, primary);
+    const stripes = showSecondaryColor ? secondary : primary;
+    map.updateProvinceColors(land ?? primary, land ?? stripes, { country });
+  };
+
   /**
    * One worker round trip at a time. A drag fires a request per pointer
    * event; while one is out, only the newest waits, and the rest are
@@ -314,12 +384,21 @@ export const createEu4Store = async ({
     return advancing;
   };
 
+  /** Show a change of the map's colors. A film's next frame shows it by itself. */
+  const repaintMap = async () => {
+    if (store.getState().locked) return;
+    await store.getState().actions.updateProvinceColors();
+    store.getState().map.redrawMap();
+  };
+
   const ensureTimeline = async (kind: TimelineKind) => {
     if (store.getState().timelines[kind] !== undefined) return;
     const timeline = await worker.eu4GetTimeline(kind);
     store.setState({ timelines: { ...store.getState().timelines, [kind]: timeline } });
   };
 
+  // The map is the new store's from here, so the last one has no land to close
+  prevStore?.setState({ mapLand: null });
   const store = createStore<Eu4State>()((set, get) => ({
     ...defaults,
     ...prevStore?.getState(),
@@ -333,6 +412,8 @@ export const createEu4Store = async ({
     },
     ...settings,
     selectedTag: carriedTag ?? save.defaultSelectedCountry,
+    modeBeforeDay: null,
+    mapLand: null,
     countryWar: null,
     campaignWar: null,
     ...(carry && {
@@ -357,6 +438,8 @@ export const createEu4Store = async ({
         ),
       setCountryWar: (war) => set({ countryWar: war }),
       setCharts: (charts) => set({ charts: { ...get().charts, ...charts } }),
+      openChart: (chart) =>
+        get().actions.setCharts({ open: true, chart, linked: get().charts.linked + 1 }),
       setHealth: (view) => set({ health: { ...get().health, ...view } }),
       setCampaignSheet: (sheet) =>
         set({
@@ -401,18 +484,26 @@ export const createEu4Store = async ({
       },
       setMapMode: async (mode: Eu4State["mapMode"]) => {
         if (get().locked) return;
-        if (dateEnabledMapMode(mode)) await ensureTimeline(timelineKindForMode(mode));
-        const countryColors =
-          !dateEnabledMapMode(mode) && dateEnabledMapMode(get().mapMode)
-            ? new Uint8Array(get().save.initialPoliticalMapColors)
-            : undefined;
-        // A mode without a date hides the timeline, so it can't play unseen
-        if (!dateEnabledMapMode(mode)) get().actions.pauseTimeline();
-        set({ mapMode: mode });
-        emitEvent({ kind: "Map mode switch", mode });
-        syncMapSettings(get());
-        await get().actions.updateProvinceColors({ countryColors });
-        get().map.redrawMap();
+        const { mapLand } = get();
+        set({ mapLand: mapLand && { ...mapLand, land: null, movedDay: false } });
+        await switchMapMode(mode);
+      },
+      openMapLand: async (land) => {
+        const open = get().mapLand;
+        if (open?.land === null) return;
+        set({ mapLand: { land, movedDay: open?.movedDay ?? false } });
+        await repaintMap();
+      },
+      showMapLandDay: async (land, day) => {
+        if (get().locked) return;
+        set({ mapLand: { land, movedDay: true } });
+        await get().actions.showMapDay(day);
+      },
+      closeMapLand: async () => {
+        const open = get().mapLand;
+        set({ mapLand: null });
+        if (open?.movedDay) await get().actions.returnToPresent();
+        else if (open?.land) await repaintMap();
       },
       setMapShowStripes: async (show: boolean) => {
         set({ showSecondaryColor: show });
@@ -457,19 +548,37 @@ export const createEu4Store = async ({
       showMapDay: async (day) => {
         if (get().locked) return;
         get().actions.pauseTimeline();
-        const requestedDay = Math.max(0, Math.min(day, selectTotalDays(get())));
+        const present = selectTotalDays(get());
+        const requestedDay = Math.max(0, Math.min(day, present));
+        const mode = get().modeBeforeDay ?? get().mapMode;
+        if (requestedDay === present && !dateEnabledMapMode(mode)) {
+          set({ requestedDay });
+          await switchMapMode(mode);
+          return;
+        }
         // Religion and battles keep their own dates. Political, whose timeline
         // is always read, comes in with the day, so the old date never shows.
         if (dateEnabledMapMode(get().mapMode)) {
           set({ requestedDay, playback: "paused" });
         } else {
-          set({ mapMode: "political", requestedDay, playback: "paused" });
+          set({
+            mapMode: "political",
+            modeBeforeDay: get().mapMode,
+            requestedDay,
+            playback: "paused",
+          });
           emitEvent({ kind: "Map mode switch", mode: "political" });
           syncMapSettings(get());
         }
         await advanceMap(requestedDay);
       },
-      returnToPresent: () => get().actions.showMapDay(selectTotalDays(get())),
+      returnToPresent: async () => {
+        // What moved the day can close while a film has the map
+        if (film) film.toPresent = true;
+        const { mapLand } = get();
+        if (mapLand?.movedDay) set({ mapLand: { ...mapLand, movedDay: false } });
+        await get().actions.showMapDay(selectTotalDays(get()));
+      },
       pauseTimeline: () => {
         if (playbackFrame !== null) cancelAnimationFrame(playbackFrame);
         if (rewindTimer !== null) clearTimeout(rewindTimer);
@@ -537,7 +646,7 @@ export const createEu4Store = async ({
           throw new Error("A timelapse recording is already running");
         get().actions.pauseTimeline();
         timelapseStopped = false;
-        const resumeDay = get().requestedDay;
+        film = { land: get().mapLand?.land ?? null, day: get().requestedDay, toPresent: false };
         const timeline = selectTimeline(get());
         const kind = timelineKindForMode(get().mapMode);
         const totalDays = daysBetween(timeline.start, timeline.end);
@@ -599,8 +708,11 @@ export const createEu4Store = async ({
             `timelapse timing: date ${(timing.date / frames).toFixed(1)} ms · render ${(timing.render / frames).toFixed(1)} · encode ${(timing.encode / frames).toFixed(1)} · hop ${(timing.hop / frames).toFixed(1)} · pace ${timing.pace.toFixed(0)} · finish ${timing.finish.toFixed(0)}`,
           );
           await map.endRecording();
+          const { day, toPresent } = check(film);
+          film = null;
           set({ locked: false, timelapse: { status: "idle", frame: 0, frames: 0 } });
-          await get().actions.setSelectedDateDay(resumeDay);
+          if (toPresent) await get().actions.returnToPresent();
+          else await get().actions.setSelectedDateDay(day);
         }
       },
 
@@ -649,17 +761,12 @@ export const createEu4Store = async ({
         }
         const payload = selectMapPayload(get());
         const colors = await getEu4Worker().eu4MapColors(payload);
-        const secondary = get().showSecondaryColor ? colors.secondary : colors.primary;
-        get().map.updateProvinceColors(colors.primary, secondary, {
-          country: options?.countryColors ?? colors.country,
-        });
+        const country = options?.countryColors ?? colors.country;
+        paintMap(selectDate(get()).days, colors.primary, colors.secondary, country);
       },
       updateMap: (frame: MapTimelapseItem) => {
         set({ mapDayOffset: frame.days });
-        const stripes = get().showSecondaryColor ? frame.secondary : frame.primary;
-        get().map.updateProvinceColors(frame.primary, stripes, {
-          country: frame.country,
-        });
+        paintMap(frame.days, frame.primary, frame.secondary, frame.country);
       },
       async updateSave({ meta, achievements, countries, fileVersion, input }) {
         const previous = get().save.input;
@@ -738,6 +845,7 @@ export const selectMapPayload = (state: Eu4State): MapPayload => ({
 });
 
 export const useEu4Map = () => useEu4Store((x) => x.map);
+export const useMapLand = () => useEu4Store((x) => x.mapLand?.land ?? null);
 export const useEu4MapMode = () => useEu4Store((x) => x.mapMode);
 export const useTerrainOverlay = () => useEu4Store((x) => x.renderTerrain);
 export const useMapShowStripes = () => useEu4Store((x) => x.showSecondaryColor);

@@ -91,27 +91,6 @@ pub struct ProvinceItem {
     pub in_hre: bool,
 }
 
-/// Where a province lies: its name in the save, and its area and region.
-#[derive(Serialize, Debug)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct ProvincePlace {
-    pub id: ProvinceId,
-    pub name: String,
-    pub area: Option<ProvinceGroup>,
-    pub region: Option<ProvinceGroup>,
-}
-
-/// An area or region of the game data, and how many land provinces it has.
-#[derive(Serialize, Debug, Clone)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
-pub struct ProvinceGroup {
-    pub key: String,
-    pub name: String,
-    pub provinces: usize,
-}
-
 #[derive(Serialize, Debug, Clone)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
@@ -1413,6 +1392,46 @@ pub struct ProvinceConquer {
     pub from: LocalizedTag,
     pub to: LocalizedTag,
     pub development: f32,
+}
+
+/// The land that a country held since the start. Land that it passed on to
+/// its colonial nation stays its own until the colony loses it or leaves.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct CountryLand {
+    pub start: Eu4Date,
+    pub held_at_start: Vec<ProvinceId>,
+    /// In order of date. Land that came and went within a day is left out.
+    pub changes: Vec<LandChange>,
+    /// Every province that the country ever held
+    pub provinces: Vec<LandProvince>,
+}
+
+/// Provinces that a country gained from, or lost to, another on one day
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandChange {
+    pub date: Eu4Date,
+    /// Lost otherwise
+    pub gained: bool,
+    /// The former owner of a gain or the taker of a loss, which can be a
+    /// colonial nation that left with the land. By its present tag, or none
+    /// for land that nobody owned.
+    pub other: Option<LocalizedTag>,
+    /// The war between the two that ended that day. For a loss to a country
+    /// that was no enemy, it is a war that the country ended that day.
+    pub war: Option<String>,
+    pub provinces: Vec<ProvinceId>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandProvince {
+    pub id: ProvinceId,
+    pub name: String,
 }
 
 #[derive(Debug, Serialize)]

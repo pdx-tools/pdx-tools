@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import { CursorTooltip } from "@/components/CursorTooltip";
 import { useCursorPosition } from "@/hooks/useCursorPosition";
-import { selectDate, useEu4Context, useEu4Map, useEu4MapMode } from "../../store";
+import {
+  selectDate,
+  useEu4Context,
+  useEu4Map,
+  useEu4MapMode,
+  useMapLand,
+  useSelectedDate,
+} from "../../store";
 import type { QuickTipPayload } from "../../types/map";
 import { getEu4Worker } from "../../worker";
 import { MapTipContents } from "./MapTipContents";
@@ -14,6 +21,9 @@ export function Eu4CursorTooltip() {
   } | null>(null);
   const map = useEu4Map();
   const mapMode = useEu4MapMode();
+  const mapLand = useMapLand();
+  // The day on the map, which can play on under a pointer at rest
+  const { days } = useSelectedDate();
   const store = useEu4Context();
   const cursorRef = useCursorPosition(map.canvas);
   const mapTipKey = `${provinceId}:${mapMode}`;
@@ -36,8 +46,8 @@ export function Eu4CursorTooltip() {
     const requestKey = mapTipKey;
     let isMounted = true;
     const timer = setTimeout(async () => {
-      const days = selectDate(store.getState()).enabledDays;
-      const data = await getEu4Worker().eu4GetMapTooltip(provinceId, mapMode, days);
+      const { enabledDays } = selectDate(store.getState());
+      const data = await getEu4Worker().eu4GetMapTooltip(provinceId, mapMode, enabledDays);
       if (isMounted) setMapTip(data ? { key: requestKey, data } : null);
     }, 250);
 
@@ -47,11 +57,13 @@ export function Eu4CursorTooltip() {
     };
   }, [mapTipKey, provinceId, mapMode, store]);
 
-  const visibleMapTip = mapTip?.key === mapTipKey ? mapTip.data : null;
+  const visibleMapTip = mapTip?.key === mapTipKey ? mapTip : null;
 
   return (
     <CursorTooltip cursorRef={cursorRef} visible={visibleMapTip !== null}>
-      {visibleMapTip && <MapTipContents tip={visibleMapTip} />}
+      {visibleMapTip && (
+        <MapTipContents tip={visibleMapTip.data} land={mapLand?.changesOf(provinceId, days)} />
+      )}
     </CursorTooltip>
   );
 }

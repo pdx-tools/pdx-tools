@@ -20,7 +20,8 @@ export type Eu4Carry = {
 export async function captureEu4Carry(store: Eu4Store): Promise<Eu4Carry> {
   const state = store.getState();
   return {
-    mapMode: state.mapMode,
+    // The next save opens on its own date, not on the day that replaced a mode.
+    mapMode: state.modeBeforeDay ?? state.mapMode,
     selectedTag: state.selectedTag,
     countryDrawerVisible: state.countryDrawerVisible,
     countryFilter: state.countryFilter,

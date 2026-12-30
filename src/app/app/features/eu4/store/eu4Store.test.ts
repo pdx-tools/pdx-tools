@@ -12,6 +12,12 @@ vi.mock("../worker/getEu4Worker", () => ({
 }));
 vi.mock("@/services/appApi", () => ({ pdxApi: {} }));
 vi.mock("../features/map/resources", () => ({ webgl2Capabilities: () => null }));
+vi.mock("@/features/timeline/datePlate", () => ({
+  readDatePlateColors: () => ({}),
+  readDatePlateFonts: () => ({}),
+}));
+// A film of a hidden page doesn't wait between frames
+vi.stubGlobal("document", { visibilityState: "hidden" });
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 // Playback's frames never come, so a test sees only what pauses it
 vi.stubGlobal("requestAnimationFrame", () => 1);
@@ -70,7 +76,7 @@ it("closes the war over the country drawer when a country is picked, the drawer 
   const settings = {} as Init["settings"];
   const store = await createEu4Store({ store: null, save, map, settings });
   const { actions } = store.getState();
-  const war = "French Conquest of Lëtzebuerg";
+  const war = { name: "French Conquest of Lëtzebuerg", tag: "FRA" };
 
   // A flag in the report, even the drawer's own country, shows the drawer
   actions.setSelectedTag("FRA");
@@ -161,6 +167,34 @@ it("shows a day from a mode without a date in political, in one paint", async ()
   expect(painted).toEqual(["political"]);
 });
 
+it("returns to the present in the mode that a day replaced, unless another was picked since", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  await actions.setMapMode("development");
+  await actions.showMapDay(4);
+  await actions.showMapDay(6);
+  painted.length = 0;
+  worker.eu4TimelineAdvance.mockClear();
+
+  await actions.returnToPresent();
+  expect(store.getState()).toMatchObject({ mapMode: "development", requestedDay: 10 });
+  expect(painted).toHaveLength(1);
+  expect(worker.eu4TimelineAdvance).not.toHaveBeenCalled();
+  // The date that political had left off at is gone too
+  await actions.setMapMode("political");
+  expect(store.getState().mapDayOffset).toBe(10);
+
+  // The save's own day needs no other mode
+  await actions.setMapMode("development");
+  await actions.showMapDay(10);
+  expect(store.getState().mapMode).toBe("development");
+
+  await actions.showMapDay(4);
+  await actions.setMapMode("religion");
+  await actions.returnToPresent();
+  expect(store.getState()).toMatchObject({ mapMode: "religion", mapDayOffset: 10 });
+});
+
 it("shows a day in battles mode in its own timeline", async () => {
   const { store } = await mapStore();
   await store.getState().actions.setMapMode("battles");
@@ -200,4 +234,89 @@ it("drops a frame that a switch of mode made stale, and shows the asked day in t
   expect(painted).not.toContain("political");
   await actions.setMapMode("political");
   expect(store.getState().mapDayOffset).toBe(4);
+});
+
+/** Land that paints colors of its own */
+const mapLand = () => {
+  const colors = new Uint8Array(4);
+  return { colors, land: { paint: () => colors, changesOf: () => [] } };
+};
+
+it("shows a country's land until a map mode is picked, also through a new write of the save", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  await actions.setMapMode("development");
+  const [first, written] = [mapLand(), mapLand()];
+  await actions.openMapLand(first.land);
+  expect(painted.at(-1)).toBe(first.colors);
+  await actions.showMapLandDay(first.land, 4);
+  await actions.openMapLand(written.land);
+  expect(painted.at(-1)).toBe(written.colors);
+
+  // The picked mode keeps the map and its day, whatever the land does
+  await actions.setMapMode("religion");
+  await actions.openMapLand(mapLand().land);
+  expect(painted.at(-1)).not.toBeInstanceOf(Uint8Array);
+  await actions.closeMapLand();
+  expect(store.getState()).toMatchObject({ mapMode: "religion", requestedDay: 4 });
+
+  // A day asked of the land takes the map back
+  await actions.openMapLand(first.land);
+  await actions.setMapMode("religion");
+  await actions.showMapLandDay(first.land, 6);
+  expect(painted.at(-1)).toBe(first.colors);
+
+  // The next save has the map, so the last one's land leaves without a paint
+  const { save, map } = store.getState();
+  await createEu4Store({ store, save, map, settings: {} as Init["settings"] });
+  painted.length = 0;
+  await actions.closeMapLand();
+  expect(painted).toEqual([]);
+});
+
+it("gives back the day and the mode that a country's land replaced", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  await actions.setMapMode("development");
+  const [france, spain] = [mapLand(), mapLand()];
+  await actions.showMapLandDay(france.land, 4);
+  // Another country closes the last one's land as its own opens
+  const closed = actions.closeMapLand();
+  await actions.openMapLand(spain.land);
+  await closed;
+  expect(store.getState()).toMatchObject({ mapMode: "development", requestedDay: 10 });
+  expect(painted.at(-1)).toBe(spain.colors);
+
+  // A day that the land did not move stays
+  await actions.showMapDay(6);
+  await actions.closeMapLand();
+  expect(store.getState().requestedDay).toBe(6);
+  expect(painted.at(-1)).toBe("political");
+});
+
+it("films the land that the recording began with, and then gives back the day and mode if it closed", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  await actions.setMapMode("development");
+  const { colors, land } = mapLand();
+  await actions.showMapLandDay(land, 4);
+  let filmed = 0;
+  Object.assign(store.getState().map, {
+    beginRecording: async () => {},
+    recordFrame: async () => {
+      // A new write of the save stays out of the film
+      if (filmed++ === 0) await actions.openMapLand(mapLand().land);
+      else {
+        expect(painted.at(-1)).toBe(colors);
+        actions.stopTimelapse();
+      }
+      return { renderMs: 0, encodeMs: 0 };
+    },
+    // Up to its last step, a film can lose the land that it began with
+    endRecording: () => actions.closeMapLand(),
+  });
+  await actions.recordTimelapse({ framing: "view", quality: "720p" });
+  expect(filmed).toBe(2);
+  expect(store.getState()).toMatchObject({ mapMode: "development", requestedDay: 10 });
+  expect(painted.at(-1)).not.toBe(colors);
 });

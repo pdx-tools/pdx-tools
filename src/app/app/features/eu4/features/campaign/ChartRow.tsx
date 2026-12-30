@@ -19,7 +19,8 @@ import type { FamilyId, FigureId } from "./figures";
 
 /**
  * The chart's tools in the sheet's header: the figure, its countries and CSV.
- * The CSV is of the figure on screen, which follows a switch once it draws.
+ * The CSV's file is named for the figure on screen, which follows a switch once it
+ * draws.
  */
 export function ChartRow({
   shown,
@@ -35,14 +36,9 @@ export function ChartRow({
   const viz = useVisualization();
   const filename = useSaveFilenameWith(csvSuffix(shown));
   const figureShown = campaignFigures[shown];
-  // The world total has no countries; Provinces lists the filter's in its country menu.
+  // The world total has no countries.
   const filtered = figureShown.kind !== "world";
-  const csvLabel =
-    figureShown.kind !== "provinces"
-      ? "Download every figure as CSV"
-      : figureShown.view === "table"
-        ? "Download these provinces as CSV"
-        : "Download this distribution as CSV";
+  const csvLabel = "Download every figure as CSV";
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Select value={family} onValueChange={(x: FamilyId) => setCampaignSheet({ family: x })}>

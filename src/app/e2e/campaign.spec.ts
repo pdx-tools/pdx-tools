@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import type { Download, Page, TestInfo } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import {
   test,
   expect,
@@ -221,6 +221,22 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
     "Selected 1528 Aug 1, ita2_later.eu4 | Development, 1528 Aug 1",
     "Selected 1547 Mar 5, ita2_later.eu4 | Development, 1547 Mar 5",
   ]);
+
+  // A country's opened change of land stays open through a write.
+  await page.keyboard.press("Escape");
+  await clickSideBar(page, "Country breakdown");
+  await page.getByRole("tab", { name: "Provinces" }).click();
+  const change = page.getByRole("list", { name: "Changes of the land" }).locator("[aria-expanded]");
+  await change.first().click();
+  const opened = await change.first().getAttribute("aria-label");
+  const held = page.getByRole("slider", { name: "Provinces held" });
+  const end = await held.getAttribute("aria-valuemax");
+  await writeToFolder(page, "ita2_later.eu4");
+  await expect(held).not.toHaveAttribute("aria-valuemax", end!, { timeout: 20_000 });
+  await expect(page.locator("[aria-expanded=true][aria-label]").and(change)).toHaveAttribute(
+    "aria-label",
+    opened!,
+  );
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
@@ -530,10 +546,11 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
 
   // Following another country goes straight to its wars: no empty lane in between.
   const lane = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('[aria-label$=": open its report"]')]
-        .map((x) => x.getAttribute("aria-label"))
-        .join("|"),
+    page.evaluate(
+      () =>
+        document
+          .querySelector('[aria-label$=": arrow keys go from war to war"]')
+          ?.getAttribute("aria-label") ?? "",
     );
   // The lane ends at the open save once it is read.
   await expect.poll(lane, { timeout: 30_000 }).not.toBe("");
@@ -542,8 +559,8 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
     const lanes: string[] = [];
     Object.assign(window, { lanes });
     new MutationObserver(() => {
-      const wars = document.querySelectorAll('[aria-label$=": open its report"]');
-      lanes.push([...wars].map((x) => x.getAttribute("aria-label")).join("|"));
+      const wars = document.querySelector('[aria-label$=": arrow keys go from war to war"]');
+      lanes.push(wars?.getAttribute("aria-label") ?? "");
     }).observe(document.body, { subtree: true, childList: true, attributes: true });
   });
   await page.getByRole("combobox", { name: "Country", exact: true }).click();
@@ -555,7 +572,8 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   expect(lanes).not.toContain("");
 
   // A war opens its report over the sheet, and closing it goes back to the war.
-  const war = page.getByRole("button", { name: /: open its report$/ }).last();
+  await page.getByRole("button", { name: /: arrow keys go from war to war$/ }).press("End");
+  const war = page.getByRole("button", { name: /: open its report$/ });
   const warName = (await war.getAttribute("aria-label"))!.split(", ")[0];
   await war.press("Enter");
   const report = page.getByRole("dialog", { name: warName });
@@ -585,46 +603,101 @@ test("EU4 campaign figures stay on screen through a switch, and the CSV is of th
   );
   expect(new Set(frames)).toEqual(new Set(["Development", "Army size"]));
 
-  // A CSV taken during the switch is of the figure on screen, by its name and its rows; once
-  // Provinces draws, it is of Provinces.
-  const csvButton = /^Download (these provinces|every figure) as CSV$/;
-  const read = async (download: Download) => ({
-    provinces: download.suggestedFilename().endsWith("-campaign-provinces-table.csv"),
-    text: await fs.readFile(await download.path(), "utf8"),
-  });
-  await figure.click();
-  // Pick Provinces and press the CSV button in one task, before Provinces can draw.
+  // Pick Navy and press the CSV button in one task, before Navy can draw: the CSV has the name
+  // of the figure on screen.
+  const csv = page.getByRole("button", { name: "Download every figure as CSV" });
   const [during] = await Promise.all([
     page.waitForEvent("download"),
-    page.evaluate(async (csvButton) => {
-      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-      option.find((x) => x.textContent?.startsWith("Provinces"))!.click();
+    csv.evaluate(async (button: HTMLElement) => {
+      const options = [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
+      options.find((x) => x.textContent === "Navy")!.click();
       await new Promise(queueMicrotask);
-      const buttons = [...document.querySelectorAll<HTMLElement>("button")];
-      buttons.find((x) => new RegExp(csvButton).test(x.getAttribute("aria-label") ?? ""))!.click();
-    }, csvButton.source),
+      button.click();
+    }),
   ]);
-  // Provinces has not drawn yet, so the CSV is of every figure, as the one on screen.
-  const shown = await read(during);
-  expect(shown.provinces).toBe(false);
-  expect(shown.text).toMatch(/^figure,unit,/);
-  const [after] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download these provinces as CSV" }).click(),
-  ]);
-  const provinces = await read(after);
-  expect(provinces.provinces).toBe(true);
-  expect(provinces.text).toMatch(/^province id/);
+  expect(during.suggestedFilename()).toMatch(/-campaign-military-army\.csv$/);
+  expect(await fs.readFile(await during.path(), "utf8")).toMatch(/^figure,unit,/);
+  await expect(standings).toHaveAttribute("aria-label", /^Navy, /);
+  const [after] = await Promise.all([page.waitForEvent("download"), csv.click()]);
+  expect(after.suggestedFilename()).toMatch(/-campaign-military-navy\.csv$/);
+});
 
-  // The distribution at the selected save counts every province of the table.
-  await page.getByRole("radio", { name: "Distribution" }).click();
-  const [distribution] = await Promise.all([
-    page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download this distribution as CSV" }).click(),
-  ]);
-  expect(distribution.suggestedFilename()).toMatch(/-campaign-provinces-distribution\.csv$/);
-  const [head, ...groups] = (await read(distribution)).text.trim().split("\n");
-  expect(head).toMatch(/^development,provinces \d{4}-\d\d-\d\d,provinces \d{4}-\d\d-\d\d$/);
-  const counted = groups.reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0);
-  expect(counted).toBe(provinces.text.trim().split("\n").length - 1);
+test("EU4 country details show the land of a country, also of one that is gone", async ({
+  page,
+}) => {
+  await openFiles(page, [await saveFixture("eu4", "Dutch_WC.eu4")]);
+  await clickSideBar(page, "Country breakdown");
+  await page.getByRole("tab", { name: "Provinces" }).click();
+  const changes = page.getByRole("list", { name: "Changes of the land" });
+  const held = page.getByRole("slider", { name: "Provinces held" });
+  const country = page.getByRole("combobox").filter({ hasText: /\([A-Z]{3}\)$/ });
+  await expect(country).toHaveText("Netherlands (NED)");
+  // Spain and Yemen fell long before the save.
+  for (const [name, start] of [
+    ["Spain", 30],
+    ["Yemen", 3],
+    ["Netherlands", 3],
+  ] as const) {
+    await country.click();
+    await page.getByPlaceholder("Search countries").fill(name);
+    await page
+      .getByRole("option", { name: `${name} (` })
+      .first()
+      .click();
+    await expect(country).toContainText(name);
+    // The last country's land stays until this one's is read.
+    await expect(async () => {
+      await held.press("Home");
+      await expect(held).toHaveAttribute("aria-valuetext", `1444 Nov 11, ${start} provinces`, {
+        timeout: 500,
+      });
+    }).toPass();
+  }
+
+  // Escape lets go of the day before it closes the sheet.
+  await page.keyboard.press("Escape");
+  await expect(held).not.toHaveAttribute("aria-valuetext", /^1444/);
+
+  // A row opens on its day, with its war's report.
+  const row = changes
+    .getByRole("listitem")
+    .filter({ hasText: /Conquest/ })
+    .last();
+  await row.getByRole("button").click();
+  const named = changes.getByRole("button", { name: /: open its report$/ });
+  await named.click();
+  await expect(page.getByRole("dialog")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(named).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(changes.locator("[aria-expanded=true]")).toHaveCount(0);
+
+  // The chart has the colonies' land too; the table over the sheet lists what the country
+  // itself owns, and closes back to its link.
+  await expect(held).toHaveAttribute("aria-valuetext", /, 2,487 provinces$/);
+  const link = page.getByRole("button", { name: "Province table" });
+  await link.click();
+  await expect(page.getByText(/^2,229 of [\d,]+ provinces$/)).toBeVisible();
+  // Another chart lets go of the owner that the link asked for.
+  const charts = page.getByRole("dialog").last();
+  for (const [from, to] of [
+    ["Provinces", "Wars and Battles"],
+    ["Wars and Battles", "Provinces"],
+  ]) {
+    await charts.getByRole("combobox").filter({ hasText: from }).click();
+    await page.getByRole("option", { name: to, exact: true }).click();
+  }
+  await expect(page.getByText(/^[\d,]+ provinces$/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(link).toBeFocused();
+
+  // Another tab gives the map its day back.
+  const saved = await campaignDate(page).getAttribute("aria-valuetext");
+  await changes.locator("[aria-expanded]").first().click();
+  await expect(campaignDate(page)).not.toHaveAttribute("aria-valuetext", saved!);
+  await page.getByRole("tab", { name: "General" }).click();
+  await expect(campaignDate(page)).toHaveAttribute("aria-valuetext", saved!);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

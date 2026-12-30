@@ -18,7 +18,6 @@ import { useEu4Watch } from "../../campaignWatch";
 import { CampaignHelp } from "./CampaignHelp";
 import { CampaignHistory } from "./CampaignHistory";
 import { ChartRow } from "./ChartRow";
-import { campaignFigures } from "./figures";
 import type { FigureId } from "./figures";
 import { useEu4Campaign } from "./useEu4Campaign";
 import { CAMPAIGN_SHEET_NAME } from "./name";
@@ -99,18 +98,12 @@ function FiguresSheet() {
           {expanded ? <MenuUnfoldIcon className="h-4 w-4" /> : <MenuFoldIcon className="h-4 w-4" />}
           <span className="sr-only">{expanded ? "Fold" : "Expand"}</span>
         </Button>
-        <ChartRow
-          shown={figure}
-          // Provinces' CSV is of the selected save, the other figures' of every read one.
-          empty={
-            campaignFigures[figure].kind === "provinces" ? !!campaign.waiting : !campaign.selection
-          }
-        />
+        <ChartRow shown={figure} empty={!campaign.selection} />
         <Sheet.Title className="sr-only">{CAMPAIGN_SHEET_NAME}</Sheet.Title>
         <CampaignHelpSheet figure={figure} />
       </Sheet.Header>
       <Sheet.Body className="flex flex-1 flex-col px-4 pt-4">
-        {/* No taller than the body, so a figure can fill it; a longer one scrolls the body. */}
+        {/* As tall as the body, so a short figure's foot is at its bottom; a longer one scrolls. */}
         <div className="min-h-0 flex-1 basis-0">
           <CampaignHistory figure={figure} busy={figure !== requested} campaign={campaign} />
         </div>

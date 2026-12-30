@@ -139,6 +139,21 @@ const CountryDetailsContent = () => {
                   events or missions that increase ruler stats.
                 </p>
                 <FinancialHelp />
+                <h3 className="pt-4 font-semibold">Provinces</h3>
+                <p>
+                  The map colors the land by when the country acquired it, or lost it. Deeper is
+                  longer ago. Land that it lost and took back has the shade of the day it came back.
+                </p>
+                <p>
+                  Land that the country passed on to its colonial nation still counts as its land,
+                  until the colonial nation loses it or becomes independent. Land that it gave to
+                  other subjects counts as lost. The province table has only what the country itself
+                  owns.
+                </p>
+                <p>
+                  The war is inferred: it is one that the country ended that day. Two countries that
+                  used one tag can have their histories mixed.
+                </p>
               </Sheet.Body>
             </Sheet.Content>
           </Sheet>
@@ -233,7 +248,7 @@ const CountryDetailsContent = () => {
         <Tabs.Content value="States" className="flex-1 basis-0 px-4 py-6">
           {country && <CountryStates details={country} />}
         </Tabs.Content>
-        <Tabs.Content value="Provinces" className="flex-1 basis-0 px-4 py-6">
+        <Tabs.Content value="Provinces" data-sheet-body className="flex-1 basis-0 px-4 pt-2 pb-4">
           <CountryProvinces tag={selectedTag} />
         </Tabs.Content>
         <Tabs.Content value="Estates" className="flex-1 basis-0 px-4 py-6">
@@ -241,7 +256,11 @@ const CountryDetailsContent = () => {
         </Tabs.Content>
       </Tabs>
       {/* Outside the tabs, so a switch of tab leaves the report open */}
-      <WarReportSheet war={countryWar} from={selectedTag} onClose={() => setCountryWar(null)} />
+      <WarReportSheet
+        war={countryWar?.name ?? null}
+        from={countryWar?.tag}
+        onClose={() => setCountryWar(null)}
+      />
     </Sheet.Content>
   );
 };
