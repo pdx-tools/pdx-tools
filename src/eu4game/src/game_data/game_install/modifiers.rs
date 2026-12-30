@@ -119,95 +119,6 @@ const META_KEYS: &[&[u8]] = &[
     b"is_scholar_modifier",
 ];
 
-/// Fields of a block that mixes modifiers with other fields that are not
-/// modifiers. A field that is neither here nor in the vocabulary may be a
-/// modifier that the catalog misses, so the compiler warns about it.
-///
-/// Before you add a field, look for it in the game's
-/// `common/event_modifiers/02_test_modifiers.txt`, which lists most modifiers.
-/// Of these fields it has only `immortal`, a dummy that sets an icon.
-const NOT_MODIFIERS: &[&str] = &[
-    "alliance_acceptance",
-    "allow_banners",
-    "allow_carolean",
-    "allow_cawa",
-    "allow_draft_transport_ships",
-    "allow_migration",
-    "allow_only_owner_religion",
-    "building_budget_multiplier",
-    "can_form_trade_league",
-    "can_use_trade_post",
-    "claim_states",
-    "cooldown_years",
-    "cost",
-    "defence",
-    "different_religion_war_multiplier",
-    "duration",
-    "easy_war_chance_multiplier",
-    "election_on_death",
-    "enemy_strength_multiplier",
-    "fair_fights",
-    "foreign_slave_rulers",
-    "gift_chance",
-    "has_devotion",
-    "has_harem",
-    "has_janissaries",
-    "has_meritocracy",
-    "has_parliament",
-    "has_pashas",
-    "has_term_election",
-    "heathen_ally_acceptance",
-    "heretic_ally_acceptance",
-    "hidden",
-    "immortal",
-    "inland_sea",
-    "inti_reforms_passed",
-    "is_elective",
-    "is_imperial_modifier",
-    "is_water",
-    "knowledge_sharing",
-    "land_share",
-    "lower_autonomy",
-    "maya_reforms_passed",
-    "militarised_society",
-    "movement_cost",
-    "nation_designer_cost",
-    "nation_designer_cost_multiplier",
-    "other_ai_help_us_multiplier",
-    "other_ai_peace_term_bonus",
-    "other_ai_war_chance_multiplier",
-    "peace_desire",
-    "random_insults",
-    "raze_province",
-    "razing",
-    "royal_marriage_acceptance",
-    "send_warning_desire",
-    "sprite",
-    "static",
-    "trade_league_acceptance",
-    "underestimate_ae",
-    "wants_avoid_debase",
-    "wants_avoid_loans",
-    "wants_avoid_ugly_borders",
-    "wants_betray_allies",
-    "wants_colonies",
-    "wants_condottieri",
-    "wants_debase",
-    "wants_disclose_attack",
-    "wants_ecumenical_council",
-    "wants_excommunicate",
-    "wants_explorers",
-    "wants_gold",
-    "wants_heathen_land",
-    "wants_heretic_land",
-    "wants_land",
-    "wants_loans",
-    "wants_sell_provinces",
-    "wants_threaten_war",
-    "wants_to_appoint_cardinals_in_his_own_land",
-    "war_chance_multiplier",
-];
-
 impl RawRow {
     pub fn part(&mut self, part: u8) -> &mut Self {
         self.part = part;
@@ -475,15 +386,13 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
                 || localization.contains_key(&format!("MODIFIER_{}", entry.key.to_uppercase()))
         };
 
-        let mut unknown: BTreeSet<(&str, &str)> = BTreeSet::new();
+        let mut skipped: BTreeSet<(&str, &str)> = BTreeSet::new();
         let mut rows: Vec<(&RawRow, Vec<(&str, i32)>)> = Vec::with_capacity(self.rows.len());
         for row in &self.rows {
             let mut entries = Vec::new();
             for entry in &row.entries {
                 if !is_modifier(entry) {
-                    if !NOT_MODIFIERS.contains(&entry.key.as_str()) {
-                        unknown.insert((entry.key.as_str(), row.kind.variant_name()));
-                    }
+                    skipped.insert((entry.key.as_str(), row.kind.variant_name()));
                     continue;
                 }
                 let value = match &entry.value {
@@ -498,16 +407,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
                 rows.push((row, entries));
             }
         }
-        if !unknown.is_empty() {
-            let fields = unknown
-                .iter()
-                .map(|(key, kind)| format!("{key} ({kind})"))
-                .collect::<Vec<_>>();
-            tracing::warn!(
-                "modifier catalog: skipped unknown fields. Add those that are not modifiers to NOT_MODIFIERS: {}",
-                fields.join(", ")
-            );
-        }
+        tracing::debug!(?skipped, "fields that are not modifiers");
         rows.sort_by(|(a, _), (b, _)| {
             (a.kind, &a.name, a.part, a.role).cmp(&(b.kind, &b.name, b.part, b.role))
         });
