@@ -633,7 +633,7 @@ impl Analytics {
                 CountryAccumulator {
                     tag: owner.tag().to_str(),
                     income: data
-                        .map(|d| d.monthly_tax_and_trade_income())
+                        .map(|d| d.economy.income)
                         .and_then(finite)
                         .unwrap_or(0.0),
                     great_power_rank: data
