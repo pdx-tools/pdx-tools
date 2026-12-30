@@ -36,25 +36,25 @@ const columnsOf = (countries: Tables["countries"], groupSave: boolean): Column<P
   // Without points the ranks before the names keep the order.
   ...(countries.greatPowerPointsRecorded ? [pointsColumn(1)] : []),
   incomeColumn(1),
-  {
-    key: "perMillion",
-    head: "Income per 1M",
-    form: "perMillion",
-    // The persons of a group's save need the room of a figure.
-    w: groupSave ? 2 : 5,
-    value: (r) => r.perMillion,
-    sum: { of: (r) => r.income, per: (r) => r.people / 1e6 },
-    floor: SMALL,
-  },
+  // The persons of a group's save need the room of a figure.
   peopleColumn(groupSave ? 3 : 2),
-  effectiveColumn(groupSave ? 4 : 3),
   {
     key: "locations",
     head: "Locations",
     form: "count",
-    w: 4,
+    w: groupSave ? 2 : 5,
     value: (r) => r.locations,
     sum: "add",
+  },
+  effectiveColumn(groupSave ? 4 : 3),
+  {
+    key: "perMillion",
+    head: "Income per 1M",
+    form: "perMillion",
+    w: 4,
+    value: (r) => r.perMillion,
+    sum: { of: (r) => r.income, per: (r) => r.people / 1e6 },
+    floor: SMALL,
   },
 ];
 
