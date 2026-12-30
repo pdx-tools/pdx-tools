@@ -259,6 +259,19 @@ it("shows a country's land until a map mode is picked, also through a new write 
   expect(painted.at(-1)).not.toBeInstanceOf(Uint8Array);
   await actions.closeMapLand();
   expect(store.getState()).toMatchObject({ mapMode: "religion", requestedDay: 4 });
+
+  // A day asked of the land takes the map back
+  await actions.openMapLand("FRA", first.land);
+  await actions.setMapMode("religion");
+  await actions.showMapLandDay("FRA", first.land, 6);
+  expect(painted.at(-1)).toBe(first.colors);
+
+  // The next save has the map, so the last one's land leaves without a paint
+  const { save, map } = store.getState();
+  await createEu4Store({ store, save, map, settings: {} as Init["settings"] });
+  painted.length = 0;
+  await actions.closeMapLand();
+  expect(painted).toEqual([]);
 });
 
 it("gives back the day and the mode that a country's land replaced", async () => {
@@ -288,14 +301,16 @@ it("films the land that the recording began with, and then gives back the day an
   Object.assign(store.getState().map, {
     beginRecording: async () => {},
     recordFrame: async () => {
-      if (filmed++ === 0) await actions.closeMapLand();
+      // A new write of the save stays out of the film
+      if (filmed++ === 0) await actions.openMapLand("FRA", mapLand().land);
       else {
         expect(painted.at(-1)).toBe(colors);
         actions.stopTimelapse();
       }
       return { renderMs: 0, encodeMs: 0 };
     },
-    endRecording: async () => {},
+    // Up to its last step, a film can lose the land that it began with
+    endRecording: () => actions.closeMapLand(),
   });
   await actions.recordTimelapse({ framing: "view", quality: "720p" });
   expect(filmed).toBe(2);

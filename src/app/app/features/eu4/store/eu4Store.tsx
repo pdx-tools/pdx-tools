@@ -705,9 +705,9 @@ export const createEu4Store = async ({
           log(
             `timelapse timing: date ${(timing.date / frames).toFixed(1)} ms · render ${(timing.render / frames).toFixed(1)} · encode ${(timing.encode / frames).toFixed(1)} · hop ${(timing.hop / frames).toFixed(1)} · pace ${timing.pace.toFixed(0)} · finish ${timing.finish.toFixed(0)}`,
           );
+          await map.endRecording();
           const { day, toPresent } = check(film);
           film = null;
-          await map.endRecording();
           set({ locked: false, timelapse: { status: "idle", frame: 0, frames: 0 } });
           if (toPresent) await get().actions.returnToPresent();
           else await get().actions.setSelectedDateDay(day);

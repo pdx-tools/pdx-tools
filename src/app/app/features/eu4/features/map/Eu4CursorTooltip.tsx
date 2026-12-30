@@ -6,8 +6,8 @@ import {
   useEu4Context,
   useEu4Map,
   useEu4MapMode,
-  useEu4TimelineMapDay,
   useMapLand,
+  useSelectedDate,
 } from "../../store";
 import type { QuickTipPayload } from "../../types/map";
 import { getEu4Worker } from "../../worker";
@@ -23,7 +23,7 @@ export function Eu4CursorTooltip() {
   const mapMode = useEu4MapMode();
   const mapLand = useMapLand();
   // The day on the map, which can play on under a pointer at rest
-  const days = useEu4TimelineMapDay();
+  const { days } = useSelectedDate();
   const store = useEu4Context();
   const cursorRef = useCursorPosition(map.canvas);
   const mapTipKey = `${provinceId}:${mapMode}`;

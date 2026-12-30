@@ -60,6 +60,7 @@ export function LandFigure({
       opened.tag === tag &&
       model.rows.find((x) => sameRow(x, opened.row))) ||
     null;
+  useEffect(() => () => setOpened(null), [tag]);
   const rows = useRef<HTMLDivElement>(null);
   const scope = useRef<HTMLDivElement>(null);
   const [pointed, setPointed] = useState<number | null>(null);
