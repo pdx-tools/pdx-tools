@@ -1,2 +1,2 @@
 User-agent: *
-Disallow: /eu4/saves/
+Disallow: /*/saves/
