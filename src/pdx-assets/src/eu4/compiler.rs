@@ -206,6 +206,16 @@ where
     let achievements_gfx_data = fs.read_file("interface/achievements.gfx")?;
     let achievement_paths = achievements::achievement_images(&achievements_gfx_data)
         .context("unable to parse interface/achievements.gfx")?;
+
+    // Bundle the icon of every achievement, so that support for another one
+    // does not require new bundles. The sprite has only the supported ones.
+    if mode == CompileMode::Trace {
+        for path in achievement_paths.values() {
+            fs.read_file(&path.display().to_string().replace("//", "/"))?;
+        }
+        return Ok(());
+    }
+
     let achievement_data = eu4_achievements::achievements();
 
     let mut achieves = achievement_data
