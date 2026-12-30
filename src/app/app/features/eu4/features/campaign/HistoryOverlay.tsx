@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { Flag } from "@/features/eu4/components/avatars";
 import { distinctTexts, placeRows } from "./history";
-import { edgeFor } from "./historyOption";
+import { edgeFor } from "@/components/viz/edgeFor";
 import type { ChartLine, Comparison, Palette, PlotMap } from "./historyOption";
 import type { StandingRow, StandingsLayout } from "./Standings";
 
