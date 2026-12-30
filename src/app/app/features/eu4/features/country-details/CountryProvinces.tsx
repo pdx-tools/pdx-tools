@@ -11,7 +11,7 @@ import { dateText, landModel } from "./land/land";
 
 /** How a country got its land and lost it, with a way to what it owns now. */
 export function CountryProvinces({ tag }: { tag: string }) {
-  const { setCharts } = useEu4Actions();
+  const { openChart } = useEu4Actions();
   const { data, error } = useEu4Worker(
     useCallback(
       async (worker) => {
@@ -33,7 +33,7 @@ export function CountryProvinces({ tag }: { tag: string }) {
       <button
         type="button"
         className="-mr-2 flex items-center gap-1.5 self-end rounded px-2 py-1 text-sm hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-sky-600 dark:hover:bg-slate-700/50"
-        onClick={() => setCharts({ open: true, viz: "provinces", provinceOwner: tag })}
+        onClick={() => openChart({ kind: "provinces", owner: tag })}
       >
         Province table
         <ArrowRightIcon aria-hidden className="size-4" />

@@ -1,5 +1,5 @@
 import { IdeaGroupsChart } from "./IdeaGroupsChart";
-import type { VizModules } from "../../types/visualizations";
+import type { ChartDrawer } from "../../store/eu4Store";
 import { AnnualIncome, AnnualScore, AnnualNationSize, AnnualInflation } from "./annual-ledger";
 import { Overview } from "./health/Overview";
 import { WarTable } from "./WarTable";
@@ -16,11 +16,11 @@ import { ManaTotals } from "./ManaTotals";
 import { ProvinceDevelopmentDensity } from "./ProvinceDevelopmentDensity";
 
 interface VizRendererProps {
-  module: VizModules;
+  chart: ChartDrawer["chart"];
 }
 
-export const VizRenderer = ({ module }: VizRendererProps) => {
-  switch (module) {
+export const VizRenderer = ({ chart }: VizRendererProps) => {
+  switch (chart.kind) {
     case "idea-group":
       return <IdeaGroupsChart />;
     case "monthly-income":
@@ -48,7 +48,7 @@ export const VizRenderer = ({ module }: VizRendererProps) => {
     case "owned-development-states":
       return <OwnedDevelopmentStatesTree />;
     case "provinces":
-      return <ProvinceDataTable />;
+      return <ProvinceDataTable owner={chart.owner} />;
     case "dev-efficiency":
       return <DevEfficiency />;
     case "province-dev-density":

@@ -678,6 +678,16 @@ test("EU4 country details show the land of a country, also of one that is gone",
   const link = page.getByRole("button", { name: "Province table" });
   await link.click();
   await expect(page.getByText(/^2,229 of [\d,]+ provinces$/)).toBeVisible();
+  // Another chart lets go of the owner that the link asked for.
+  const charts = page.getByRole("dialog").last();
+  for (const [from, to] of [
+    ["Provinces", "Wars and Battles"],
+    ["Wars and Battles", "Provinces"],
+  ]) {
+    await charts.getByRole("combobox").filter({ hasText: from }).click();
+    await page.getByRole("option", { name: to, exact: true }).click();
+  }
+  await expect(page.getByText(/^[\d,]+ provinces$/)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(link).toBeFocused();

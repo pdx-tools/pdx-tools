@@ -14,20 +14,21 @@ import { ChartDrawerTitle, VizHeaderSlot } from "./ChartDrawerTitle";
 import { useRef, useState } from "react";
 
 export const ChartSideBarButton = ({ children, ...props }: SideBarButtonProps) => {
-  const { open, provinceOwner } = useChartDrawer();
+  const { open, chart, linked } = useChartDrawer();
   const { setCharts } = useEu4Actions();
   return (
     <Sheet
       modal={false}
       open={open}
-      onOpenChange={(open) => setCharts(open ? { open, provinceOwner: null } : { open })}
+      // The side bar opens the chart anew, without the owner of a link
+      onOpenChange={(open) => setCharts(open ? { open, chart: { kind: chart.kind } } : { open })}
     >
       <Sheet.Trigger asChild>
         <SideBarButton {...props}>{children}</SideBarButton>
       </Sheet.Trigger>
 
-      {/* Opened from a country, it goes over the drawer of the country. */}
-      <VisualizationProvider key={provinceOwner}>
+      {/* A link's chart mounts anew, so it goes over the drawer that has the link. */}
+      <VisualizationProvider key={linked}>
         <SideBarContainerProvider>
           <ChartContent />
         </SideBarContainerProvider>
@@ -37,9 +38,9 @@ export const ChartSideBarButton = ({ children, ...props }: SideBarButtonProps) =
 };
 
 export const ChartContent = () => {
-  const { viz: selectedViz, expanded } = useChartDrawer();
+  const { chart, expanded } = useChartDrawer();
   const { setCharts } = useEu4Actions();
-  const setSelectedViz = (viz: VizModules) => setCharts({ viz });
+  const setSelectedViz = (kind: VizModules) => setCharts({ chart: { kind } });
   const setExpanded = (expanded: boolean) => setCharts({ expanded });
   const sideBarContainerRef = useSideBarContainerRef();
   // What opened the drawer, as a link in another one, has the focus again once it closes.
@@ -66,7 +67,7 @@ export const ChartContent = () => {
     >
       <Sheet.Header className="z-10 items-center px-4 pb-4 shadow-md">
         <ChartDrawerTitle
-          selectedViz={selectedViz}
+          selectedViz={chart.kind}
           setSelectedViz={setSelectedViz}
           expanded={expanded}
           setExpanded={setExpanded}
@@ -77,7 +78,7 @@ export const ChartContent = () => {
         {/* Padding on the body would hold sticky headers off its top */}
         <div className="flex-1 basis-0 pt-6">
           <VizHeaderSlot.Provider value={headerSlot}>
-            <VizRenderer module={selectedViz} />
+            <VizRenderer chart={chart} />
           </VizHeaderSlot.Provider>
         </div>
       </Sheet.Body>

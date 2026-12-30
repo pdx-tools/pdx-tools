@@ -31,7 +31,7 @@ it("carries the chart drawer, the country filter and the map mode to the next sa
   const first = await createEu4Store({ store: null, save, map, settings });
   const filter = { ...initialEu4CountryFilter, ai: "great" } as const;
   first.setState({ countryFilter: filter });
-  first.getState().actions.setCharts({ open: true, viz: "score" });
+  first.getState().actions.setCharts({ open: true, chart: { kind: "score" } });
   first.getState().actions.setHealth({ facet: "army", ref: "pin", pin: "FRA" });
   first
     .getState()
@@ -44,7 +44,11 @@ it("carries the chart drawer, the country filter and the map mode to the next sa
   // A step that changes route starts a new store from the carry alone.
   const carry = await captureEu4Carry(first);
   const next = await createEu4Store({ store: null, save, map, settings, carry });
-  expect(next.getState().charts).toMatchObject({ open: true, viz: "score", expanded: false });
+  expect(next.getState().charts).toMatchObject({
+    open: true,
+    chart: { kind: "score" },
+    expanded: false,
+  });
   expect(next.getState().health).toEqual({ facet: "army", dir: "best", ref: "pin", pin: "FRA" });
   expect(next.getState().campaignSheet).toEqual({
     open: true,

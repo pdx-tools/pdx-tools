@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useAnalysisWorker } from "../../worker";
-import type { ProvinceItem, ProvinceList } from "@/wasm/wasm_eu4";
+import type { CountryTag, ProvinceItem, ProvinceList } from "@/wasm/wasm_eu4";
 import { Alert } from "@/components/Alert";
 import { Table } from "@/components/Table";
 import { createColumnHelper } from "@/lib/tanstack-table";
@@ -10,7 +10,7 @@ import { formatInt } from "@/lib/format";
 import { DataTable } from "@/components/DataTable";
 import { useVisualizationDispatch } from "@/components/viz";
 import { createCsv } from "@/lib/csv";
-import { useChartDrawer, useEu4Countries, useTagFilter } from "../../store";
+import { useEu4Countries, useTagFilter } from "../../store";
 import { useProvinceOnMap } from "../../hooks/useProvinceOnMap";
 
 const yesNo = (value: boolean) => (value ? "Yes" : "No");
@@ -197,26 +197,25 @@ const columns = [
   }),
 ];
 
-/** A table of provinces, with column filters and a totals row. */
-export function ProvinceDataTable() {
+/** A table of provinces, with column filters and a totals row. It can start on those of one owner. */
+export function ProvinceDataTable({ owner: ownerTag }: { owner?: CountryTag }) {
   const countryFilter = useTagFilter();
-  const { provinceOwner } = useChartDrawer();
-  const owner = useEu4Countries().find((x) => x.tag === provinceOwner);
+  const owner = useEu4Countries().find((x) => x.tag === ownerTag);
   const onMap = useProvinceOnMap();
   const { data, error } = useAnalysisWorker(
     useCallback(
       async (worker) =>
         worker.eu4GetProvinces(
           // The filter of countries can leave out the one whose provinces are asked for
-          provinceOwner
+          ownerTag
             ? {
                 ...countryFilter,
-                include: [...countryFilter.include, provinceOwner],
-                exclude: countryFilter.exclude.filter((x) => x !== provinceOwner),
+                include: [...countryFilter.include, ownerTag],
+                exclude: countryFilter.exclude.filter((x) => x !== ownerTag),
               }
             : countryFilter,
         ),
-      [countryFilter, provinceOwner],
+      [countryFilter, ownerTag],
     ),
   );
 

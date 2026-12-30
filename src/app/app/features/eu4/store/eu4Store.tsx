@@ -139,6 +139,8 @@ export type Eu4State = Eu4StateProps & {
     setCountryDrawer: (open: boolean) => void;
     setCountryWar: (war: Eu4State["countryWar"]) => void;
     setCharts: (charts: Partial<ChartDrawer>) => void;
+    /** Open a chart from a link, over the drawer that has the link. */
+    openChart: (chart: Chart) => void;
     setCampaignSheet: (sheet: Partial<CampaignSheet>) => void;
     setHealth: (view: Partial<HealthView>) => void;
     setCampaignWar: (war: Eu4State["campaignWar"]) => void;
@@ -191,12 +193,15 @@ export type Eu4State = Eu4StateProps & {
   };
 };
 
+/** A chart of the drawer. The province table can start on the provinces of one owner. */
+type Chart = { kind: Exclude<VizModules, "provinces"> } | { kind: "provinces"; owner?: CountryTag };
+
 export type ChartDrawer = {
   open: boolean;
-  viz: VizModules;
+  chart: Chart;
   expanded: boolean;
-  /** The country that opened the province table on its own provinces, until the side bar opens the drawer. */
-  provinceOwner: string | null;
+  /** How many times a link has opened a chart, each time over what was open. */
+  linked: number;
 };
 export type MapLand = {
   /** The colors by color index on a day after the timeline's start, from those of the map mode. */
@@ -276,9 +281,9 @@ export const createEu4Store = async ({
     countryDrawerVisible: false,
     charts: {
       open: false,
-      viz: "overview",
+      chart: { kind: "overview" },
       expanded: false,
-      provinceOwner: null,
+      linked: 0,
     } as ChartDrawer,
     campaignSheet: {
       open: false,
@@ -433,6 +438,8 @@ export const createEu4Store = async ({
         ),
       setCountryWar: (war) => set({ countryWar: war }),
       setCharts: (charts) => set({ charts: { ...get().charts, ...charts } }),
+      openChart: (chart) =>
+        get().actions.setCharts({ open: true, chart, linked: get().charts.linked + 1 }),
       setHealth: (view) => set({ health: { ...get().health, ...view } }),
       setCampaignSheet: (sheet) =>
         set({
