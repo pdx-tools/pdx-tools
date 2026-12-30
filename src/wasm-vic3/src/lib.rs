@@ -4,10 +4,10 @@ use models::{
 };
 use std::io::Write;
 use tsify::{Ts, Tsify};
-use vic3save::markets::goods_price_based_on_buildings;
+use vic3save::markets::mean_prices;
 use vic3save::savefile::Vic3Country;
 use vic3save::stats::{Vic3CountryStatsRateIter, Vic3StatsGDPIter};
-use vic3save::{DeserializeVic3, MeltOptions, Vic3Melt};
+use vic3save::{DeserializeVic3, MeltOptions, Vic3Date, Vic3Melt};
 use vic3save::{FailedResolveStrategy, Vic3Error, Vic3File, savefile::Vic3Save};
 use wasm_bindgen::prelude::*;
 use wasm_pdx_core::blob::BlobWriter;
@@ -19,6 +19,17 @@ use crate::models::Vic3MarketResponse;
 
 #[wasm_bindgen(typescript_custom_section)]
 const VIC3_DATE_TYPE: &'static str = r#"export type Vic3Date = string;"#;
+
+/// The longest time between two samples of a country
+const MAX_SAMPLE_DAYS: i32 = 63;
+
+/// The names of the goods in the order of the game files. A save has only the numbers.
+const GOODS: &str = "ammunition small_arms artillery tanks aeroplanes manowars ironclads grain fish \
+    fabric wood groceries clothes furniture paper services transportation \
+    electricity clippers steamers silk dye sulfur coal iron lead hardwood rubber oil \
+    engines steel glass fertilizer tools explosives porcelain meat fruit liquor wine \
+    tea coffee sugar tobacco opium automobiles telephones radios luxury_clothes \
+    luxury_furniture gold fine_art";
 
 #[derive(Debug)]
 pub struct SaveFileImpl {
@@ -91,24 +102,25 @@ impl SaveFileImpl {
             .collect()
     }
 
-    /// Returns no prices when the country's buildings cannot determine them,
-    /// as happens for countries with too few or too uniform buildings.
+    /// The mean of what the country's buildings paid and earned that trade one good alone
     pub fn get_country_goods_prices(&self, country: &Vic3Country) -> Vec<Vic3GoodPrice> {
-        let buildings = self
+        let trades = self
             .save
             .building_manager
             .database
             .values()
             .flatten()
-            .filter(|b| country.states.contains(&b.state));
-        let Ok(goods_prices) = goods_price_based_on_buildings(buildings) else {
-            return Vec::new();
-        };
-        let mut goods_prices_vec: Vec<_> = goods_prices
-            .iter()
+            .filter(|b| country.states.contains(&b.state))
+            .flat_map(|b| b.trades());
+        let mut goods_prices_vec: Vec<_> = mean_prices(trades)
+            .into_iter()
             .map(|(good, price)| Vic3GoodPrice {
-                good: good.to_string(),
-                price: *price,
+                good: GOODS
+                    .split(' ')
+                    .nth(good.value() as usize)
+                    .unwrap_or("unknown_good")
+                    .to_owned(),
+                price,
             })
             .collect();
         goods_prices_vec.sort_by(|a, b| a.good.cmp(&b.good));
@@ -128,65 +140,46 @@ impl SaveFileImpl {
             .collect()
     }
 
+    /// The game can go decades without counting the people of a country, so
+    /// what depends on the count is missing in those years.
     fn country_stats(&self, country: &Vic3Country) -> Vec<Vic3GraphData> {
         let gdp_line = || country.gdp.iter();
-        let pop_line = || country.pop_statistics.trend_population.iter();
+        let gdpc: Vec<_> = country
+            .pop_statistics
+            .trend_population
+            .iter()
+            .zip_aligned(gdp_line())
+            .map(|(date, (pop, gdp))| (date, gdp / (pop / 100_000.0)))
+            .collect();
+        let gdpc_growth: Vec<_> = Vic3StatsGDPIter::new(gdpc.iter().copied()).collect();
 
-        if Vic3CountryStatsRateIter::new(pop_line(), 365)
-            .next()
-            .is_none()
-        {
-            let annual_gdp_line =
-                || gdp_line().zip_aligned(Vic3CountryStatsRateIter::new(gdp_line(), 365));
-
-            return annual_gdp_line()
-                .zip_aligned(country.avgsoltrend.iter())
-                .zip_aligned(country.gdp.gdp_growth())
-                .map(
-                    |(date, (((gdp, _gdp_growth_marker), sol), gdp_growth))| Vic3GraphData {
-                        gdp: gdp / 1_000_000.0,
-                        gdpc: None,
-                        pop: None,
-                        date: Date::from_ymd(date.year(), date.month(), date.day())
-                            .iso_8601()
-                            .to_string(),
-                        sol,
-                        gdp_growth,
-                        gdpc_growth: None,
-                    },
-                )
-                .collect();
-        }
-
-        let sol_line = country.avgsoltrend.iter();
-        let gdpc_line = || {
-            pop_line()
-                .zip_aligned(gdp_line())
-                .map(|(date, (pop, gdp))| (date, (gdp / (pop / 100_000.0))))
-        };
-        let gdpc_growth = Vic3StatsGDPIter::new(gdpc_line());
-        let pop_growth = Vic3CountryStatsRateIter::new(pop_line(), 365);
         gdp_line()
-            .zip_aligned(sol_line)
-            .zip_aligned(gdpc_line())
+            .zip_aligned(country.avgsoltrend.iter())
             .zip_aligned(country.gdp.gdp_growth())
-            .zip_aligned(gdpc_growth)
-            // Unused for now but StatsRateIter ensure only 1 data point per year. Which makes the table of managable length
-            .zip_aligned(pop_growth)
-            .flat()
-            .map(
-                |(date, [gdp, sol, gdpc, gdp_growth, gdpc_growth, _pop_growth])| Vic3GraphData {
-                    gdp: gdp / 1000000.0,
-                    gdpc: Some(gdpc),
-                    pop: Some(gdp / gdpc),
+            // Only for its dates, which are a year apart, to keep the table short
+            .zip_aligned(Vic3CountryStatsRateIter::new(gdp_line(), 365))
+            .map(|(date, (((gdp, sol), gdp_growth), _))| {
+                let near = |samples: &[(Vic3Date, f64)]| {
+                    samples
+                        .iter()
+                        .map(|&(day, value)| (day.days_until(&date).abs(), value))
+                        .filter(|&(days, _)| days <= MAX_SAMPLE_DAYS)
+                        .min_by_key(|&(days, _)| days)
+                        .map(|(_, value)| value)
+                };
+                let gdpc = near(&gdpc);
+                Vic3GraphData {
+                    gdp: gdp / 1_000_000.0,
+                    gdpc,
+                    pop: gdpc.map(|gdpc| gdp / gdpc),
                     date: Date::from_ymd(date.year(), date.month(), date.day())
                         .iso_8601()
                         .to_string(),
                     sol,
                     gdp_growth,
-                    gdpc_growth: Some(gdpc_growth),
-                },
-            )
+                    gdpc_growth: near(&gdpc_growth),
+                }
+            })
             .collect()
     }
 

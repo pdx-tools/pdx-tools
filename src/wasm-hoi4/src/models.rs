@@ -10,7 +10,7 @@ use tsify::Tsify;
 pub struct Hoi4Metadata {
     pub date: Hoi4Date,
     pub is_meltable: bool,
-    pub player: Option<String>,
+    pub player: Option<CountryTag>,
     pub countries: Vec<CountryTag>,
 }
 
