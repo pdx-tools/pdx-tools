@@ -19,7 +19,8 @@ import type { FamilyId, FigureId } from "./figures";
 
 /**
  * The chart's tools in the sheet's header: the figure, its countries and CSV.
- * The CSV is of the figure on screen, which follows a switch once it draws.
+ * The CSV's file is named for the figure on screen, which follows a switch once it
+ * draws.
  */
 export function ChartRow({
   shown,

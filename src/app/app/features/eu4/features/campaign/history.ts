@@ -294,8 +294,7 @@ const MOST_PINS = 3;
 /**
  * The shown row of a stored lineage key. A newer save can extend a lineage
  * with a tag switch, so a key also finds the one row that extends it or
- * that it extends. A bare tag, such as a former owner's, finds the one row
- * whose lineage held it.
+ * that it extends. A bare tag finds the one row whose lineage held it.
  */
 export function findKey(rows: readonly { key: string }[], key: string | null): string | null {
   if (!key) return null;

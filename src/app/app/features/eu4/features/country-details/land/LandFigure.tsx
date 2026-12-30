@@ -22,11 +22,9 @@ import type { LandModel, LandRow } from "./land";
  * the map colors the land by when it was gained or lost.
  */
 export function LandFigure({
-  tag,
   model,
   colorIndex,
 }: {
-  tag: string;
   model: LandModel;
   /** The map's color index of each province ID. */
   colorIndex: Uint16Array;
@@ -50,17 +48,12 @@ export function LandFigure({
     }),
     [model, colorIndex, start],
   );
-  useEffect(() => void openMapLand(tag, land), [openMapLand, tag, land]);
+  useEffect(() => void openMapLand(land), [openMapLand, land]);
   useEffect(() => () => void closeMapLand(), [closeMapLand]);
 
-  // The open row is of one country in one save, and stays through a new write of it.
-  const [opened, setOpened] = useState<{ store: Eu4Store; tag: string; row: LandRow } | null>(null);
-  const open =
-    (opened?.store === store &&
-      opened.tag === tag &&
-      model.rows.find((x) => sameRow(x, opened.row))) ||
-    null;
-  useEffect(() => () => setOpened(null), [tag]);
+  // The open row is of one save, and stays through a new write of it.
+  const [opened, setOpened] = useState<{ store: Eu4Store; row: LandRow } | null>(null);
+  const open = (opened?.store === store && model.rows.find((x) => sameRow(x, opened.row))) || null;
   const rows = useRef<HTMLDivElement>(null);
   const scope = useRef<HTMLDivElement>(null);
   const [pointed, setPointed] = useState<number | null>(null);
@@ -77,9 +70,9 @@ export function LandFigure({
   // On a phone the rows scroll with the sheet, so another country starts at the sheet's top.
   useLayoutEffect(() => {
     scope.current?.closest("[data-sheet-body]")?.scrollTo({ top: 0 });
-  }, [tag]);
+  }, []);
 
-  const showDay = (day: number) => void showMapLandDay(tag, land, day - start);
+  const showDay = (day: number) => void showMapLandDay(land, day - start);
   /** Back to the open save's day, with every row closed. */
   const present = () => {
     setOpened(null);
@@ -88,7 +81,7 @@ export function LandFigure({
   const press = (row: LandRow) => {
     if (locked) return;
     if (row === open) return present();
-    setOpened({ store, tag, row });
+    setOpened({ store, row });
     showDay(rowDay(row));
     onMap.go(rowProvinces(row).map((x) => x.id));
   };
@@ -156,8 +149,6 @@ export function LandFigure({
         onPoint={onMap.hover}
       />
       <LandRows
-        // Another country's start at the top.
-        key={tag}
         model={model}
         day={day}
         open={open}

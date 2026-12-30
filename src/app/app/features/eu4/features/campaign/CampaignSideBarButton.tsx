@@ -103,7 +103,7 @@ function FiguresSheet() {
         <CampaignHelpSheet figure={figure} />
       </Sheet.Header>
       <Sheet.Body className="flex flex-1 flex-col px-4 pt-4">
-        {/* No taller than the body, so a figure can fill it; a longer one scrolls the body. */}
+        {/* As tall as the body, so a short figure's foot is at its bottom; a longer one scrolls. */}
         <div className="min-h-0 flex-1 basis-0">
           <CampaignHistory figure={figure} busy={figure !== requested} campaign={campaign} />
         </div>

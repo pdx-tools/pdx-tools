@@ -247,23 +247,23 @@ it("shows a country's land until a map mode is picked, also through a new write 
   const { actions } = store.getState();
   await actions.setMapMode("development");
   const [first, written] = [mapLand(), mapLand()];
-  await actions.openMapLand("FRA", first.land);
+  await actions.openMapLand(first.land);
   expect(painted.at(-1)).toBe(first.colors);
-  await actions.showMapLandDay("FRA", first.land, 4);
-  await actions.openMapLand("FRA", written.land);
+  await actions.showMapLandDay(first.land, 4);
+  await actions.openMapLand(written.land);
   expect(painted.at(-1)).toBe(written.colors);
 
   // The picked mode keeps the map and its day, whatever the land does
   await actions.setMapMode("religion");
-  await actions.openMapLand("FRA", mapLand().land);
+  await actions.openMapLand(mapLand().land);
   expect(painted.at(-1)).not.toBeInstanceOf(Uint8Array);
   await actions.closeMapLand();
   expect(store.getState()).toMatchObject({ mapMode: "religion", requestedDay: 4 });
 
   // A day asked of the land takes the map back
-  await actions.openMapLand("FRA", first.land);
+  await actions.openMapLand(first.land);
   await actions.setMapMode("religion");
-  await actions.showMapLandDay("FRA", first.land, 6);
+  await actions.showMapLandDay(first.land, 6);
   expect(painted.at(-1)).toBe(first.colors);
 
   // The next save has the map, so the last one's land leaves without a paint
@@ -279,8 +279,11 @@ it("gives back the day and the mode that a country's land replaced", async () =>
   const { actions } = store.getState();
   await actions.setMapMode("development");
   const [france, spain] = [mapLand(), mapLand()];
-  await actions.showMapLandDay("FRA", france.land, 4);
-  await actions.openMapLand("SPA", spain.land);
+  await actions.showMapLandDay(france.land, 4);
+  // Another country closes the last one's land as its own opens
+  const closed = actions.closeMapLand();
+  await actions.openMapLand(spain.land);
+  await closed;
   expect(store.getState()).toMatchObject({ mapMode: "development", requestedDay: 10 });
   expect(painted.at(-1)).toBe(spain.colors);
 
@@ -296,13 +299,13 @@ it("films the land that the recording began with, and then gives back the day an
   const { actions } = store.getState();
   await actions.setMapMode("development");
   const { colors, land } = mapLand();
-  await actions.showMapLandDay("FRA", land, 4);
+  await actions.showMapLandDay(land, 4);
   let filmed = 0;
   Object.assign(store.getState().map, {
     beginRecording: async () => {},
     recordFrame: async () => {
       // A new write of the save stays out of the film
-      if (filmed++ === 0) await actions.openMapLand("FRA", mapLand().land);
+      if (filmed++ === 0) await actions.openMapLand(mapLand().land);
       else {
         expect(painted.at(-1)).toBe(colors);
         actions.stopTimelapse();

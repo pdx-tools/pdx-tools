@@ -40,7 +40,7 @@ export function CountryProvinces({ tag }: { tag: string }) {
       </button>
       <Alert.Error msg={error} />
       {data && model && model.rows.length > 0 && (
-        <LandFigure tag={data.tag} model={model} colorIndex={data.colorIndex} />
+        <LandFigure key={data.tag} model={model} colorIndex={data.colorIndex} />
       )}
       {model?.rows.length === 0 && (
         <p className="text-sm">

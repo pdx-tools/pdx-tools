@@ -88,7 +88,7 @@ export type Eu4State = Eu4StateProps & {
    * the map mode's colors, until a mode is picked. `movedDay` is whether it
    * moved the map's day, which closing it gives back.
    */
-  mapLand: { tag: string; land: MapLand | null; movedDay: boolean } | null;
+  mapLand: { land: MapLand | null; movedDay: boolean } | null;
   showSecondaryColor: boolean;
   paintSubjectInOverlordHue: boolean;
   countryFilter: CountryMatcher;
@@ -148,9 +148,9 @@ export type Eu4State = Eu4StateProps & {
     nextMapMode: () => void;
     setMapMode: (mode: Eu4State["mapMode"]) => Promise<void>;
     /** Show a country's land. One that is open already, and lost the map to a mode, stays without. */
-    openMapLand: (tag: string, land: MapLand) => Promise<void>;
+    openMapLand: (land: MapLand) => Promise<void>;
     /** Show the land on a day, also after a mode was picked. */
-    showMapLandDay: (tag: string, land: MapLand, day: number) => Promise<void>;
+    showMapLandDay: (land: MapLand, day: number) => Promise<void>;
     closeMapLand: () => Promise<void>;
     setMapShowStripes: (enabled: boolean) => Promise<void>;
     setPaintSubjectInOverlordHue: (enabled: boolean) => Promise<void>;
@@ -481,20 +481,15 @@ export const createEu4Store = async ({
         set({ mapLand: mapLand && { ...mapLand, land: null, movedDay: false } });
         await switchMapMode(mode);
       },
-      openMapLand: async (tag, land) => {
+      openMapLand: async (land) => {
         const open = get().mapLand;
-        if (open?.tag === tag) {
-          if (open.land === null) return;
-          set({ mapLand: { ...open, land } });
-        } else {
-          set({ mapLand: { tag, land, movedDay: false } });
-          if (open?.movedDay) return get().actions.returnToPresent();
-        }
+        if (open?.land === null) return;
+        set({ mapLand: { land, movedDay: open?.movedDay ?? false } });
         await repaintMap();
       },
-      showMapLandDay: async (tag, land, day) => {
+      showMapLandDay: async (land, day) => {
         if (get().locked) return;
-        set({ mapLand: { tag, land, movedDay: true } });
+        set({ mapLand: { land, movedDay: true } });
         await get().actions.showMapDay(day);
       },
       closeMapLand: async () => {

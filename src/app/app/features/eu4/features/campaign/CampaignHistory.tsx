@@ -704,54 +704,6 @@ function CampaignView({
       : null;
   // The plot of one save has room for the actions that add more.
   const starts = campaign.saves.length === 1 && !watching;
-  const historyChart = (
-    <HistoryChart
-      next={starts && <NextStep />}
-      days={days}
-      session={mana && watchStart >= 0 ? days[watchStart] : null}
-      lines={model.lines}
-      rows={standingRows}
-      values={model.standingValues}
-      world={world}
-      selected={selected}
-      waiting={waiting}
-      open={openColumn}
-      view={view}
-      sparse={spacing.sparse}
-      long={spacing.long}
-      subject={subject}
-      pointed={pointed}
-      comparison={model.comparison}
-      format={figure.format}
-      fine={figure.fine}
-      tick={figure.tick}
-      dateOf={dateOfDay}
-      label={`${figure.title}, ${formatLongDate(selectedSave.date)}`}
-      heads={heads}
-      focusKey={model.focusKey ?? subject}
-      focused={model.focusKey}
-      onSelect={select}
-      onPick={model.pick}
-      onPoint={model.setPointerKey}
-      onFocusRow={model.setFocusKey}
-      onZoom={zoomTo}
-      marks={campaign.marks}
-      axis={axis}
-      known={campaign.saves.length}
-      lane={
-        !world
-          ? {
-              tag: laneTag,
-              end: laneEnd,
-              key: subject,
-              // On Casualties, a war's card adds its own count.
-              casualties: figure.kind === "country" && figure.metric === "menLost",
-              onOpen: setCampaignWar,
-            }
-          : null
-      }
-    />
-  );
   // The followed country, whose wars the lane shows, is chosen here as well as on the chart.
   const menu =
     !world &&
@@ -771,8 +723,8 @@ function CampaignView({
       // The menu's room
       <div className="h-8 w-32" />
     ));
-  const top = (
-    <>
+  return (
+    <div ref={scope} {...trackRow} className="flex flex-col gap-3">
       {viewRow ? (
         <div className="flex flex-wrap items-center gap-2">
           {menu}
@@ -784,41 +736,80 @@ function CampaignView({
       {chart && !(rowless && !rows.length) && (
         <ChartCountriesNote chart={chart} count={rows.length} />
       )}
-    </>
-  );
-  const chartGroup = (
-    <div
-      ref={chartFocus}
-      role="group"
-      data-campaign-chart
-      tabIndex={0}
-      aria-label="Campaign chart. Left and right arrows select an earlier or a later save; plus and minus zoom; Escape lets go of pinned countries."
-      className="@container rounded-md focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:outline-none"
-      onKeyDown={(event) => {
-        const key = event.key;
-        if (key === "ArrowLeft" || key === "ArrowRight") step(key === "ArrowLeft" ? -1 : 1);
-        else if (key === "Home" || key === "End") {
-          const visible = columns.flatMap((_, i) => (inView(i) ? [i] : []));
-          select(key === "Home" ? visible[0] : visible.at(-1)!);
-        } else if (key === "+" || key === "=" || key === "-") {
-          const whole = axis[1] - axis[0];
-          const now = view ? view[1] - view[0] : whole;
-          // Never narrower than a few of the campaign's own gaps between saves.
-          const half = Math.max(spacing.median * 1.5, 1, (key === "-" ? now * 2 : now / 2) / 2);
-          const from = Math.max(axis[0], days[selected] - half);
-          const to = Math.min(axis[1], days[selected] + half);
-          zoomTo(from <= axis[0] && to >= axis[1] ? null : [from, to]);
-        } else if (key === "0") zoomTo(null);
-        else return;
-        event.preventDefault();
-      }}
-    >
-      <HistoryHeader save={selectedSave} waiting={rowless} />
-      {historyChart}
-    </div>
-  );
-  const after = (
-    <>
+      <div
+        ref={chartFocus}
+        role="group"
+        data-campaign-chart
+        tabIndex={0}
+        aria-label="Campaign chart. Left and right arrows select an earlier or a later save; plus and minus zoom; Escape lets go of pinned countries."
+        className="@container rounded-md focus-visible:ring-2 focus-visible:ring-sky-600 focus-visible:outline-none"
+        onKeyDown={(event) => {
+          const key = event.key;
+          if (key === "ArrowLeft" || key === "ArrowRight") step(key === "ArrowLeft" ? -1 : 1);
+          else if (key === "Home" || key === "End") {
+            const visible = columns.flatMap((_, i) => (inView(i) ? [i] : []));
+            select(key === "Home" ? visible[0] : visible.at(-1)!);
+          } else if (key === "+" || key === "=" || key === "-") {
+            const whole = axis[1] - axis[0];
+            const now = view ? view[1] - view[0] : whole;
+            // Never narrower than a few of the campaign's own gaps between saves.
+            const half = Math.max(spacing.median * 1.5, 1, (key === "-" ? now * 2 : now / 2) / 2);
+            const from = Math.max(axis[0], days[selected] - half);
+            const to = Math.min(axis[1], days[selected] + half);
+            zoomTo(from <= axis[0] && to >= axis[1] ? null : [from, to]);
+          } else if (key === "0") zoomTo(null);
+          else return;
+          event.preventDefault();
+        }}
+      >
+        <HistoryHeader save={selectedSave} waiting={rowless} />
+        <HistoryChart
+          next={starts && <NextStep />}
+          days={days}
+          session={mana && watchStart >= 0 ? days[watchStart] : null}
+          lines={model.lines}
+          rows={standingRows}
+          values={model.standingValues}
+          world={world}
+          selected={selected}
+          waiting={waiting}
+          open={openColumn}
+          view={view}
+          sparse={spacing.sparse}
+          long={spacing.long}
+          subject={subject}
+          pointed={pointed}
+          comparison={model.comparison}
+          format={figure.format}
+          fine={figure.fine}
+          tick={figure.tick}
+          dateOf={dateOfDay}
+          label={`${figure.title}, ${formatLongDate(selectedSave.date)}`}
+          heads={heads}
+          focusKey={model.focusKey ?? subject}
+          focused={model.focusKey}
+          onSelect={select}
+          onPick={model.pick}
+          onPoint={model.setPointerKey}
+          onFocusRow={model.setFocusKey}
+          onZoom={zoomTo}
+          marks={campaign.marks}
+          axis={axis}
+          known={campaign.saves.length}
+          lane={
+            !world
+              ? {
+                  tag: laneTag,
+                  end: laneEnd,
+                  key: subject,
+                  // On Casualties, a war's card adds its own count.
+                  casualties: figure.kind === "country" && figure.metric === "menLost",
+                  onOpen: setCampaignWar,
+                }
+              : null
+          }
+        />
+      </div>
       {mana?.option === "country" && mana.uses && standingRows.length > 0 && <UseLegend />}
       <Foot
         campaign={campaign}
@@ -828,13 +819,6 @@ function CampaignView({
         notes={notes}
         adds={!starts}
       />
-    </>
-  );
-  return (
-    <div ref={scope} {...trackRow} className="flex flex-col gap-3">
-      {top}
-      {chartGroup}
-      {after}
     </div>
   );
 }

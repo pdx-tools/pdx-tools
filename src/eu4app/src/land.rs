@@ -65,9 +65,11 @@ impl Eu4Workspace<'_> {
             let colony = colonies.get(&holder.stored);
             colony.is_some_and(|left| left.is_none_or(|left| date < left))
         };
+        // Land that changes hands in the peace that freed its colony goes from the
+        // country to its next holder
         let left_by = |holder: TagData, date| {
             let left = colonies.get(&holder.stored).copied().flatten();
-            left.filter(|left| *left <= date)
+            left.filter(|left| *left < date)
         };
         // What the country has itself, or passed on to a colony of its own
         let mut land: Vec<_> = holders.iter().map(|x| x.stored == country).collect();
@@ -100,14 +102,12 @@ impl Eu4Workspace<'_> {
                 steps.push(step(date, has, if has { from } else { to }, province));
             }
         }
-        for ((province, holder), _) in (0..)
-            .map(ProvinceId::new)
-            .zip(&holders)
-            .zip(&land)
-            .filter(|x| *x.1)
-        {
-            if let Some(left) = left_by(*holder, save.meta.date) {
-                steps.push(step(left, false, *holder, province));
+        for province in provinces.keys() {
+            let slot = usize::from(province.as_u16());
+            if land[slot]
+                && let Some(left) = left_by(holders[slot], save.meta.date)
+            {
+                steps.push(step(left, false, holders[slot], *province));
             }
         }
 
