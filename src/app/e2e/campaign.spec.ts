@@ -630,7 +630,7 @@ test("EU4 country details show the land of a country, also of one that is gone",
   await clickSideBar(page, "Country breakdown");
   await page.getByRole("tab", { name: "Provinces" }).click();
   await expect(page.getByRole("radio", { name: "Owned now" })).toBeChecked();
-  await page.getByRole("radio", { name: "By country" }).click();
+  await page.getByRole("radio", { name: "Over time" }).click();
   const ledger = page.getByRole("table", { name: "Changes of the land" });
   const scroller = ledger.locator("..");
   const country = page.getByRole("combobox").filter({ hasText: /\([A-Z]{3}\)$/ });
@@ -669,7 +669,7 @@ test("EU4 country details show the land of a country, also of one that is gone",
   await expect(named).toBeFocused();
 
   // Escape lets go of the day before it closes the sheet, also from outside the figure.
-  await page.getByRole("radio", { name: "By origin" }).click();
+  await page.getByRole("radio", { name: "Over time" }).focus();
   await expect(opened).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(opened).toHaveCount(0);

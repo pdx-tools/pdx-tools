@@ -6,7 +6,7 @@ import { isDarkMode } from "@/lib/dark";
 import { formatInt, pluralize } from "@/lib/format";
 import { palettes, plotMap } from "../../campaign/historyOption";
 import { dateText, layerName, stepAt } from "./land";
-import type { LandLayer, LandLayers, LandModel, LandView } from "./land";
+import type { LandLayer, LandLayers, LandModel } from "./land";
 import type { LayerColor } from "./LandLayerList";
 import { timeTicks } from "../../campaign/timeTicks";
 import { WarLane, laneRoomFor } from "../../campaign/WarLane";
@@ -54,7 +54,6 @@ function stack({ held, gone }: LandLayers): Band[] {
 export function LandChart({
   model,
   layers,
-  view,
   colors,
   color,
   start,
@@ -70,7 +69,6 @@ export function LandChart({
   /** Null until the land is read, when only the axis shows. */
   model: LandModel | null;
   layers: LandLayers;
-  view: LandView;
   colors: ReadonlyMap<string, LayerColor>;
   /** The country's. */
   color: string;
@@ -195,7 +193,7 @@ export function LandChart({
             role="slider"
             data-campaign-chart
             tabIndex={0}
-            aria-label={`Provinces by ${view}`}
+            aria-label="Provinces by country"
             aria-valuemin={start}
             aria-valuemax={end}
             aria-valuenow={day}

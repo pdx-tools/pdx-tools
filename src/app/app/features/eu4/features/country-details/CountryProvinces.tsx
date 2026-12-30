@@ -10,14 +10,12 @@ import { useCountryNames } from "../campaign/view";
 import { laneWars } from "../campaign/wars";
 import { ProvinceTable } from "../charts/ProvinceDataTable";
 import { LandFigure } from "./land/LandFigure";
-import type { LandView } from "./land/land";
 
-type ProvincesView = "owned" | LandView;
+type ProvincesView = "owned" | "history";
 
 const views: Record<ProvincesView, string> = {
   owned: "Owned now",
-  country: "By country",
-  origin: "By origin",
+  history: "Over time",
 };
 
 /** The provinces that a country owns, or where all its land came from and went. */
@@ -53,7 +51,7 @@ export function CountryProvinces({ tag }: { tag: string }) {
       )}
     </div>
   );
-  if (view !== "owned") return <CountryLand tag={tag} head={head} view={view} />;
+  if (view !== "owned") return <CountryLand tag={tag} head={head} />;
   return (
     <div className="flex flex-col gap-4">
       {head(null)}
@@ -77,8 +75,7 @@ function OwnedProvinces({ tag }: { tag: string }) {
 function CountryLand({
   tag,
   head,
-  view,
-}: Pick<React.ComponentProps<typeof LandFigure>, "head" | "view"> & { tag: string }) {
+}: Pick<React.ComponentProps<typeof LandFigure>, "head"> & { tag: string }) {
   const { data, error } = useEu4Worker(
     useCallback(
       async (worker) => {
@@ -109,7 +106,6 @@ function CountryLand({
     <LandFigure
       // The CSV has the selected country's name.
       head={(csv) => head(country?.tag === tag ? csv : null)}
-      view={view}
       country={country ?? null}
     />
   );

@@ -1,18 +1,16 @@
 import { cx } from "class-variance-authority";
 import { Flag } from "@/features/eu4/components/avatars";
-import { categoryColors } from "@/features/eu4/utils/categoryColors";
 import { formatInt } from "@/lib/format";
-import { landCauses, layerName } from "./land";
-import type { LandLayer, LandLayers, LandView } from "./land";
+import { layerName } from "./land";
+import type { LandLayer, LandLayers } from "./land";
 import type { CountryInfo } from "../../campaign/model";
 
 /** A layer's color, and its edge a step from it, as borders on the map are, so that like colors part. */
 export type LayerColor = { fill: string; edge: string };
 
-/** The colors by layer ID: a country's on the political map, or By origin the cause's. */
+/** The colors by layer ID: a country's on the political map. */
 export function layerColors(
   layers: LandLayers,
-  view: LandView,
   names: ReadonlyMap<string, CountryInfo>,
   followed: string,
   dark: boolean,
@@ -20,7 +18,6 @@ export function layerColors(
   const fillOf = ({ of }: LandLayer) => {
     if (of.kind === "others") return dark ? "#3f4c61" : "#c5cad2";
     if (of.kind === "country") return names.get(of.country?.tag ?? "")?.color ?? "#808080";
-    if (view === "origin") return categoryColors(dark)[landCauses[of.cause].color];
     if (of.cause === "HandedOver")
       return `color-mix(in srgb, ${followed} 45%, ${dark ? "#0f172a" : "#ffffff"})`;
     return followed;
@@ -39,7 +36,6 @@ export function layerColors(
 /** The key of the chart, with the provinces of each layer on its day. */
 export function LandLayerList({
   layers,
-  view,
   colors,
   tag,
   step,
@@ -49,7 +45,6 @@ export function LandLayerList({
   onFocus,
 }: {
   layers: LandLayers;
-  view: LandView;
   colors: ReadonlyMap<string, LayerColor>;
   /** The country, whose flag the land of the start has. */
   tag: string;
@@ -66,11 +61,7 @@ export function LandLayerList({
     const on = picked === layer;
     const { of } = layer;
     const flag =
-      view === "origin"
-        ? null
-        : of.kind === "country"
-          ? of.country?.tag
-          : of.kind === "cause" && of.cause === "Start" && tag;
+      of.kind === "country" ? of.country?.tag : of.kind === "cause" && of.cause === "Start" && tag;
     return (
       <button
         key={layer.id}
@@ -128,7 +119,7 @@ export function LandLayerList({
         {handedOver.map((x) => line(x, layerName(x)))}
         {lost.length === 1 && lost[0].of.kind === "others"
           ? line(lost[0], "Lost")
-          : lost.length > 0 && group(view === "country" ? "Lost to" : "Lost", lost)}
+          : lost.length > 0 && group("Lost to", lost)}
       </div>
     </div>
   );

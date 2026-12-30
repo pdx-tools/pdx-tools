@@ -1,6 +1,4 @@
 use crate::{
-    analysis::province_development,
-    development::held_tags,
     models::{CountryLand, LandChange, LandHow, LandProvince},
     workspace::Eu4Workspace,
 };
@@ -146,21 +144,6 @@ impl Eu4Workspace<'_> {
 
         let changed: HashSet<_> = steps.iter().map(|x| x.province).collect();
         let ids: BTreeSet<_> = held_at_start.iter().chain(&changed).copied().collect();
-        let entry = save.game.countries.iter().find(|x| x.0 == country);
-        let tags = entry.map_or(vec![tag], |(_, x)| held_tags(country, x));
-        let records_growth = save.meta.savegame_version.second >= 30;
-        let developed = |id, province: &Province, start_development| {
-            // The save's count misses development that was destroyed
-            let growth = if !changed.contains(&id) {
-                province_development(province) - start_development
-            } else {
-                let counts = province.country_improve_count.iter();
-                let own = counts.filter(|(by, _)| tags.contains(by));
-                own.map(|(_, x)| *x as f32).sum()
-            };
-            records_growth.then_some(growth)
-        };
-
         let key = |x: &Step| (x.date, x.nth, x.other.stored, x.how);
         steps.sort_by_key(key);
         let changes = steps.chunk_by(|a, b| key(a) == key(b)).map(|group| {
@@ -182,13 +165,10 @@ impl Eu4Workspace<'_> {
                 .into_iter()
                 .map(|id| {
                     let province = &provinces[&id];
-                    let start_development = start_development(province, start);
                     LandProvince {
                         id,
                         name: province.name.clone(),
-                        start_development,
-                        development: province_development(province),
-                        developed: developed(id, province, start_development),
+                        start_development: start_development(province, start),
                     }
                 })
                 .collect(),

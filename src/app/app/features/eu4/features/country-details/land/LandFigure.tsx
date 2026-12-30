@@ -20,17 +20,8 @@ import { ChartDate } from "../../campaign/HistoryHeader";
 import { LandChart } from "./LandChart";
 import { LandLayerList, layerColors } from "./LandLayerList";
 import { LandLedger } from "./LandLedger";
-import {
-  dateText,
-  landCsv,
-  landDevelopment,
-  landLayers,
-  landModel,
-  landOn,
-  ledgerRows,
-  stepAt,
-} from "./land";
-import type { LandLayer, LandSort, LandView, LedgerRow } from "./land";
+import { dateText, landCsv, landLayers, landModel, landOn, ledgerRows, stepAt } from "./land";
+import type { LandLayer, LandRow, LandSort } from "./land";
 import { useCountryNames } from "../../campaign/view";
 import type { LaneWar } from "../../campaign/wars";
 
@@ -44,12 +35,10 @@ const NO_LAYERS = { held: [], gone: [] };
  */
 export function LandFigure({
   head,
-  view,
   country,
 }: {
   /** The row above the figure, given what the CSV has. */
   head: (csv: (() => string) | null) => ReactNode;
-  view: LandView;
   /** Null until it is read, when the figure keeps its place. */
   country: { tag: string; color: string; land: CountryLand; wars: readonly LaneWar[] } | null;
 }) {
@@ -58,12 +47,12 @@ export function LandFigure({
   const wars = country?.wars ?? NO_WARS;
   const land = country?.land;
   const model = useMemo(() => (land ? landModel(land, wars) : null), [land, wars]);
-  const layers = useMemo(() => (model ? landLayers(model, view) : NO_LAYERS), [model, view]);
+  const layers = useMemo(() => (model ? landLayers(model) : NO_LAYERS), [model]);
   const names = useCountryNames();
   const dark = isDarkMode();
   const colors = useMemo(
-    () => layerColors(layers, view, names, color, dark),
-    [layers, view, names, color, dark],
+    () => layerColors(layers, names, color, dark),
+    [layers, names, color, dark],
   );
 
   // The map's day is the figure's. The requested one, as the map trails a drag.
@@ -102,7 +91,7 @@ export function LandFigure({
     void returnToPresent();
   };
 
-  // The opened rows are of one country in one save, and the picked layer of one of its views.
+  // The opened rows are of one country in one save.
   const [opened, setOpened] = useState({ model, rows: NONE_OPEN });
   const open = opened.model === model ? opened.rows : NONE_OPEN;
   const [pick, setPick] = useState<LandLayer | null>(null);
@@ -110,7 +99,6 @@ export function LandFigure({
 
   const [sort, setSort] = useState<LandSort>({ key: "day", descending: true });
   const rows = useMemo(() => (model ? ledgerRows(model, picked, sort) : []), [model, picked, sort]);
-  const development = useMemo(() => model && landDevelopment(model, picked), [model, picked]);
   const ledger = useRef<HTMLDivElement>(null);
 
   const onMap = useProvinceOnMap();
@@ -149,7 +137,7 @@ export function LandFigure({
     const now = landOn(layer.stays, day);
     onMap.go(now.length ? now : layer.stays.map((x) => x.province.id));
   };
-  const press = (row: LedgerRow) => {
+  const press = (row: LandRow) => {
     const next = new Set(open);
     if (open.has(row.id) && day === row.day) {
       next.delete(row.id);
@@ -173,16 +161,16 @@ export function LandFigure({
   useLayoutEffect(() => {
     latest.current = { press, escape };
   });
-  const onPress = useCallback((row: LedgerRow) => latest.current.press(row), []);
+  const onPress = useCallback((row: LandRow) => latest.current.press(row), []);
   const onPointRow = useCallback(
-    (row: LedgerRow | null) => {
+    (row: LandRow | null) => {
       onMap.hover(row && row.provinces.map((x) => x.id));
       setPointed(row && row.day);
     },
     [onMap],
   );
   const onFocusRow = useCallback(
-    (row: LedgerRow | null) => {
+    (row: LandRow | null) => {
       onMap.focus(row && row.provinces.map((x) => x.id));
       // Only the keyboard's focus points: the pointer has its own.
       setPointed(row && document.activeElement?.matches(":focus-visible") ? row.day : null);
@@ -213,7 +201,7 @@ export function LandFigure({
     <div ref={scope} className="@container/sheet flex flex-col gap-3 md:h-full">
       <div className="flex min-h-0 flex-1 flex-col gap-3 md:grid md:grid-rows-[auto_minmax(8rem,1fr)] @[1600px]/sheet:grid-cols-[minmax(0,1fr)_780px] @[1600px]/sheet:grid-rows-1 @[1600px]/sheet:gap-x-6">
         <div className="flex min-h-0 flex-col gap-2">
-          {head(model && (() => landCsv(rows, end)))}
+          {head(model && (() => landCsv(rows)))}
           <div className="flex items-center gap-1.5 pt-1">
             <ChartDate date={dateFromDayNumber(day)} />
             {day !== end && (
@@ -232,7 +220,6 @@ export function LandFigure({
             <LandChart
               model={model}
               layers={layers}
-              view={view}
               colors={colors}
               color={color}
               start={start}
@@ -251,7 +238,6 @@ export function LandFigure({
             {model && (
               <LandLayerList
                 layers={layers}
-                view={view}
                 colors={colors}
                 tag={tag!}
                 step={stepAt(model.days, day)}
@@ -268,7 +254,6 @@ export function LandFigure({
             // Another country's starts at its top.
             key={tag}
             rows={rows}
-            development={development}
             sort={sort}
             onSort={setSort}
             day={day}

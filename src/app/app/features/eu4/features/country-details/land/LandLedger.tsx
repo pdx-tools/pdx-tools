@@ -1,4 +1,4 @@
-import { Fragment, memo, useState } from "react";
+import { memo, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "class-variance-authority";
@@ -12,24 +12,23 @@ import type { useProvinceOnMap } from "@/features/eu4/hooks/useProvinceOnMap";
 import { dateFromDayNumber } from "@/features/timeline/date";
 import { abbreviateInt, formatInt } from "@/lib/format";
 import { dateText, landCauses } from "./land";
-import type { LandDevelopment, LandSort, LedgerRow } from "./land";
+import type { LandRow, LandSort } from "./land";
 import { signed } from "../../campaign/mana";
 import type { LaneWar } from "../../campaign/wars";
 
 const COLUMNS =
-  "grid grid-cols-[6.5rem_minmax(0,1fr)_5.75rem] md:grid-cols-[7rem_9.5rem_minmax(0,1fr)_6.25rem_6.25rem]";
+  "grid grid-cols-[6.5rem_minmax(0,1fr)_5.75rem] md:grid-cols-[7rem_9.5rem_minmax(0,1fr)_6.25rem]";
 
 type RowEvents = {
-  onPress: (row: LedgerRow) => void;
-  onPoint: (row: LedgerRow | null) => void;
-  onFocus: (row: LedgerRow | null) => void;
+  onPress: (row: LandRow) => void;
+  onPoint: (row: LandRow | null) => void;
+  onFocus: (row: LandRow | null) => void;
   onWar: (war: LaneWar) => void;
 };
 
 /** Each day that the country's land changed, by the other country and the cause. */
 export function LandLedger({
   rows,
-  development,
   sort,
   onSort,
   day,
@@ -40,9 +39,7 @@ export function LandLedger({
   scroller,
   ...events
 }: RowEvents & {
-  rows: readonly LedgerRow[];
-  /** Of the same land; null when the save does not record who developed it. */
-  development: LandDevelopment | null;
+  rows: readonly LandRow[];
   sort: LandSort;
   onSort: (sort: LandSort) => void;
   day: number;
@@ -124,11 +121,6 @@ export function LandLedger({
                 <span className="sr-only">How</span>
               </th>
               {head("provinces", "Provinces", "text-right")}
-              {head(
-                "development",
-                `Dev ${dateFromDayNumber(end).year}`,
-                "text-right max-md:hidden",
-              )}
             </tr>
           </thead>
           {rows.map((row) => {
@@ -149,44 +141,7 @@ export function LandLedger({
           })}
         </table>
       </div>
-      {development && <Development {...development} year={dateFromDayNumber(end).year} />}
     </div>
-  );
-}
-
-/** What the development of the ledger's land is made of, in the open save whatever the day. */
-function Development({ held, former, year }: LandDevelopment & { year: number }) {
-  if (!held && !former) return null;
-  const parts = held
-    ? [
-        held.start && `${formatInt(held.start)} at start`,
-        held.founding && `${formatInt(held.founding)} at founding`,
-        held.acquired && `${formatInt(held.acquired)} acquired`,
-        `${formatInt(held.developed)} developed`,
-      ].filter(Boolean)
-    : [`${formatInt(former)} developed in former land`];
-  return (
-    <p className="shrink-0 text-[13px] leading-5 tabular-nums max-md:order-first max-md:pb-2 md:grid md:h-9 md:grid-cols-[7rem_minmax(0,1fr)_auto] md:items-center md:border-t md:border-gray-300 md:text-sm md:dark:border-gray-600">
-      <span className="font-semibold max-md:mr-2 max-md:text-sm md:px-2">Dev {year}</span>{" "}
-      {held && (
-        <span className="font-semibold max-md:mr-2 max-md:text-sm md:order-last md:px-2">
-          {formatInt(held.total)}
-        </span>
-      )}{" "}
-      <span className="md:px-2">
-        {parts.map((part, i) => (
-          <Fragment key={part}>
-            {i > 0 && " · "}
-            <span className="whitespace-nowrap">{part}</span>
-          </Fragment>
-        ))}
-        {held && former !== 0 && (
-          <>
-            , <span className="whitespace-nowrap">{formatInt(former)} more in former land</span>
-          </>
-        )}
-      </span>
-    </p>
   );
 }
 
@@ -203,7 +158,7 @@ const Row = memo(function Row({
   onFocus,
   onWar,
 }: RowEvents & {
-  row: LedgerRow;
+  row: LandRow;
   tag: string;
   /** Where the row is from the day that the map shows. */
   at: "past" | "now" | "later";
@@ -212,7 +167,7 @@ const Row = memo(function Row({
   onActive: (id: number) => void;
   onMap: ReturnType<typeof useProvinceOnMap>;
 }) {
-  const { cause, war, development } = row;
+  const { cause, war } = row;
   const { side, label } = landCauses[cause];
   const start = cause === "Start";
   const flag = start ? tag : row.other?.tag;
@@ -297,7 +252,6 @@ const Row = memo(function Row({
           <span className="shrink-0">{how.slice(cut)}</span>
         </td>
         <td className={cx(cell, "text-right max-md:col-start-3 max-md:row-start-1")}>{change}</td>
-        <td className={cx(cell, "text-right max-md:hidden")}>{formatInt(development)}</td>
       </tr>
       {opened && (
         <tr className="block">
@@ -324,7 +278,7 @@ function Provinces({
   onPoint,
   onWar,
 }: Pick<RowEvents, "onPoint" | "onWar"> & {
-  row: LedgerRow;
+  row: LandRow;
   onMap: ReturnType<typeof useProvinceOnMap>;
   tabIndex: number;
 }) {

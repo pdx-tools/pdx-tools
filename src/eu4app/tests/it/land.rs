@@ -75,11 +75,9 @@ fn land_of_the_start() {
     let vassals = vassals.collect::<Vec<_>>();
     assert_eq!(vassals, ["BOU", "AMG", "ORL", "AUV", "FOI"]);
 
-    // Paris has grown since the start
     let mut provinces = land.provinces.iter();
     let paris = provinces.find(|x| x.id == ProvinceId::new(183)).unwrap();
-    assert_eq!((paris.start_development, paris.development), (23.0, 32.0));
-    assert_eq!(paris.developed, Some(9.0));
+    assert_eq!(paris.start_development, 23.0);
 }
 
 #[test]
@@ -150,22 +148,4 @@ fn land_causes() {
         (LandHow::Settled, 6),
     ];
     assert_eq!(causes, HashMap::from(expected));
-}
-
-#[test]
-fn land_developed_by_the_country() {
-    if crate::skip_without_assets() {
-        return;
-    }
-    // Arabia, once Anizah, took Masqat from Oman. Of its growth from 9 to 26,
-    // Anizah added 3, Arabia 11 and Oman 3.
-    let land = workspace("Anizah.eu4").country_land(CountryTag::new(*b"ARB"));
-    let mut provinces = land.provinces.iter();
-    let masqat = provinces.find(|x| x.id == ProvinceId::new(400)).unwrap();
-    assert_eq!((masqat.start_development, masqat.development), (9.0, 26.0));
-    assert_eq!(masqat.developed, Some(14.0));
-
-    // 1.29 does not record it
-    let land = workspace("ita2_later13.eu4").country_land(CountryTag::new(*b"FRA"));
-    assert!(land.provinces.iter().all(|x| x.developed.is_none()));
 }
