@@ -10,27 +10,30 @@ description: "EU5 save pages have been rebuilt around a much bigger map, with co
 
 *Tea in 1455: expensive in Europe, cheap in southern China and Japan*
 
-It's been a while since the last one of these. EU5 save pages have been rebuilt, and I wanted to share what changed and where it's going.
+It's been a while since the last one of these. EU5 save pages have been rebuilt, and I wanted to share what changed and what's ahead.
 
 <!-- excerpt -->
 
-The old page had two sidebars that squeezed the map. Now the map fills the window, and everything else opens in one panel beside it.
+The old page had two sidebars that squeezed the map. Once EU5 uploads opened in beta, opening a save on a phone gave you an unfortunate view.
 
-Countries also have their names written across their land, like in an atlas. The names follow the timeline as borders move, and they show up in screenshots and timelapses too. On the religion and markets maps, you get the names of religions and markets instead. Press `N` to hide them.
+![Two phone screenshots: the old EU5 page, where the sidebar covers most of the map, and the new one, with the map above a panel on the players](mobile-before-after.png)
+
+*The same campaign on a phone, before and after*
+
+Alongside the new single panel layout is text support on the map. Countries, religions, and markets are all supported. The name is laid out by finding the biggest body of land and then writing the biggest text that can fit in an up to 36 degree angle.
 
 ![Names of Poland and its neighbors written across their land](country-names.png)
 
-Some things to try:
+pdx.tools is an atlas. From the first release I have wanted to give players the power to slice and dice the data as desired. And these changes inch us closer to realizing this dream.
 
-- Drag a box over a chart. The table and map narrow to what's inside it.
-- Open a good, like the tea above, to color the map by its price and see who makes it and which markets are short of it.
-- Open a war to see what each side lost.
-- Open a multiplayer save. It starts on the players, so you can compare their economies, wars, and land.
+Charts are far more interactive too. The data, whether it is viewed in the map or in a chart, are intimately intertwined.
 
-It isn't finished. A few things from the old pages don't have a home yet, such as pop satisfaction and who owns buildings abroad. I also haven't tested it in Safari or on a real phone. If something you used is missing or broken, tell me on [Discord](https://discord.gg/rCpNWQW).
+![A box dragged over a chart of development, with the table and the map narrowed to the 38 countries inside it](drag-chart.png)
 
-I'll keep iterating on EU5, as it's where I'm trying out new ideas. The ones that work will make their way to EU4, which isn't going anywhere: it just got multi-save campaign analysis and a reworked war breakdown.
+*Drag over the chart, and the table and map narrow to the 38 countries in the box*
 
-I used AI tools heavily in this work. I decide what gets built and what ships, and mistakes are mine to fix. The site doesn't send your saves to an AI, and the [code is open source](https://github.com/pdx-tools/pdx-tools) if you want to look.
+I'm much happier with the new EU5 layout, though I will continue to refine the individual details. Once EU5 reaches a good point, I'll start to incorporate the improvements (like map text) into EU4 -- but do it in a way that preserves EU4's look and feel.
+
+If something you used is missing or broken, tell me on [Discord](https://discord.gg/rCpNWQW).
 
 Cheers
