@@ -1,3 +1,4 @@
+import { DAYS_PER_YEAR, yearOf } from "@/features/timeline/date";
 import { NONE } from "./types";
 import type { Tables } from "./types";
 
@@ -20,6 +21,35 @@ export interface LandMoves {
   apart: Float64Array;
   /** Who has what of whom, the most first */
   transfers: Transfer[];
+}
+
+/**
+ * How many locations each country had on the first day of each year up to `lastYear`, and
+ * for the first year on the day `start` of the timeline. Null before it, where the save has
+ * no owners, and no counts at all for a save that does not date each change of owner.
+ */
+export function landByYear(
+  { location, day, owner }: Tables["ownership"],
+  countries: number,
+  start: number,
+  lastYear: number,
+): ((country: number, year: number) => number | null) | null {
+  if (day.length === 0 || day.includes(NONE)) return null;
+  const firstYear = yearOf(start);
+  const years = lastYear - firstYear + 1;
+  const counts = new Int32Array(countries * years);
+  // At first, each count is the change since the year before.
+  const add = (country: number, day: number, by: number) => {
+    const year = day <= start ? 0 : Math.ceil(day / DAYS_PER_YEAR) - firstYear;
+    if (country < countries && year < years) counts[country * years + year] += by;
+  };
+  owner.forEach((taker, i) => {
+    add(taker, day[i], 1);
+    if (location[i] === location[i - 1]) add(owner[i - 1], day[i], -1);
+  });
+  for (let i = 0; i < counts.length; i++) if (i % years > 0) counts[i] += counts[i - 1];
+  return (country, year) =>
+    year < firstYear || year > lastYear ? null : counts[country * years + year - firstYear];
 }
 
 /** Counts locations by who has them of whom. */

@@ -3,15 +3,12 @@ import { dayNumber, startOfYear } from "@/features/timeline/date";
 import {
   Change,
   Columns,
-  CountryFlag,
   countOf,
   DataTable,
-  LineChart,
   Panel,
   PanelWaiting,
   CountryCell,
   ownerName,
-  useOpen,
   useRemoveCountry,
   useSet,
 } from "../../panel";
@@ -22,13 +19,13 @@ import {
   landOf,
   lastTaken,
   recordChange,
-  recordIn,
   recordedYears,
   UNKNOWN,
   useTables,
 } from "../../tables";
 import type { Scope, Tables, Transfer } from "../../tables";
 import { effectiveColumn, incomeColumn, nameColumn, peopleColumn, pointsColumn } from "./columns";
+import { Courses } from "./Courses";
 import { incomeSources, playerWars, powersOf } from "./figures";
 import type { Power } from "./figures";
 import { Income } from "./Income";
@@ -144,7 +141,6 @@ function PlayedPowers({
     const figures: Figures = moves
       ? {
           columns: withLand(year - since || 1, year - from || 1),
-          sort: "net",
           since,
           transfers: transferRows(moves.transfers, isPlayer),
         }
@@ -174,15 +170,7 @@ function PlayedPowers({
         {
           id: "countries",
           label: "Countries",
-          body: (
-            <Countries
-              rows={rows}
-              records={tables.records}
-              figures={figures}
-              countries={countries}
-              scope={scope}
-            />
-          ),
+          body: <Countries rows={rows} figures={figures} countries={countries} scope={scope} />,
         },
         // One player alone has no other to be like.
         ...(income.rows.length > 1
@@ -204,7 +192,8 @@ function PlayedPowers({
 interface Figures {
   /** After the names */
   columns: Column<PlayerPower>[];
-  sort: string;
+  /** By rank without it */
+  sort?: string;
   /** Null when the save dates no change of owner */
   transfers: TransferRow[] | null;
   /** The first year of the transfers */
@@ -214,13 +203,11 @@ interface Figures {
 
 function Countries({
   rows,
-  records,
   figures: { columns, sort, transfers, since, transfersHelp },
   countries,
   scope,
 }: {
   rows: PlayerPower[];
-  records: Tables["records"];
   figures: Figures;
   countries: Tables["countries"];
   scope: Scope;
@@ -236,11 +223,11 @@ function Countries({
   );
   return (
     <Columns>
-      <Shares rows={rows} records={records} countries={countries} />
+      <Courses rows={rows} own={null} of="players" />
       <DataTable
         rows={rows}
         columns={all}
-        sort={{ key: sort }}
+        sort={sort === undefined ? undefined : { key: sort }}
         subject="country"
         first={rows.length}
         remove={remove}
@@ -249,70 +236,6 @@ function Countries({
         <Transfers rows={transfers} since={since} help={transfersHelp} countries={countries} />
       )}
     </Columns>
-  );
-}
-
-/** With more, the lines are a tangle */
-const NAMED = 8;
-/** Dates in the chart. Over centuries, a line of every year only shakes. */
-const DATES = 60;
-
-/** Each player's part of what all of them have. It rises only for those who outgrow the others. */
-function Shares({
-  rows,
-  records,
-  countries,
-}: {
-  rows: readonly PlayerPower[];
-  records: Tables["records"];
-  countries: Tables["countries"];
-}) {
-  const open = useOpen();
-  const { years, lines } = useMemo(() => {
-    const all = recordedYears(
-      records,
-      rows.map(({ row }) => row),
-    );
-    const every = [1, 2, 5].find((step) => all.length <= step * DATES) ?? 10;
-    const years = all.filter((y, i) => i === 0 || i === all.length - 1 || y % every === 0);
-    const taxed = rows.map(({ row }) => years.map((y) => recordIn(records, "taxBase", row, y)));
-    const sums = years.map((_, i) => taxed.reduce((sum, values) => sum + (values[i] ?? 0), 0));
-    const lines = rows.flatMap(({ row, name }, r) => {
-      const first = taxed[r].findIndex((value) => value !== null);
-      if (first === -1) return [];
-      const ref = countries.refs[row];
-      return {
-        row,
-        name,
-        colorHex: ref.colorHex,
-        emblem: <CountryFlag country={ref} size="xs" />,
-        // A year without land counts as nothing.
-        values: taxed[r].slice(first).map((value, i) => (value ?? 0) / sums[first + i]),
-      };
-    });
-    return { years, lines };
-  }, [rows, records, countries]);
-  const named = useMemo(
-    () =>
-      lines
-        .toSorted((a, b) => (b.values.at(-1) ?? 0) - (a.values.at(-1) ?? 0))
-        .slice(0, NAMED)
-        .map(({ row }) => row),
-    [lines],
-  );
-  const at = useMemo(() => years.map((year) => ({ year, month: 1, day: 1 })), [years]);
-  // One player has all of it.
-  if (at.length < 2 || lines.length < 2) return null;
-  return (
-    <LineChart
-      at={at}
-      lines={lines}
-      named={named}
-      kind="country"
-      measure="Player tax base breakdown"
-      others="Other players"
-      onOpen={open.country}
-    />
   );
 }
 

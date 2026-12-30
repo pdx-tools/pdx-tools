@@ -314,16 +314,15 @@ const LAST_DRAWN = 20;
 /** The scale of all lines, which has rank 1 on top */
 export function seriesScale(
   lines: readonly { values: readonly (number | null)[] }[],
-  { form, log, reference }: { form: Form; log?: true; reference?: number },
+  { form, reference }: { form: Form; reference?: number },
 ): Scale {
   const rank = form === "rank";
   const values = lines
     .flatMap((line) => line.values)
     .concat(reference ?? null)
     .filter((v) => v !== null)
-    .filter((v) => !log || v > 0)
     .map((v) => (rank ? Math.min(LAST_DRAWN, v) : v));
-  if (!rank) return scaleOf(values, { form, log });
+  if (!rank) return scaleOf(values, { form });
   const last = Math.max(2, ...values);
   return {
     log: false,

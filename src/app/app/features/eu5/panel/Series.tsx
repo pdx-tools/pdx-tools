@@ -18,8 +18,6 @@ import { nameWidth, usePlace } from "./MarkPlot";
 import { dayPlace, linePoints, placeNotes } from "./marks";
 import type { Note } from "./marks";
 import { nameLine } from "./names";
-import { useKept } from "./nav";
-import { ShowAll } from "./ShowAll";
 import { seriesScale } from "./scale";
 import type { Scale } from "./scale";
 
@@ -36,8 +34,6 @@ interface SmallChart extends SeriesLine {
   open: () => void;
   /** The own one */
   strong?: boolean;
-  /** Its value on the save's date, where the last of a record is not that of the tables */
-  now?: number;
 }
 
 interface SeriesProps {
@@ -76,15 +72,6 @@ function middleYear(first: number, last: number): number | null {
   return every === undefined ? null : Math.round((first + last) / 2 / every) * every;
 }
 
-/** The power of ten in the middle of these lines on a log scale, for the line across small plots */
-export function middleDecade(lines: readonly Pick<SeriesLine, "values">[]): number {
-  const values = lines
-    .flatMap((line) => line.values)
-    .filter((v) => v !== null && v > 0) as number[];
-  const logs = values.map(Math.log10);
-  return 10 ** Math.round((Math.min(...logs) + Math.max(...logs)) / 2);
-}
-
 /** How it got here: one line, or two in one unit. The last point is the save's date. */
 export function Series(props: SeriesProps) {
   const { lines, form, reference } = props;
@@ -101,27 +88,15 @@ export function Multiples({
   at,
   lines,
   form,
-  log,
-  tall = 56,
   mark,
-  top = Infinity,
 }: Pick<SeriesProps, "at" | "form"> & {
   lines: readonly SmallChart[];
-  /** For growth over centuries */
-  log?: true;
-  /** The lines after these wait behind "Show all". */
-  top?: number;
   /** The value of the only line across, printed at that of the first plot */
   mark: number;
-  /** 72 px where a change of a third must be seen */
-  tall?: 56 | 72;
 }) {
-  const [open, setOpen] = useKept("small charts: open", false);
-  // One scale also for those that wait, so that nothing changes as they come
-  const scale = useMemo(() => seriesScale(lines, { form, log }), [lines, form, log]);
+  const scale = useMemo(() => seriesScale(lines, { form }), [lines, form]);
   if (at.length < 2) return null;
-  const drawn = open ? lines : lines.slice(0, top);
-  const charts = (
+  return (
     <div
       className={cx(
         "grid grid-cols-2 gap-x-6 gap-y-3 @max-[420px]/panel:gap-x-3.5 @min-[680px]/panel:grid-cols-4",
@@ -129,7 +104,7 @@ export function Multiples({
         "[&>:not(:nth-last-child(-n+2))_[data-years]]:hidden @min-[680px]/panel:[&>:nth-last-child(-n+4)_[data-years]]:flex",
       )}
     >
-      {drawn.map((line, i) => (
+      {lines.map((line, i) => (
         <div key={line.row}>
           <div
             className={cx(
@@ -151,7 +126,7 @@ export function Multiples({
                   {valueText(line.values[0], form)} to{" "}
                 </span>
               )}
-              {valueText(line.now ?? line.values.at(-1), form)}
+              {valueText(line.values.at(-1), form)}
             </span>
           </div>
           <Plot
@@ -159,22 +134,13 @@ export function Multiples({
             form={form}
             lines={[line]}
             scale={scale}
-            height={tall}
+            height={56}
             mark={mark}
             isFirst={i === 0}
           />
         </div>
       ))}
     </div>
-  );
-  if (lines.length <= top) return charts;
-  return (
-    <>
-      {charts}
-      <ShowAll open={open} onClick={() => setOpen(!open)} className="mt-1">
-        {open ? `Show ${top}` : `Show all ${lines.length}`}
-      </ShowAll>
-    </>
   );
 }
 

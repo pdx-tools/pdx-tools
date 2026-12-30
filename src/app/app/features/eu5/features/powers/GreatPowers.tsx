@@ -21,6 +21,7 @@ import { useEu5Engine, useEu5GroupSave, useEu5SelectionState } from "../../store
 import { byCountry, landOf, showsWorld, useTables, worldScope } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { effectiveColumn, incomeColumn, nameColumn, peopleColumn, pointsColumn } from "./columns";
+import { Courses } from "./Courses";
 import { powersOf } from "./figures";
 import type { Power } from "./figures";
 import { Hegemons } from "./Hegemons";
@@ -173,6 +174,7 @@ function Powers({
       ].filter(({ value }) => value !== null)}
     >
       <ChartAndTable
+        lead={!isLocal && <Courses rows={rows} own={ownRow} of={isWorld ? "world" : "selection"} />}
         chart={
           <Scatter
             rows={rows}
@@ -194,6 +196,7 @@ function Powers({
             subject="country"
             other
             own={own?.row}
+            steady={!isLocal}
             remove={remove}
           />
         }
