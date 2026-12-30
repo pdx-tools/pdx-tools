@@ -189,9 +189,9 @@ where
 
     tracing::info!(
         name: "eu5.bundle.complete",
-        game_path = %game_path.display(),
-        map_path = %map_path.display(),
-        loc_path = %loc_path.display(),
+        game_bytes = game_path.metadata()?.len(),
+        map_bytes = map_path.metadata()?.len(),
+        loc_bytes = loc_path.metadata()?.len(),
         "EU5 optimized bundle parts created"
     );
 
@@ -213,7 +213,7 @@ where
             additional_args: vec![],
         })?;
 
-        tracing::info!(
+        tracing::debug!(
             name: "eu5.goods.icons.complete",
             output_dir = %goods_dir.display(),
             "EU5 goods icon atlas generated"
@@ -276,7 +276,7 @@ where
         batch = next;
     }
 
-    tracing::info!(
+    tracing::debug!(
         name: "eu5.flags.complete",
         output_dir = %flags_dir.display(),
         flag_count = renderer.flag_count(),
@@ -306,7 +306,7 @@ fn write_entry<W: Write>(
     let uncompressed_size = out.uncompressed_size();
     let compressed_size = entry.finish(out)?.compressed_size();
 
-    tracing::info!(
+    tracing::debug!(
         name: "eu5.write.complete",
         file_name = filename,
         compression_uncompressed_size = uncompressed_size,

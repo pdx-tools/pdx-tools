@@ -31,9 +31,11 @@ fn main() -> ExitCode {
         .with_default_directive(LevelFilter::INFO.into())
         .from_env_lossy();
 
+    // Scripts parse the stdout of some commands
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(env_filter)
-        .with_ansi(std::io::stdout().is_terminal())
+        .with_ansi(std::io::stderr().is_terminal())
         .with_span_events(FmtSpan::CLOSE)
         .init();
 

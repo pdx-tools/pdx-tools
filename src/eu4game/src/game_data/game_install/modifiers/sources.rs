@@ -297,7 +297,9 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
         if !c.define(Kind::EstatePrivilege, name) {
             return Ok(());
         }
-        let row = c.row(Kind::EstatePrivilege, name).mixed(block)?;
+        let row = c
+            .row(Kind::EstatePrivilege, name)
+            .mixed_except(block, &[b"influence", b"loyalty"])?;
         for (field, key) in [
             (&b"influence"[..], "estate_influence"),
             (b"loyalty", "estate_loyalty"),

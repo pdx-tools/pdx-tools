@@ -22,7 +22,7 @@ pub struct PalettedTextures {
 
 impl PalettedTextures {
     /// Create from locations.png data
-    #[instrument(skip_all, name = "eu5.location_png.transcode")]
+    #[instrument(level = "debug", skip_all, name = "eu5.location_png.transcode")]
     pub fn create_from_location_png(png_bytes: &[u8]) -> Result<Self, GameDataError> {
         let image = image::load_from_memory_with_format(png_bytes, image::ImageFormat::Png)
             .map_err(GameDataError::LocationsImage)?;
@@ -38,7 +38,7 @@ impl PalettedTextures {
 
         let (world, palette) = World::from_rgb8(image.as_raw(), WorldLength::new(width));
 
-        tracing::info!(
+        tracing::debug!(
             unique_colors = palette.len(),
             "Processed locations.png texture"
         );
@@ -47,11 +47,7 @@ impl PalettedTextures {
     }
 
     /// Process location data with palette awareness
-    #[instrument(
-        skip_all,
-        name = "eu5.location_png",
-        fields(game_locations, joined_locations)
-    )]
+    #[instrument(level = "debug", skip_all, name = "eu5.location_png")]
     pub fn location_aware(&self, locations: Vec<LocationTerrain>) -> Vec<GameLocation> {
         let locations_by_color = locations
             .iter()
@@ -190,7 +186,7 @@ impl<T: GameFileSource + ?Sized> Eu5GameFileSourceExt for T {
 
         self.add_referenced_text(&mut entries)?;
 
-        tracing::info!(
+        tracing::debug!(
             name: "eu5.localization.loaded",
             unique_keys = entries.len(),
             same_value_duplicates,
@@ -541,7 +537,7 @@ impl<R> RawTextureBuilder<R>
 where
     R: Read,
 {
-    #[instrument(skip_all, name = "eu5.raw_texture.build")]
+    #[instrument(level = "debug", skip_all, name = "eu5.raw_texture.build")]
     pub fn build(mut self) -> Result<PalettedTextures, GameDataError> {
         let mut png_bytes = Vec::new();
         self.reader
