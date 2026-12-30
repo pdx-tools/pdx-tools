@@ -255,6 +255,8 @@ export const createEu4Store = async ({
   let timelapseStopped = false;
   /** The land that the film began with, if one is recording: a closed drawer must not change it. */
   let filmed: { land: MapLand | null } | null = null;
+  /** The day that the map goes back to after the film. */
+  let resumeDay = 0;
   const defaults = {
     mapMode: "political",
     paintSubjectInOverlordHue: false,
@@ -536,7 +538,12 @@ export const createEu4Store = async ({
         }
         await advanceMap(requestedDay);
       },
-      returnToPresent: () => get().actions.showMapDay(selectTotalDays(get())),
+      returnToPresent: async () => {
+        const present = selectTotalDays(get());
+        // What moved the day can close while a film has the map
+        resumeDay = present;
+        await get().actions.showMapDay(present);
+      },
       pauseTimeline: () => {
         if (playbackFrame !== null) cancelAnimationFrame(playbackFrame);
         if (rewindTimer !== null) clearTimeout(rewindTimer);
@@ -605,7 +612,7 @@ export const createEu4Store = async ({
         get().actions.pauseTimeline();
         timelapseStopped = false;
         filmed = { land: get().mapLand };
-        const resumeDay = get().requestedDay;
+        resumeDay = get().requestedDay;
         const timeline = selectTimeline(get());
         const kind = timelineKindForMode(get().mapMode);
         const totalDays = daysBetween(timeline.start, timeline.end);

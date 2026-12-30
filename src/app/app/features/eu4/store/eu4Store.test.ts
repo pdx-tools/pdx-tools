@@ -12,6 +12,12 @@ vi.mock("../worker/getEu4Worker", () => ({
 }));
 vi.mock("@/services/appApi", () => ({ pdxApi: {} }));
 vi.mock("../features/map/resources", () => ({ webgl2Capabilities: () => null }));
+vi.mock("@/features/timeline/datePlate", () => ({
+  readDatePlateColors: () => ({}),
+  readDatePlateFonts: () => ({}),
+}));
+// A film of a hidden page doesn't wait between frames
+vi.stubGlobal("document", { visibilityState: "hidden" });
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 // Playback's frames never come, so a test sees only what pauses it
 vi.stubGlobal("requestAnimationFrame", () => 1);
@@ -245,4 +251,33 @@ it("shows a country's land on every day until a map mode is picked", async () =>
   await actions.setMapMode("religion");
   expect(store.getState().mapLand).toBeNull();
   expect(painted.at(-1)).not.toBe(land);
+});
+
+it("films the land that the recording began with, and then shows the present if the land closed", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  const land = new Uint8Array(4);
+  await actions.setMapLand({ paint: () => land, changesOf: () => [] });
+  await actions.showMapDay(4);
+  painted.length = 0;
+  let filmed = 0;
+  Object.assign(store.getState().map, {
+    beginRecording: async () => {},
+    recordFrame: async () => {
+      // The country's drawer closes during the film
+      if (filmed++ === 0) {
+        await actions.setMapLand(null);
+        await actions.returnToPresent();
+      } else {
+        expect(painted.at(-1)).toBe(land);
+        actions.stopTimelapse();
+      }
+      return { renderMs: 0, encodeMs: 0 };
+    },
+    endRecording: async () => {},
+  });
+  await actions.recordTimelapse({ framing: "view", quality: "720p" });
+  expect(filmed).toBe(2);
+  expect(store.getState()).toMatchObject({ locked: false, requestedDay: 10 });
+  expect(painted.at(-1)).toBe("political");
 });

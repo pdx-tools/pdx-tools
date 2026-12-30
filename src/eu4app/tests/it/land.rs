@@ -117,12 +117,9 @@ fn land_wars() {
     let london = ["1726-07-22 from GBR, Byzantine-British Imperialist War"];
     assert_eq!(history(&ws, b"ROM", 236), london);
 
-    // The peace gave the natives' land to nobody first
-    let ilheus = [
-        "1492-02-25 from PTG, Portuguese Conquest of Ilheus",
-        "1492-02-26 to C00",
-    ];
-    assert_eq!(history(&premade2_workspace(), b"POR", 755), ilheus);
+    // Champa took the land in the peace and gave it to Jarai on the same day
+    let jarai = ["1472-11-09 from DAI, Vietnamese Conquest of Jarai"];
+    assert_eq!(history(&premade2_workspace(), b"JAR", 4822), jarai);
 
     // Medri Bahri also had it from Ethiopia for no more than the day it was
     // founded, in 1507

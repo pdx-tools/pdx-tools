@@ -5,7 +5,7 @@ use crate::{
 use eu4save::{
     CountryTag, Eu4Date, ProvinceId, TagData,
     models::{Province, ProvinceEvent, WarEvent},
-    query::{NationEventKind, ProvinceOwnerChange},
+    query::ProvinceOwnerChange,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,24 +46,14 @@ impl Eu4Workspace<'_> {
         let held_at_start: Vec<_> = holding.map(|(id, _)| id).collect();
 
         let peaces = self.peaces_with(country);
-        let annexed = |country, date| {
-            let mut nations = self.nation_events.iter().filter(|x| x.stored == country);
-            nations.any(|x| {
-                let mut events = x.events.iter();
-                events.any(|e| e.date == date && e.kind == NationEventKind::Annexed)
-            })
-        };
-        // The last step of each province goes when its next one undoes it within
-        // the day, as land taken and passed on at once was never held
-        let mut steps: BTreeMap<ProvinceId, Vec<Step>> = BTreeMap::new();
+        let mut steps = Vec::new();
         for (i, change) in changes.iter().enumerate() {
             let ProvinceOwnerChange { province, date, .. } = *change;
             let to = self.nation_at(change.to, date);
-            // A peace can hand land to its winner through nobody, or through
-            // a dead country that comes back and ends on the day
+            // Only who held the province before and after the day counts: a peace
+            // can hand land to its winner through others or through nobody
             let next = changes.get(i + 1);
-            let passed_on = next.is_some_and(|x| (x.date, x.province) == (date, province));
-            if passed_on && (to.stored == CountryTag::NONE || annexed(to.stored, date)) {
+            if next.is_some_and(|x| (x.date, x.province) == (date, province)) {
                 continue;
             }
             let from = std::mem::replace(&mut holders[usize::from(province.as_u16())], to);
@@ -72,11 +62,6 @@ impl Eu4Workspace<'_> {
                 continue;
             }
 
-            let history = steps.entry(province).or_default();
-            if history.last().is_some_and(|x| x.date == date) {
-                history.pop();
-                continue;
-            }
             let other = if gain { from } else { to };
             let mut war = peaces.get(&(date, other.stored)).copied();
             if war.is_none() && !gain {
@@ -84,7 +69,7 @@ impl Eu4Workspace<'_> {
                 let mut peaces = peaces.range((date, CountryTag::NONE)..);
                 war = peaces.next().filter(|x| x.0.0 == date).map(|x| *x.1);
             }
-            history.push(Step {
+            steps.push(Step {
                 date,
                 gained: gain,
                 other,
@@ -93,7 +78,6 @@ impl Eu4Workspace<'_> {
             });
         }
 
-        let mut steps: Vec<_> = steps.into_values().flatten().collect();
         let changed = steps.iter().map(|x| x.province);
         let ids: BTreeSet<_> = held_at_start.iter().copied().chain(changed).collect();
         let key = |x: &Step| (x.date, !x.gained, x.other.stored);

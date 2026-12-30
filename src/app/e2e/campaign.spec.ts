@@ -221,6 +221,22 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
     "Selected 1528 Aug 1, ita2_later.eu4 | Development, 1528 Aug 1",
     "Selected 1547 Mar 5, ita2_later.eu4 | Development, 1547 Mar 5",
   ]);
+
+  // A country's opened change of land stays open through a write.
+  await page.keyboard.press("Escape");
+  await clickSideBar(page, "Country breakdown");
+  await page.getByRole("tab", { name: "Provinces" }).click();
+  const change = page.getByRole("list", { name: "Changes of the land" }).locator("[aria-expanded]");
+  await change.first().click();
+  const opened = await change.first().getAttribute("aria-label");
+  const held = page.getByRole("slider", { name: "Provinces held" });
+  const end = await held.getAttribute("aria-valuemax");
+  await writeToFolder(page, "ita2_later.eu4");
+  await expect(held).not.toHaveAttribute("aria-valuemax", end!, { timeout: 20_000 });
+  await expect(page.locator("[aria-expanded=true][aria-label]").and(change)).toHaveAttribute(
+    "aria-label",
+    opened!,
+  );
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({
