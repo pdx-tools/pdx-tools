@@ -39,9 +39,9 @@ export const sameRow = (a: LandRow, b: LandRow) =>
   a.changes[0].provinces[0].id === b.changes[0].provinces[0].id;
 
 /** A span of days whose land has one shade. */
-export type LandPeriod = { from: number; to: number; years: string };
+type LandPeriod = { from: number; to: number; years: string };
 
-/** Round years, in at most nine periods. A first or last one shorter than a third joins its neighbor. */
+/** Round years, in at most nine periods. A first or last one shorter than 0.3 of a step joins its neighbor. */
 export function landPeriods(start: number, end: number): LandPeriod[] {
   const [first, last] = [dateFromDayNumber(start).year, dateFromDayNumber(end).year];
   let years: number[] = [];
@@ -166,7 +166,7 @@ const MAP_LIGHT = 26;
 const OTHER_LAND: Rgb = [82, 90, 104];
 
 /** The color of land by what last happened to it: deeper is longer ago. */
-export function shadeOf(model: LandModel, { gained, period }: Fate): Rgb {
+function shadeOf(model: LandModel, { gained, period }: Fate): Rgb {
   const own = gained ? model.gained : model.lost;
   const ramp = gained ? GAINED : LOST;
   const at = own.length > 1 ? (own.indexOf(period) / (own.length - 1)) * 2 : 0;

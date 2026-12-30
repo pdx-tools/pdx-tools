@@ -146,8 +146,8 @@ const CountryDetailsContent = () => {
                 </p>
                 <p>
                   Land that the country gave to its own subjects counts as lost. The war is
-                  inferred: the two were enemies in a war that ended between them that day. Two
-                  countries that used one tag can have their histories mixed.
+                  inferred: it is one that the country ended that day. Two countries that used one
+                  tag can have their histories mixed.
                 </p>
               </Sheet.Body>
             </Sheet.Content>

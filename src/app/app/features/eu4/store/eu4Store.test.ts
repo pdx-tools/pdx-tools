@@ -236,40 +236,61 @@ it("drops a frame that a switch of mode made stale, and shows the asked day in t
   expect(store.getState().mapDayOffset).toBe(4);
 });
 
-it("shows a country's land on every day until a map mode is picked", async () => {
+/** Land that paints colors of its own */
+const mapLand = () => {
+  const colors = new Uint8Array(4);
+  return { colors, land: { paint: () => colors, changesOf: () => [] } };
+};
+
+it("shows a country's land until a map mode is picked, also through a new write of the save", async () => {
   const { store, painted } = await mapStore();
   const { actions } = store.getState();
   await actions.setMapMode("development");
-  const land = new Uint8Array(4);
-  await actions.setMapLand({ paint: () => land, changesOf: () => [] });
-  await actions.showMapDay(4);
-  // Back to the mode that the day replaced, which nobody picked
-  await actions.returnToPresent();
-  expect(store.getState().mapMode).toBe("development");
-  expect(painted.slice(-3)).toEqual([land, land, land]);
+  const [first, written] = [mapLand(), mapLand()];
+  await actions.openMapLand("FRA", first.land);
+  expect(painted.at(-1)).toBe(first.colors);
+  await actions.showMapLandDay("FRA", first.land, 4);
+  await actions.openMapLand("FRA", written.land);
+  expect(painted.at(-1)).toBe(written.colors);
 
+  // The picked mode keeps the map and its day, whatever the land does
   await actions.setMapMode("religion");
-  expect(store.getState().mapLand).toBeNull();
-  expect(painted.at(-1)).not.toBe(land);
+  await actions.openMapLand("FRA", mapLand().land);
+  expect(painted.at(-1)).not.toBeInstanceOf(Uint8Array);
+  await actions.closeMapLand();
+  expect(store.getState()).toMatchObject({ mapMode: "religion", requestedDay: 4 });
 });
 
-it("films the land that the recording began with, and then shows the present if the land closed", async () => {
+it("gives back the day and the mode that a country's land replaced", async () => {
   const { store, painted } = await mapStore();
   const { actions } = store.getState();
-  const land = new Uint8Array(4);
-  await actions.setMapLand({ paint: () => land, changesOf: () => [] });
-  await actions.showMapDay(4);
-  painted.length = 0;
+  await actions.setMapMode("development");
+  const [france, spain] = [mapLand(), mapLand()];
+  await actions.showMapLandDay("FRA", france.land, 4);
+  await actions.openMapLand("SPA", spain.land);
+  expect(store.getState()).toMatchObject({ mapMode: "development", requestedDay: 10 });
+  expect(painted.at(-1)).toBe(spain.colors);
+
+  // A day that the land did not move stays
+  await actions.showMapDay(6);
+  await actions.closeMapLand();
+  expect(store.getState().requestedDay).toBe(6);
+  expect(painted.at(-1)).toBe("political");
+});
+
+it("films the land that the recording began with, and then gives back the day and mode if it closed", async () => {
+  const { store, painted } = await mapStore();
+  const { actions } = store.getState();
+  await actions.setMapMode("development");
+  const { colors, land } = mapLand();
+  await actions.showMapLandDay("FRA", land, 4);
   let filmed = 0;
   Object.assign(store.getState().map, {
     beginRecording: async () => {},
     recordFrame: async () => {
-      // The country's drawer closes during the film
-      if (filmed++ === 0) {
-        await actions.setMapLand(null);
-        await actions.returnToPresent();
-      } else {
-        expect(painted.at(-1)).toBe(land);
+      if (filmed++ === 0) await actions.closeMapLand();
+      else {
+        expect(painted.at(-1)).toBe(colors);
         actions.stopTimelapse();
       }
       return { renderMs: 0, encodeMs: 0 };
@@ -278,6 +299,6 @@ it("films the land that the recording began with, and then shows the present if 
   });
   await actions.recordTimelapse({ framing: "view", quality: "720p" });
   expect(filmed).toBe(2);
-  expect(store.getState()).toMatchObject({ locked: false, requestedDay: 10 });
-  expect(painted.at(-1)).toBe("political");
+  expect(store.getState()).toMatchObject({ mapMode: "development", requestedDay: 10 });
+  expect(painted.at(-1)).not.toBe(colors);
 });

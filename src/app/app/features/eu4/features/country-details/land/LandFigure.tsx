@@ -6,6 +6,7 @@ import {
   useEu4Actions,
   useEu4Context,
   useEu4MapMode,
+  useEu4TimelineLocked,
   useEu4TimelineRequestedDay,
 } from "@/features/eu4/store";
 import type { Eu4Store, MapLand } from "@/features/eu4/store/eu4Store";
@@ -35,7 +36,9 @@ export function LandFigure({
   const requested = useEu4TimelineRequestedDay();
   const day = dateEnabledMapMode(useEu4MapMode()) ? Math.min(end, start + requested) : end;
   const store = useEu4Context();
-  const { showMapDay, returnToPresent, setCountryWar, setMapLand } = useEu4Actions();
+  const locked = useEu4TimelineLocked();
+  const { returnToPresent, setCountryWar, openMapLand, showMapLandDay, closeMapLand } =
+    useEu4Actions();
 
   const land = useMemo(
     (): MapLand => ({
@@ -47,38 +50,8 @@ export function LandFigure({
     }),
     [model, colorIndex, start],
   );
-  // Each country and each save takes the map once: a new write of a watched save must not take
-  // it back from a map mode picked since.
-  const taken = useRef<{ store: Eu4Store; tag: string } | null>(null);
-  useEffect(() => {
-    const { mapLand } = store.getState();
-    if (mapLand || taken.current?.store !== store || taken.current.tag !== tag)
-      void setMapLand(land);
-    taken.current = { store, tag };
-  }, [store, tag, setMapLand, land]);
-  useEffect(
-    () => () => {
-      taken.current = null;
-      void setMapLand(null);
-    },
-    [setMapLand],
-  );
-
-  // The store whose day the figure moved, and gives back when it goes or follows another
-  // country. Another save has another store, at its own date.
-  const moved = useRef<Eu4Store | null>(null);
-  const current = useRef(store);
-  useLayoutEffect(() => {
-    current.current = store;
-  }, [store]);
-  useEffect(
-    () => () => {
-      if (moved.current && moved.current === current.current)
-        void moved.current.getState().actions.returnToPresent();
-      moved.current = null;
-    },
-    [tag],
-  );
+  useEffect(() => void openMapLand(tag, land), [openMapLand, tag, land]);
+  useEffect(() => () => void closeMapLand(), [closeMapLand]);
 
   // The open row is of one country in one save, and stays through a new write of it.
   const [opened, setOpened] = useState<{ store: Eu4Store; tag: string; row: LandRow } | null>(null);
@@ -93,30 +66,26 @@ export function LandFigure({
   const onMap = useProvinceOnMap();
   // The open row stays lit while the pointer is on the map.
   useEffect(() => onMap.pick(open && rowProvinces(open).map((x) => x.id)), [onMap, open]);
+  // Only a press scrolls to its row: a new write of the save leaves the list where it is.
   useEffect(() => {
-    if (open)
+    if (opened)
       rows.current
         ?.querySelector("li:has([aria-expanded=true])")
         ?.scrollIntoView({ block: "nearest" });
-  }, [open]);
+  }, [opened]);
   // On a phone the rows scroll with the sheet, so another country starts at the sheet's top.
   useLayoutEffect(() => {
     scope.current?.closest("[data-sheet-body]")?.scrollTo({ top: 0 });
   }, [tag]);
 
-  const showDay = (day: number) => {
-    moved.current = store;
-    // Another map mode, once picked, had the map until now.
-    void setMapLand(land);
-    void showMapDay(day - start);
-  };
+  const showDay = (day: number) => void showMapLandDay(tag, land, day - start);
   /** Back to the open save's day, with every row closed. */
   const present = () => {
     setOpened(null);
-    moved.current = null;
     void returnToPresent();
   };
   const press = (row: LandRow) => {
+    if (locked) return;
     if (row === open) return present();
     setOpened({ store, tag, row });
     showDay(rowDay(row));
@@ -131,7 +100,7 @@ export function LandFigure({
     if (list) list.scrollTop = (row?.offsetTop ?? 0) - 56;
   };
   const escape = () => {
-    if (!open && day === end) return false;
+    if (locked || (!open && day === end)) return false;
     // The focus may be in what the row showed.
     if (open) scope.current?.querySelector<HTMLElement>("[aria-expanded=true]")?.focus();
     present();
