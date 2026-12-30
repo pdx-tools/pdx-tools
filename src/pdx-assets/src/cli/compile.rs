@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Instant;
 
 /// Process assets from directory or zip file
 #[derive(Args, Debug)]
@@ -56,6 +57,7 @@ impl CompileArgs {
 
         for (game, source_path) in sources {
             println!("\n=== Compiling {game} ===\n");
+            let start = Instant::now();
             let provider = create_provider(&source_path).with_context(|| {
                 format!("Failed to create provider for: {}", source_path.display())
             })?;
@@ -71,7 +73,10 @@ impl CompileArgs {
                 }
                 Ok(())
             })?;
-            println!("Asset processing completed successfully for {game} ({version})!");
+            println!(
+                "Asset processing completed successfully for {game} ({version}) in {:.1}s!",
+                start.elapsed().as_secs_f64()
+            );
         }
 
         Ok(ExitCode::SUCCESS)

@@ -25,7 +25,7 @@ use jomini::{
         syntax::{self, Block, Parse},
     },
 };
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::GameFileSource;
 
@@ -386,14 +386,13 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
                 || localization.contains_key(&format!("MODIFIER_{}", entry.key.to_uppercase()))
         };
 
-        let mut dropped: BTreeMap<(&str, String), usize> = BTreeMap::new();
+        let mut skipped: BTreeSet<(&str, &str)> = BTreeSet::new();
         let mut rows: Vec<(&RawRow, Vec<(&str, i32)>)> = Vec::with_capacity(self.rows.len());
         for row in &self.rows {
             let mut entries = Vec::new();
             for entry in &row.entries {
                 if !is_modifier(entry) {
-                    let kind = row.kind.variant_name().to_string();
-                    *dropped.entry((entry.key.as_str(), kind)).or_default() += 1;
+                    skipped.insert((entry.key.as_str(), row.kind.variant_name()));
                     continue;
                 }
                 let value = match &entry.value {
@@ -408,17 +407,7 @@ impl<'s, 't, 'a> Collector<'s, 't, 'a> {
                 rows.push((row, entries));
             }
         }
-        if !dropped.is_empty() {
-            let fields = dropped
-                .iter()
-                .map(|((key, kind), count)| format!("{key} ({kind} x{count})"))
-                .collect::<Vec<_>>();
-            tracing::info!(
-                "modifier catalog: dropped {} kinds of fields that are not modifiers: {}",
-                fields.len(),
-                fields.join(", ")
-            );
-        }
+        tracing::debug!(?skipped, "fields that are not modifiers");
         rows.sort_by(|(a, _), (b, _)| {
             (a.kind, &a.name, a.part, a.role).cmp(&(b.kind, &b.name, b.part, b.role))
         });

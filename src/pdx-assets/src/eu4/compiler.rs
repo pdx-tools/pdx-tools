@@ -487,7 +487,7 @@ where
     Ok(())
 }
 
-#[tracing::instrument(name = "eu4.generate_province_tiles", level = "info", skip_all)]
+#[tracing::instrument(name = "eu4.generate_province_tiles", level = "debug", skip_all)]
 fn generate_province_tiles<P>(
     fs: &P,
     definitions: &[(Rgb, ProvinceId)],
