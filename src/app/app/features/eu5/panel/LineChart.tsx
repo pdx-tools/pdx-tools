@@ -464,7 +464,7 @@ export function LineChart({
                       r={4}
                       strokeWidth={1.5}
                       fill={strokes.get(litLine.row)?.color ?? "var(--ink)"}
-                      className="stroke-paper-2"
+                      stroke={strokes.get(litLine.row)?.edge ?? "var(--paper-2)"}
                     />
                   )}
                 </g>
