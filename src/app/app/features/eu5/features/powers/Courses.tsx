@@ -148,7 +148,7 @@ function Recorded({
             form={isShare ? "percent" : form}
             measure={isShare ? "% of all players" : unit}
             others={isShare ? "Other players" : "Other countries"}
-            // Some records have far more people for a few years than the land held, as Wú's have about 1411.
+            // The game can count the same people for two countries, such as both sides of a civil war.
             othersLeave={measure === "Population"}
             read={(row, date) => (
               <Amounts
