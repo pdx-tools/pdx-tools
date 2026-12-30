@@ -145,7 +145,7 @@ impl Eu5Workspace<'_> {
                 .chain(war.original_attacker_target)
                 .chain(war.original_defenders.first().copied())
         });
-        let paths = &game.trade_path_manager.database;
+        let paths = &game.trade_path_manager;
         let traders = game.trade_manager.database.values();
         let hegemons = hegemons(game).map(|(_, hegemon)| hegemon.country);
         let mut referred = game.countries.create_index(false);
@@ -460,12 +460,12 @@ impl Eu5Workspace<'_> {
     pub fn flow_table(&self) -> FlowTable {
         let rows = self.table_rows();
         let good_rows = self.production_table().good_rows();
-        let paths = &self.gamestate.trade_path_manager.database;
+        let paths = &self.gamestate.trade_path_manager;
         let mut table = FlowTable::default();
         for trade in self.gamestate.trade_manager.database.values() {
             let market = |id| rows.market.get(&id).copied();
             if trade.effect > 0.0
-                && let Some(path) = trade.path.and_then(|path| paths.get(path))
+                && let Some(path) = trade.path.and_then(|path| paths.database.get(path))
                 && let (Some(from), Some(to)) = (market(path.from), market(path.to))
                 && let Some(&good) = good_rows.get(trade.which.to_str())
             {

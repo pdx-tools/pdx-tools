@@ -4,7 +4,7 @@ use models::{
 };
 use std::io::Write;
 use tsify::{Ts, Tsify};
-use vic3save::markets::goods_price_based_on_buildings;
+use vic3save::markets::mean_prices;
 use vic3save::savefile::Vic3Country;
 use vic3save::stats::{Vic3CountryStatsRateIter, Vic3StatsGDPIter};
 use vic3save::{DeserializeVic3, MeltOptions, Vic3Melt};
@@ -19,6 +19,14 @@ use crate::models::Vic3MarketResponse;
 
 #[wasm_bindgen(typescript_custom_section)]
 const VIC3_DATE_TYPE: &'static str = r#"export type Vic3Date = string;"#;
+
+/// The names of the goods in the order of the game files. A save has only the numbers.
+const GOODS: &str = "ammunition small_arms artillery tanks aeroplanes manowars ironclads grain fish \
+    fabric wood groceries clothes furniture paper services transportation \
+    electricity clippers steamers silk dye sulfur coal iron lead hardwood rubber oil \
+    engines steel glass fertilizer tools explosives porcelain meat fruit liquor wine \
+    tea coffee sugar tobacco opium automobiles telephones radios luxury_clothes \
+    luxury_furniture gold fine_art";
 
 #[derive(Debug)]
 pub struct SaveFileImpl {
@@ -91,24 +99,25 @@ impl SaveFileImpl {
             .collect()
     }
 
-    /// Returns no prices when the country's buildings cannot determine them,
-    /// as happens for countries with too few or too uniform buildings.
+    /// The mean of what the country's buildings paid and earned that trade one good alone
     pub fn get_country_goods_prices(&self, country: &Vic3Country) -> Vec<Vic3GoodPrice> {
-        let buildings = self
+        let trades = self
             .save
             .building_manager
             .database
             .values()
             .flatten()
-            .filter(|b| country.states.contains(&b.state));
-        let Ok(goods_prices) = goods_price_based_on_buildings(buildings) else {
-            return Vec::new();
-        };
-        let mut goods_prices_vec: Vec<_> = goods_prices
-            .iter()
+            .filter(|b| country.states.contains(&b.state))
+            .flat_map(|b| b.trades());
+        let mut goods_prices_vec: Vec<_> = mean_prices(trades)
+            .into_iter()
             .map(|(good, price)| Vic3GoodPrice {
-                good: good.to_string(),
-                price: *price,
+                good: GOODS
+                    .split(' ')
+                    .nth(good.value() as usize)
+                    .unwrap_or("unknown_good")
+                    .to_owned(),
+                price,
             })
             .collect();
         goods_prices_vec.sort_by(|a, b| a.good.cmp(&b.good));
