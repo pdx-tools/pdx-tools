@@ -5,6 +5,7 @@ import { cx } from "class-variance-authority";
 import { useColorScheme } from "@/components/atlas/colorScheme";
 import type { ColorScheme } from "@/components/atlas/colorScheme";
 import { focusRing } from "@/components/game/focusRing";
+import { edgeFor } from "@/components/viz/edgeFor";
 import { dayNumber, MONTH_ABBR, startOfYear } from "@/features/timeline/date";
 import type { DateComponents } from "@/features/timeline/date";
 import { figure, tick } from "./forms";
@@ -13,13 +14,16 @@ import { setActions, useLitRow, useNarrowed } from "./set";
 import type { RowKind } from "./set";
 
 /**
- * As many tones as there are names at most, each apart from every other one, also for the
- * color blind. The game has several goods in one olive, and countries in near black.
+ * For goods, as many tones as there are names at most, each apart from every other one, also
+ * for the color blind. The game has several goods in one olive.
  */
 const TONES: Record<ColorScheme, readonly string[]> = {
   light: ["#1da12b", "#86111b", "#6d6a00", "#aa75f8", "#df6b93", "#75007f", "#745a83", "#1c49be"],
   dark: ["#3567de", "#cd7671", "#639bb4", "#23d2a2", "#85700b", "#b1389b", "#d496f9", "#e1ab23"],
 };
+
+/** `--paper-2`, which the chart is on */
+const PAPER: Record<ColorScheme, string> = { light: "#fbfbfa", dark: "#171b20" };
 
 /** Lines across on a log scale, in times of its middle, those that matter most first */
 const ROUND = [1, 0.5, 2, 0.2, 5, 0.75, 1.5, 3, 0.3, 10, 0.1, 20];
@@ -60,6 +64,29 @@ function tonesOf(named: readonly Line[], scheme: ColorScheme) {
         const away = free.map((tone) => Math.hypot(...rgb(tone).map((c, i) => c - color[i])));
         return [row, free.splice(away.indexOf(Math.min(...away)), 1)[0]];
       }),
+  );
+}
+
+interface Stroke {
+  color: string;
+  /** Around a color that the paper would swallow */
+  edge: string | null;
+}
+
+/** A country has its color on the map, which is beside the chart, also where two are alike. */
+function strokesOf(named: readonly Line[], kind: RowKind, scheme: ColorScheme) {
+  if (kind !== "country")
+    return new Map(
+      Array.from(tonesOf(named, scheme), ([row, color]): [number, Stroke] => [
+        row,
+        { color, edge: null },
+      ]),
+    );
+  return new Map(
+    named.map(({ row, colorHex }): [number, Stroke] => [
+      row,
+      { color: colorHex, edge: edgeFor(colorHex, scheme === "dark", PAPER[scheme]) },
+    ]),
   );
 }
 
@@ -159,13 +186,14 @@ export function LineChart({
   const isTicks = around !== undefined;
   const lit = courses.find(({ row }) => row === litRow);
 
-  const tones = useMemo(
+  const strokes = useMemo(
     () =>
-      tonesOf(
+      strokesOf(
         courses.filter(({ row }) => named.includes(row)),
+        kind,
         scheme,
       ),
-    [courses, named, scheme],
+    [courses, named, kind, scheme],
   );
   const narrowed = useNarrowed(kind);
   const drawn = useMemo(() => {
@@ -396,10 +424,7 @@ export function LineChart({
                 )}
                 {/* Paper around a line parts it from those that it crosses. */}
                 {drawn.front.toReversed().map(({ row, path }) => (
-                  <g key={row} strokeLinejoin="round">
-                    <polyline points={path} strokeWidth={5} className="stroke-paper-2" />
-                    <polyline points={path} strokeWidth={2} stroke={tones.get(row)} />
-                  </g>
+                  <Course key={row} path={path} width={2} around={5} stroke={strokes.get(row)} />
                 ))}
                 <path
                   d={[
@@ -426,11 +451,11 @@ export function LineChart({
                       className="stroke-edge"
                     />
                   )}
-                  <polyline points={litLine.path} strokeWidth={6} className="stroke-paper-2" />
-                  <polyline
-                    points={litLine.path}
-                    strokeWidth={2.5}
-                    stroke={tones.get(litLine.row) ?? "var(--ink)"}
+                  <Course
+                    path={litLine.path}
+                    width={2.5}
+                    around={6}
+                    stroke={strokes.get(litLine.row)}
                   />
                   {step !== null && (
                     <circle
@@ -438,7 +463,7 @@ export function LineChart({
                       cy={litLine.points[date - litLine.first].y}
                       r={4}
                       strokeWidth={1.5}
-                      fill={tones.get(litLine.row) ?? "var(--ink)"}
+                      fill={strokes.get(litLine.row)?.color ?? "var(--ink)"}
                       className="stroke-paper-2"
                     />
                   )}
@@ -511,6 +536,28 @@ export function LineChart({
         />
       </div>
     </section>
+  );
+}
+
+/** A line in its color, or in ink without one */
+function Course({
+  path,
+  width,
+  around,
+  stroke = { color: "var(--ink)", edge: null },
+}: {
+  path: string;
+  width: number;
+  /** The width of the paper that parts it from the lines it crosses */
+  around: number;
+  stroke?: Stroke;
+}) {
+  return (
+    <g strokeLinejoin="round">
+      <polyline points={path} strokeWidth={around} className="stroke-paper-2" />
+      {stroke.edge && <polyline points={path} strokeWidth={width + 1} stroke={stroke.edge} />}
+      <polyline points={path} strokeWidth={width} stroke={stroke.color} />
+    </g>
   );
 }
 

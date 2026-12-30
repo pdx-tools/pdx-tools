@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { cx } from "class-variance-authority";
 import { dateFromDayNumber, formatLongDate } from "@/features/timeline/date";
-import { edgeFor } from "./historyOption";
+import { edgeFor } from "@/components/viz/edgeFor";
 import type { Palette, PlotMap } from "./historyOption";
 import { laneWarAt } from "./wars";
 import type { LaneBar, LaneWar } from "./wars";
