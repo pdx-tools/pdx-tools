@@ -290,7 +290,8 @@ export function Columns({ children }: { children: ReactNode }) {
       className={cx(
         "grid grid-cols-1 items-start gap-x-8 gap-y-[22px] *:min-w-0 @min-[920px]/inset:*:@container/panel",
         "@min-[920px]/inset:grid-cols-2 @min-[920px]/inset:has-[>[data-wide]]:grid-cols-[minmax(0,1fr)_minmax(420px,44%)]",
-        "@min-[920px]/inset:*:only:col-span-2 @min-[920px]/inset:has-[>[data-stack]]:grid-rows-[auto_1fr]",
+        "@min-[920px]/inset:*:only:col-span-2 @min-[920px]/inset:has-[>[data-stack='']]:grid-rows-[auto_1fr]",
+        "@min-[920px]/inset:has-[>[data-stack=led]]:grid-rows-[auto_auto_1fr]",
         "@max-[420px]/inset:[&>[data-chart]:not([data-chart=leads])]:order-1",
       )}
     >
@@ -322,13 +323,16 @@ export function Stacks({ children }: { children: ReactNode }) {
  * A chart, its table and what follows, or any four parts of unlike height. Side by
  * side, `under` fills the room under the chart and `after` that under the table; in one column `after` comes
  * first. Under 420 px both follow the chart, so that it stays next to its table.
+ * `lead` is a chart that comes before the table at every width.
  */
 export function ChartAndTable({
+  lead,
   chart,
   table,
   after,
   under,
 }: {
+  lead?: ReactNode;
   chart: ReactNode;
   table: ReactNode;
   after?: ReactNode;
@@ -337,14 +341,20 @@ export function ChartAndTable({
   const last = "min-w-0 empty:hidden @max-[420px]/inset:order-2";
   return (
     <Columns>
-      {chart}
+      {lead || chart}
       <div
-        data-stack
-        className="contents @min-[920px]/inset:row-span-2 @min-[920px]/inset:grid @min-[920px]/inset:content-start @min-[920px]/inset:gap-y-[22px]"
+        data-stack={lead ? "led" : ""}
+        className={cx(
+          "contents @min-[920px]/inset:grid @min-[920px]/inset:content-start @min-[920px]/inset:gap-y-[22px]",
+          lead
+            ? "@min-[920px]/inset:col-start-2 @min-[920px]/inset:row-span-3 @min-[920px]/inset:row-start-1"
+            : "@min-[920px]/inset:row-span-2",
+        )}
       >
         {table}
         <div className={last}>{after}</div>
       </div>
+      {lead && chart}
       <div className={last}>{under}</div>
     </Columns>
   );

@@ -43,6 +43,8 @@ export interface DataTableProps<R extends { row: number }> {
   tail?: (row: R) => boolean;
   /** The row that is marked, and shows with its place also past the first ones */
   own?: number | null;
+  /** Its height stays while a drag narrows it, for a chart under it that the drag is in. */
+  steady?: boolean;
   /** Takes a row out of the user's selection */
   remove?: (row: R) => void;
   /** What stands in place of no rows: "No subjects." */
@@ -128,6 +130,7 @@ export function DataTable<R extends { row: number }>({
   group,
   tail,
   own = null,
+  steady = false,
   remove,
   empty = "None.",
 }: DataTableProps<R>) {
@@ -158,7 +161,7 @@ export function DataTable<R extends { row: number }>({
   }, [ordered, columns, wanted]);
   const sorted = columns.find((column) => column.key === sort?.key);
   const members = narrowed ? ordered.filter((row) => narrowed.rows.has(row.row)) : ordered;
-  const limit = narrowed && !phone ? Math.max(first, NARROWED_OPEN) : first;
+  const limit = narrowed && !phone && !steady ? Math.max(first, NARROWED_OPEN) : first;
   const view = viewOf(members, {
     first: limit,
     open,
@@ -203,6 +206,13 @@ export function DataTable<R extends { row: number }>({
   const all = useRef<HTMLButtonElement>(null);
   const less = useRef<HTMLButtonElement>(null);
   const table = useRef<HTMLTableElement>(null);
+  const tall = useRef(0);
+  useLayoutEffect(() => {
+    const element = root.current;
+    if (!steady || !element) return;
+    element.style.minHeight = narrowed && !open ? `${tall.current}px` : "";
+    if (!narrowed && !open) tall.current = element.offsetHeight;
+  });
   useLayoutEffect(() => {
     const element = table.current;
     if (!element) return;
