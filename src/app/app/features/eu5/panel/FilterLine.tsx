@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from "react";
 import { cx } from "class-variance-authority";
 import { atlasTextButton } from "@/components/atlas/buttons";
 import { useInsetWidth } from "@/components/atlas/insetWidth";
+import { usePlateLayout } from "@/components/atlas/plateLayout";
 import { focusRing } from "@/components/game/focusRing";
 import { ErrorCatcher } from "@/features/errors";
 import { formatInt } from "@/lib/format";
@@ -116,6 +117,7 @@ function Parts({ scope }: { scope: Scope }) {
   const filter = useFilter(scope);
   const { commands } = useEu5Engine();
   const drop = useDropPart();
+  const phone = usePlateLayout() === "phone";
   const [open, setOpen] = useState(false);
   const [last, setLast] = useState(filter);
   // Taking a part out leaves the list open, and another selection folds it.
@@ -133,6 +135,9 @@ function Parts({ scope }: { scope: Scope }) {
     <span
       className={cx(
         "flex min-w-0 items-center gap-x-2",
+        // A narrow phone would cut even short names to a letter or two.
+        // The padding keeps the smaller rows of a mouse clear of the grabber.
+        phone && "flex-wrap pointer-fine:py-1.5",
         open && left > 0 && "max-h-44 flex-wrap overflow-y-auto py-1.5",
       )}
     >

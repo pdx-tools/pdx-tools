@@ -169,7 +169,7 @@ function PlayedPowers({
   return (
     <Panel
       name="Players"
-      scope={countOf("country", rows.length)}
+      count={countOf("country", rows.length)}
       tabs={[
         {
           id: "countries",

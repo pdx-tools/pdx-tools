@@ -14,12 +14,13 @@ const DETENTS: Detent[] = ["peek", "half", "full"];
 
 /**
  * The sheet's resting heights: a share of the plate, less a fixed gap. At full
- * height the gap keeps the strip of map tools in reach.
+ * height the gap keeps the strip of map tools clear of the grabber, which
+ * reaches 24px above the sheet.
  */
 const DETENT_HEIGHT: Record<Detent, { share: number; less: number }> = {
   peek: { share: 0.3, less: 0 },
   half: { share: 0.56, less: 0 },
-  full: { share: 1, less: 48 },
+  full: { share: 1, less: 72 },
 };
 
 /** A detent's height on a plate of `plate` px. */
@@ -201,18 +202,15 @@ export function Inset({
       {!phone && <InsetEdge width={width} onDraw={drawWidth} />}
       <div
         data-inset-head
-        className={cx(
-          "relative flex min-h-10 shrink-0 items-center gap-x-1 pr-2 pl-3.5 pointer-coarse:min-h-11",
-          phone && "flex-wrap",
-        )}
+        className="relative flex min-h-10 shrink-0 items-center gap-x-1 pr-2 pl-3.5 pointer-coarse:min-h-11"
       >
-        {/* A phone's grabber shares the head's line, between the path and
-            the button, so the sheet spends one line on its head. */}
+        {/* A phone's grabber lies across the sheet's edge, so that the names
+            under it keep most of their height for a finger. */}
         {phone && (
           <button
             type="button"
             aria-label={`Sheet height: ${detent}. Change it`}
-            className="absolute top-0 left-1/2 grid h-10 w-14 -translate-x-1/2 cursor-grab touch-none place-items-start justify-center pt-1.5 pointer-coarse:h-11"
+            className="absolute -top-6 left-1/2 grid h-10 w-14 -translate-x-1/2 cursor-grab touch-none place-items-start justify-center pt-[30px] pointer-coarse:h-11"
             {...grabber}
             onClick={(event) => {
               // A key's click has no pointer, so no detail.
@@ -222,23 +220,8 @@ export function Inset({
             <span className="h-1 w-9 rounded-full bg-edge" />
           </button>
         )}
-        {/* On a phone the filter has a line of its own, under the grabber. */}
-        {filter && (
-          <div
-            className={cx(
-              "flex min-w-0 text-[13px] text-ink-2",
-              phone ? "order-last basis-full" : "pl-0.5",
-            )}
-          >
-            {filter}
-          </div>
-        )}
-        <div
-          className={cx(
-            "flex min-w-0 items-center gap-0.5 text-[13px] text-ink-2",
-            phone && "max-w-[calc(50%-32px)]",
-          )}
-        >
+        {filter && <div className="flex min-w-0 pl-0.5 text-[13px] text-ink-2">{filter}</div>}
+        <div className="flex min-w-0 items-center gap-0.5 text-[13px] text-ink-2">
           {path.map(({ label, onOpen }, i) => (
             <Fragment key={i}>
               {i > 0 && (
