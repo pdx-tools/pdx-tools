@@ -148,7 +148,7 @@ function Recorded({
             form={isShare ? "percent" : form}
             measure={isShare ? "% of all players" : unit}
             others={isShare ? "Other players" : "Other countries"}
-            // Civil wars double the largest populations for a while.
+            // Some records have far more people for a few years than the land held, as Wú's have about 1411.
             othersLeave={measure === "Population"}
             read={(row, date) => (
               <Amounts
