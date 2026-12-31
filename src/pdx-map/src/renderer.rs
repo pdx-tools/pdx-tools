@@ -267,8 +267,8 @@ struct ShadeUniforms {
     location_edge_strength: f32,
     guard_band_x: u32,
     guard_band_y: u32,
-    // How far the enabled borders and the pick's stroke reach from an edge,
-    // 0 without either and at most `MAX_EDGE_REACH`
+    // How far the enabled borders, the pick's stroke and the bands reach from
+    // an edge: 0 without any of them, and at most `MAX_EDGE_REACH`
     edge_reach: u32,
 
     // The theme sea, packed, or 0 to keep each water location's color
@@ -285,7 +285,9 @@ struct ShadeUniforms {
     // Width in physical pixels of the paper stroke inside the ink
     pick_paper_radius: u32,
     enable_region_borders: u32,
-    _pad0: u32,
+    // How far the band of a banded location reaches from the edge, or 0 when
+    // no location has one
+    band_radius: u32,
 }
 
 /// Border widths in logical pixels, at the zoom of a close view. The owner border is a thin
@@ -295,6 +297,10 @@ const LOCATION_BORDER_WIDTH: f32 = 1.0;
 const OWNER_BORDER_WIDTH: f32 = 1.0;
 /// Logical width of the light band inside an owner border
 const OWNER_GLOW_WIDTH: f32 = 2.0;
+/// Logical width of a band, measured from the frontier. The owner border, when
+/// shown, covers its outer pixel. Unlike a border, a band does not get thinner
+/// when the map is zoomed out.
+const BAND_WIDTH: f32 = 5.0;
 /// The furthest an edge is looked for, in physical pixels. A wider border is
 /// cut there. The edge passes in edges.wgsl store a distance in 4 bits, and
 /// the last value means no edge.
@@ -364,6 +370,11 @@ impl ShadeUniforms {
         let owner_glow_radius = radius(OWNER_GLOW_WIDTH);
         let pick_ink_radius = radius(PICK_INK_WIDTH);
         let pick_paper_radius = radius(PICK_PAPER_WIDTH);
+        let band_radius = if edge_data.has_bands {
+            ((BAND_WIDTH * scale_factor).round() as u32).min(MAX_EDGE_REACH)
+        } else {
+            0
+        };
         let enable_region_borders = config.enable_region_borders && edge_data.has_regions;
         let reach = |enabled, radius| if enabled { radius } else { 0 };
         let stroked = LocationFlags::PICKED.union(LocationFlags::FOCUSED);
@@ -375,6 +386,7 @@ impl ShadeUniforms {
             config.enable_owner_borders,
             owner_border_radius + owner_glow_radius,
         ))
+        .max(band_radius)
         .max(reach(
             config.interaction_mask.intersection(stroked) != LocationFlags::empty(),
             pick_ink_radius + pick_paper_radius,
@@ -413,7 +425,7 @@ impl ShadeUniforms {
             pick_ink_radius,
             pick_paper_radius,
             enable_region_borders: enable_region_borders as u32,
-            _pad0: 0,
+            band_radius,
         }
     }
 }
@@ -664,6 +676,7 @@ struct EdgeData {
     /// data only changes the shade pass.
     columns: Vec<(crate::GpuColor, LocationFlags)>,
     has_regions: bool,
+    has_bands: bool,
 }
 
 impl EdgeData {
@@ -675,6 +688,9 @@ impl EdgeData {
         Self {
             columns: iter::zip(buffers.border_colors().iter().copied(), edge_flags).collect(),
             has_regions: flags.iter().any(|flags| flags.region() != 0),
+            has_bands: flags
+                .iter()
+                .any(|flags| flags.contains(LocationFlags::BANDED)),
         }
     }
 }
@@ -1011,7 +1027,7 @@ struct OffscreenPass {
 #[derive(Debug)]
 pub(crate) struct MapFrame {
     /// The resolve pass, then the passes that mark edges and measure along
-    /// rows if a border or a pick can need them. Empty when their targets are
+    /// rows if a border, a pick or a band can need them. Empty when their targets are
     /// up to date.
     offscreen: Vec<OffscreenPass>,
     shade_bind_group: wgpu::BindGroup,

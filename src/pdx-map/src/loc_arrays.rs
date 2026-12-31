@@ -58,6 +58,9 @@ impl LocationFlags {
     /// edge: the theme's ink, then its paper. Without a theme it is white,
     /// then black.
     pub const PICKED: Self = Self(1 << 9);
+    /// Bit 10: the secondary color is a band along the inside of the owner's
+    /// frontier and coast, such as the overlord of a subject, and not stripes
+    pub const BANDED: Self = Self(1 << 10);
     /// Bits 16 to 31: the number that [`with_region`](Self::with_region) sets
     const REGION_SHIFT: u32 = 16;
     pub const INTERACTION: Self = Self(

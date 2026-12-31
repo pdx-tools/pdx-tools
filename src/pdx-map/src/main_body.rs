@@ -1,7 +1,8 @@
 use crate::{LocationBitset, R16, R16SecondaryMap, TopologyIndex};
 
-/// Finds the largest piece of a list of land, and the pieces that a strait
-/// of one water location joins to it. A name on the map stands there.
+/// Finds the connected pieces of a list of land, such as the largest one, where
+/// the name of a country stands. A strait of one water location can join two
+/// pieces.
 #[derive(Debug)]
 pub struct MainBody<'a> {
     topology: &'a TopologyIndex,
@@ -53,6 +54,13 @@ impl<'a> MainBody<'a> {
         let count = piece.len();
         piece.extend(across);
         (piece, count)
+    }
+
+    /// The locations of `land` that can be reached from `start` over land or
+    /// straits, in no particular order. `start` must be in `land`.
+    pub fn around(&mut self, land: &[R16], start: R16) -> Vec<R16> {
+        self.mark(land);
+        self.flood(start, true)
     }
 
     /// Start a new list of land, and give its locations on the map.
@@ -151,6 +159,10 @@ mod tests {
         // The next list crosses the strait again.
         assert_eq!(bodies.of(&ids(&[1, 2])), (ids(&[1, 2]), 1));
         assert_eq!(bodies.of(&ids(&[1, 3])), (ids(&[1]), 1));
+        assert_eq!(
+            bodies.around(&ids(&[1, 2, 3, 7]), R16::new(1)),
+            ids(&[1, 2, 7])
+        );
     }
 
     #[test]

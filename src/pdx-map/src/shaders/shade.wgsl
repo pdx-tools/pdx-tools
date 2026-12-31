@@ -51,8 +51,8 @@ struct ShadeUniforms {
     // texture, per axis
     guard_band_x: u32,
     guard_band_y: u32,
-    // How far in physical pixels the enabled borders and the pick's stroke
-    // reach from an edge, at most `NO_EDGE`
+    // How far in physical pixels the enabled borders, the pick's stroke and
+    // the bands reach from an edge, at most `NO_EDGE`
     edge_reach: u32,
 
     // The theme sea as packed 0xAARRGGBB, or 0 to keep each water
@@ -72,7 +72,9 @@ struct ShadeUniforms {
     // Width in physical pixels of the paper stroke inside the ink
     pick_paper_radius: u32,
     enable_region_borders: u32,
-    _pad0: u32,
+    // How far in physical pixels the band of a banded location reaches from
+    // the edge, or 0 when no location has one
+    band_radius: u32,
 }
 
 @group(0) @binding(0) var resolved_texture: texture_2d<u32>;
@@ -108,6 +110,7 @@ const STATE_IMPASSABLE = 64u; // Bit 6: location is impassable terrain, which no
 const STATE_UNOWNED = 128u; // Bit 7: location is land that no country owns
 const STATE_LAKE = 256u; // Bit 8: location is a lake, which has no coast
 const STATE_PICKED = 512u; // Bit 9: location is in the pick, which a double stroke outlines
+const STATE_BANDED = 1024u; // Bit 10: the secondary color is a band inside the frontier, not stripes
 // The high bits number the region of a location, or are 0 without one
 const REGION_SHIFT = 16u;
 
@@ -375,7 +378,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     let primary_color = location.primary_color;
     let secondary_color = location.secondary_color;
-    let has_stripes = primary_color != secondary_color && secondary_color != 0u;
+    let is_banded = (state_flags & STATE_BANDED) != 0u;
+    let has_stripes = !is_banded && primary_color != secondary_color && secondary_color != 0u;
 
     let stripe_blend = stripe_blend_factor(vec2<f32>(safe));
     let in_secondary_zone = has_stripes && stripe_blend > 0.5;
@@ -388,8 +392,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let draws_location_borders = uniforms.enable_location_borders != 0u
         && (state_flags & STATE_NO_LOCATION_BORDERS) == 0u;
     let guard_band = vec2<u32>(uniforms.guard_band_x, uniforms.guard_band_y);
-    let draws_owner = draws_edges && center_terrain == TERRAIN_LAND;
-    let edges = edges_around(vec2<i32>(safe + guard_band), draws_owner);
+    // A band says who the overlord is, so it stays when owner borders are hidden
+    let needs_owner = (draws_edges || is_banded) && center_terrain == TERRAIN_LAND;
+    let edges = edges_around(vec2<i32>(safe + guard_band), needs_owner);
+    let in_band = is_banded && min(edges.owner, edges.coast) <= uniforms.band_radius;
+    let owner = select(FAR, edges.owner, draws_edges);
     let coast = select(FAR, edges.coast, draws_edges);
     // In the secondary stripe zone, an edge between locations with the same
     // stripe color is not a location border
@@ -411,6 +418,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (has_stripes) {
         fill_rgb = create_stripe_pattern(primary_color, secondary_color, stripe_blend).rgb;
     }
+    if (in_band) {
+        fill_rgb = unpack_color(secondary_color);
+    }
     let is_sea_or_lake = center_terrain == TERRAIN_WATER || center_terrain == TERRAIN_LAKE;
     let is_plain_water = is_sea_or_lake && primary_color == uniforms.water_color;
     if (is_plain_water && uniforms.sea_color != 0u) {
@@ -431,7 +441,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // The branches only pick the edge. The color work comes after them, one
     // trip through Oklab for each step that applies.
     let is_water = center_terrain == TERRAIN_WATER;
-    let owner_line = edges.owner <= owner_r;
+    let owner_line = owner <= owner_r;
     let edge_scale = select(1.0, DIMMED_EDGE_SCALE, is_dimmed);
     let edge_strength = uniforms.edge_strength * edge_scale;
     let inner_edge = select(LOCATION_BORDER_DARKEN, REGION_BORDER_DARKEN, region_border)
@@ -469,7 +479,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         tone = TONE_LINE;
         delta = -(OWNER_BORDER_DARKEN * edge_strength);
         toned = true;
-    } else if (min(edges.owner, coast) <= owner_r + glow_r) {
+    } else if (!in_band && min(owner, coast) <= owner_r + glow_r) {
         tone = TONE_RIM;
         delta = rim;
         toned = true;
