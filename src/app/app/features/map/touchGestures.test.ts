@@ -11,8 +11,8 @@ const ACTIONS = {
 };
 
 /**
- * A step is `<action> <finger> <x>`, with the time of the press for a second
- * press of a finger. A gesture is `<kind> <x>`, with the scale of a move.
+ * A step is `<action> <finger> <x>`, and its time if that is not 0. A hold has
+ * the time of its press. A gesture is `<kind> <x>`, with the scale of a move.
  */
 it.each([
   {
@@ -39,6 +39,11 @@ it.each([
     name: "the hold of a tap comes during the next press",
     steps: ["down 1 100", "up 1 100", "down 1 200 300", "hold 1 100", "hold 1 200 300"],
     gestures: ["grab 100", "tap 100", "grab 200", "hold 200"],
+  },
+  {
+    name: "a long press whose lift comes before its hold",
+    steps: ["down 1 100", "up 1 100 800", "hold 1 100"],
+    gestures: ["grab 100", "hold 100"],
   },
   {
     name: "a pinch goes on as a pan with the finger that stays",

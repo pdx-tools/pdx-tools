@@ -15,6 +15,9 @@ const SharedCanvasAtomicIndex = {
 type SharedCanvasAtomicIndex =
   (typeof SharedCanvasAtomicIndex)[keyof typeof SharedCanvasAtomicIndex];
 
+/** The time of a long press on Android and iOS, in milliseconds */
+export const HOLD_MS = 500;
+
 export const SharedCanvasEventType = {
   Pointer: 1,
   Keyboard: 2,

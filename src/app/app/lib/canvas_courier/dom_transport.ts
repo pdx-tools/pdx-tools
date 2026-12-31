@@ -1,5 +1,5 @@
 import type { CanvasCourierDomSurface } from "./types";
-import { SharedCanvasEventAction, createSharedCanvasInputQueue } from "./ring_buffer";
+import { HOLD_MS, SharedCanvasEventAction, createSharedCanvasInputQueue } from "./ring_buffer";
 import type { CanvasSize, SharedCanvasInputConfig, SharedCanvasInputQueue } from "./ring_buffer";
 
 // Cached feature detection - Safari does not support devicePixelContentBoxSize.
@@ -7,9 +7,6 @@ import type { CanvasSize, SharedCanvasInputConfig, SharedCanvasInputQueue } from
 const SUPPORTS_DEVICE_PIXEL_CONTENT_BOX =
   typeof ResizeObserverEntry !== "undefined" &&
   "devicePixelContentBoxSize" in ResizeObserverEntry.prototype;
-
-/** The time of a long press on Android and iOS, in milliseconds */
-const HOLD_MS = 500;
 
 /** The last part of a long press, in which moves that waited for a busy page arrive */
 const SETTLE_MS = 100;

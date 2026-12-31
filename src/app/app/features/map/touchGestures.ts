@@ -1,4 +1,4 @@
-import { SharedCanvasEventAction } from "@/lib/canvas_courier";
+import { HOLD_MS, SharedCanvasEventAction } from "@/lib/canvas_courier";
 import type { SharedCanvasDecodedEvent, SharedCanvasEventType } from "@/lib/canvas_courier";
 
 type Point = { x: number; y: number };
@@ -10,7 +10,7 @@ type PointerInput = Pick<
 /** What the fingers on the map do, at a point in CSS pixels of the canvas */
 export type TouchGesture = { at: Point } & (
   | { kind: "tap" }
-  /** One finger stayed down in its place. It is still down. */
+  /** One finger stayed down in its place. It can have lifted since. */
   | { kind: "hold" }
   /** The fingers take hold of the map anew, at the middle between them. */
   | { kind: "grab" }
@@ -72,7 +72,9 @@ export class TouchGestures {
     this.fingers.delete(pointerId);
     this.press = null;
     if (press !== null) {
-      return action === SharedCanvasEventAction.Up ? { kind: "tap", at: middle } : null;
+      if (action !== SharedCanvasEventAction.Up) return null;
+      // A busy page can report the lift of a long press before its hold.
+      return { kind: timestamp - press.timestamp < HOLD_MS ? "tap" : "hold", at: middle };
     }
     return this.fingers.size > 0 && this.grabSpread !== null ? this.grab() : null;
   }
