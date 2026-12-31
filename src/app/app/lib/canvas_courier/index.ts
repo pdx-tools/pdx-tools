@@ -10,6 +10,7 @@ export { WebKeyCode } from "./key_codes.generated";
 export {
   SharedCanvasInputReader,
   SharedCanvasEventType,
+  HOLD_MS,
   SharedCanvasEventAction,
   SharedCanvasPointerKind,
   SharedCanvasWheelDeltaMode,

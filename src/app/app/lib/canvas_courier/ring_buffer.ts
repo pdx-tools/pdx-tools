@@ -15,6 +15,9 @@ const SharedCanvasAtomicIndex = {
 type SharedCanvasAtomicIndex =
   (typeof SharedCanvasAtomicIndex)[keyof typeof SharedCanvasAtomicIndex];
 
+/** The time of a long press on Android and iOS, in milliseconds */
+export const HOLD_MS = 500;
+
 export const SharedCanvasEventType = {
   Pointer: 1,
   Keyboard: 2,
@@ -39,6 +42,11 @@ export const SharedCanvasEventAction = {
   Resize: 8,
   Hidden: 9,
   Visible: 10,
+  /**
+   * The time of a long press is over since the `Down` of a finger, whose event
+   * this repeats. The finger can have moved or lifted since.
+   */
+  Hold: 11,
 } as const;
 
 export type SharedCanvasEventAction =
@@ -106,7 +114,8 @@ interface SharedCanvasPointerEvent {
     | typeof SharedCanvasEventAction.Down
     | typeof SharedCanvasEventAction.Up
     | typeof SharedCanvasEventAction.Move
-    | typeof SharedCanvasEventAction.Leave;
+    | typeof SharedCanvasEventAction.Leave
+    | typeof SharedCanvasEventAction.Hold;
   modifiers: number;
   pointerKind: SharedCanvasPointerKind;
   pointerId: number;

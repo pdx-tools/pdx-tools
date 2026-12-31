@@ -1,4 +1,4 @@
-import { SharedCanvasEventAction } from "@/lib/canvas_courier";
+import { HOLD_MS, SharedCanvasEventAction } from "@/lib/canvas_courier";
 import type { SharedCanvasDecodedEvent, SharedCanvasEventType } from "@/lib/canvas_courier";
 
 type Point = { x: number; y: number };
@@ -10,7 +10,7 @@ type PointerInput = Pick<
 /** What the fingers on the map do, at a point in CSS pixels of the canvas */
 export type TouchGesture = { at: Point } & (
   | { kind: "tap" }
-  /** One finger stayed down in its place. It is still down. */
+  /** One finger stayed down in its place. It can have lifted since. */
   | { kind: "hold" }
   /** The fingers take hold of the map anew, at the middle between them. */
   | { kind: "grab" }
@@ -24,9 +24,6 @@ export type TouchGesture = { at: Point } & (
 /** A finger rolls by a few pixels in a tap. Android allows 8 and iOS 10. */
 const TAP_SLIP = 10;
 
-/** The time of a long press on Android and iOS, in milliseconds */
-const HOLD_MS = 500;
-
 /**
  * Tells what the fingers on the map do. The map follows from the first pixel,
  * so a tap that slips moves it too, and picks what is then under the finger.
@@ -36,23 +33,16 @@ const HOLD_MS = 500;
  */
 export class TouchGestures {
   private fingers = new Map<number, Point>();
-  /**
-   * The only finger so far, until it moves away. `timestamp` is when it came
-   * down, and `since` when that was known here.
-   */
-  private press: { at: Point; timestamp: number; since: number; isHeld: boolean } | null = null;
+  /** The only finger so far and when it came down, until it moves away or is a hold */
+  private press: { at: Point; timestamp: number } | null = null;
   /** The distance between the fingers at the last grab, or null after a hold, which moves nothing. */
   private grabSpread: number | null = null;
 
-  /**
-   * `now` must come from the clock that `held` gets. A busy page reports a lift
-   * late, so a hold can come before the tap that it was. The tap still follows.
-   */
-  handle({ action, pointerId, x, y, timestamp }: PointerInput, now: number): TouchGesture | null {
+  handle({ action, pointerId, x, y, timestamp }: PointerInput): TouchGesture | null {
     const at = { x, y };
     if (action === SharedCanvasEventAction.Down) {
       this.fingers.set(pointerId, at);
-      this.press = this.fingers.size === 1 ? { at, timestamp, since: now, isHeld: false } : null;
+      this.press = this.fingers.size === 1 ? { at, timestamp } : null;
       return this.grab();
     }
 
@@ -60,6 +50,14 @@ export class TouchGestures {
     if (!this.fingers.has(pointerId)) return null;
 
     const { press } = this;
+    if (action === SharedCanvasEventAction.Hold) {
+      // The hold of an earlier press can come during a later one.
+      if (press?.timestamp !== timestamp) return null;
+      this.press = null;
+      this.grabSpread = null;
+      return { kind: "hold", at: this.measure().middle };
+    }
+
     if (action === SharedCanvasEventAction.Move) {
       this.fingers.set(pointerId, at);
       if (press !== null && Math.hypot(x - press.at.x, y - press.at.y) > TAP_SLIP) {
@@ -74,21 +72,11 @@ export class TouchGestures {
     this.fingers.delete(pointerId);
     this.press = null;
     if (press !== null) {
-      const isTap =
-        action === SharedCanvasEventAction.Up &&
-        (!press.isHeld || timestamp - press.timestamp < HOLD_MS);
-      return isTap ? { kind: "tap", at: middle } : null;
+      if (action !== SharedCanvasEventAction.Up) return null;
+      // A busy page can report the lift of a long press before its hold.
+      return { kind: timestamp - press.timestamp < HOLD_MS ? "tap" : "hold", at: middle };
     }
     return this.fingers.size > 0 && this.grabSpread !== null ? this.grab() : null;
-  }
-
-  /** The hold that is due by `now`, once */
-  held(now: number): TouchGesture | null {
-    const { press } = this;
-    if (press === null || press.isHeld || now - press.since < HOLD_MS) return null;
-    press.isHeld = true;
-    this.grabSpread = null;
-    return { kind: "hold", at: this.measure().middle };
   }
 
   clear() {
