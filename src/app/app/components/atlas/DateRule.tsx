@@ -1,5 +1,5 @@
 import type React from "react";
-import { addDays, formatIsoDate } from "@/features/timeline/date";
+import { addDays, formatIsoDate } from "@/lib/gameDate";
 import type { DateComponents, TimelineController } from "@/features/timeline/controller";
 import { TimelineReadout } from "@/features/timeline/TimelineReadout";
 import { TimelineScrubber } from "@/features/timeline/TimelineScrubber";

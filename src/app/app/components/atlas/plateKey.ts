@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent } from "react";
 import type { RefObject } from "react";
 import { isTypingTarget } from "@/features/timeline/controller";
+import { useWindowListener } from "@/hooks/useWindowListener";
 
 /**
  * Whether a key press is free for a plate control's shortcut: it is not typed
@@ -17,11 +17,7 @@ export function usePlateKey(
   control: RefObject<Element | null>,
   onKey: (event: KeyboardEvent) => void,
 ) {
-  const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+  useWindowListener("keydown", (event) => {
     if (isPlateKey(event, control.current)) onKey(event);
   });
-  useEffect(() => {
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 }

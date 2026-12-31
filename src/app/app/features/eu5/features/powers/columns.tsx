@@ -1,5 +1,5 @@
 import { powerColumn } from "../../panel";
-import type { Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import type { Tables } from "../../tables";
 import type { Power } from "./figures";
 
@@ -21,7 +21,7 @@ export const pointsColumn = (w: Step): Column<Power> => ({
 export const incomeColumn = (w: Step): Column<Power> => ({
   key: "income",
   head: "Income",
-  form: "ducats",
+  form: "amount",
   w,
   value: (r) => r.income,
   sum: "add",

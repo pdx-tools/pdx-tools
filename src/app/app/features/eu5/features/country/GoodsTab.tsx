@@ -1,18 +1,11 @@
 import { useMemo } from "react";
 import { BreakdownHistory } from "../../history/BreakdownHistory";
-import {
-  Columns,
-  CountryFlag,
-  DataTable,
-  goodColumn,
-  MarketName,
-  Quiet,
-  Say,
-  Section,
-  useSet,
-  Waiting,
-} from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns, Say, Section, Waiting } from "@/components/panel/Panel";
+import { Quiet } from "@/components/panel/names";
+import { useSet } from "@/components/panel/set";
+import { CountryFlag, goodColumn, MarketName } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { marketsByCenter, NONE, sumBy, useTables } from "../../tables";
 import type { CountryTab } from "./CountryPanel";
 import { buildingKinds, goodsOf } from "./figures";
@@ -51,7 +44,7 @@ function Goods({ world: { trade }, row }: CountryTab) {
       {
         key: "output",
         head: "Output",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: (good) => good.output,
         sum: "add",

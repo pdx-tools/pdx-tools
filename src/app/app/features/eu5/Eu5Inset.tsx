@@ -1,25 +1,15 @@
 import { useMapHistory } from "./history/context";
 import { useCallback } from "react";
 import type React from "react";
-import { cx } from "class-variance-authority";
 import { Inset } from "@/components/atlas/Inset";
-import { atlasTextButton } from "@/components/atlas/buttons";
+import { PanelBody } from "@/features/engine/PanelBody";
 import { MAP_MODES } from "./plate/modeConfig";
 import { ErrorCatcher } from "@/features/errors";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import {
-  FilterLine,
-  FilterName,
-  Panel,
-  PanelMapProvider,
-  PanelProvider,
-  PanelWaiting,
-  setActions,
-  usePanelMap,
-  usePanelNav,
-  useScrollPlace,
-} from "./panel";
-import { usePanelSet } from "./panel/set";
+import { Panel } from "@/components/panel/Panel";
+import { usePanelNav } from "@/components/panel/nav";
+import { setActions } from "@/components/panel/set";
+import { FilterLine, FilterName, PanelWaiting, usePanelMap } from "./panel";
 import { useTables } from "./tables";
 import {
   useEu5Engine,
@@ -52,16 +42,6 @@ import { GoodPanel, MarketPanel, MarketsPanel, RgoPanel } from "./features/trade
  * name heads the panel.
  */
 export function Eu5Inset() {
-  return (
-    <PanelProvider>
-      <PanelMapProvider>
-        <Eu5InsetFrame />
-      </PanelMapProvider>
-    </PanelProvider>
-  );
-}
-
-function Eu5InsetFrame() {
   const open = useEu5InsetOpen();
   const setOpen = useSetEu5InsetOpen();
   const picks = useEu5InsetPicks();
@@ -76,6 +56,7 @@ function Eu5InsetFrame() {
   const lens = MAP_MODES[mapMode].label;
   const subject = preview ? null : selectionName(selection);
   const { picked } = nav;
+  const map = usePanelMap();
 
   const focus = preview ? undefined : selection?.focusedLocationDisplayName;
 
@@ -108,18 +89,15 @@ function Eu5InsetFrame() {
   ];
   // A good stands under its market, also when a cell of the prices opened it.
   const within = nav.path.at(-1)?.within;
-  const before = nav.path.at(-2)?.target;
+  const before = nav.path.at(-2)?.subject;
   const isUnderMarket = before
-    ? before.kind === "market" && before.row === within?.target.row
-    : picked?.kind === "market" &&
-      within?.land?.kind === "market" &&
-      picked.market.key === within.land.marketId;
+    ? before.kind === "market" && before.row === within?.subject.row
+    : picked?.kind === "market" && map?.rowOf(picked)?.row === within?.subject.row;
   if (within && !isUnderMarket)
     path.splice(-1, 0, {
       label: within.name,
       onOpen: () => nav.popTo(nav.path.length - 1, within),
     });
-  const narrowed = usePanelSet((set) => set.narrowed !== null);
   const above = path.slice(0, -1);
   const atRoot = above.length === 0;
   // The players are the default scope of a group's save, so a step back from
@@ -150,8 +128,8 @@ function Eu5InsetFrame() {
           </ErrorCatcher>
         ) : undefined
       }
-      // The first Esc clears what a drag narrowed, and the next one steps back.
-      onBack={narrowed ? () => setActions.clear() : atRoot || onPlayers ? undefined : back}
+      onBack={atRoot || onPlayers ? undefined : back}
+      onEscape={() => setActions.clear()}
       onSheetHeight={setSheetHeight}
     >
       {open ? <InsetBody subject={subject} /> : null}
@@ -167,40 +145,16 @@ function selectionName(selection: ReturnType<typeof useEu5SelectionState>): stri
 
 function InsetBody({ subject }: { subject: string | null }) {
   const isPreview = !!useMapHistory()?.preview;
-  const { pageKey } = usePanelNav();
-  const box = useScrollPlace<HTMLDivElement>();
   // Every figure is the save's, so off its date the panel is gray.
   const isStale = !useEu5TimelineLive() && !isPreview;
   return (
-    <div
-      ref={box}
-      className={cx(
-        "min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-1",
-        isStale && "grayscale",
+    <PanelBody isStale={isStale}>
+      {isPreview ? (
+        <p className="p-4 text-sm text-ink-2">Charts appear once you pause.</p>
+      ) : (
+        <Page subject={subject} />
       )}
-      data-ink={isStale ? "stale" : undefined}
-    >
-      {/* It stays while pages come and go, so that its height tells of each. */}
-      <div>
-        {isPreview ? (
-          <p className="p-4 text-sm text-ink-2">Charts appear once you pause.</p>
-        ) : (
-          <ErrorCatcher
-            key={pageKey}
-            fallback={({ resetError }) => (
-              <p className="p-4 text-[13px] text-ink-2">
-                Could not show this panel.{" "}
-                <button type="button" className={atlasTextButton} onClick={resetError}>
-                  Try again
-                </button>
-              </p>
-            )}
-          >
-            <Page subject={subject} />
-          </ErrorCatcher>
-        )}
-      </div>
-    </div>
+    </PanelBody>
   );
 }
 
@@ -233,17 +187,17 @@ function Page({ subject }: { subject: string | null }) {
     return <ModePanel />;
   }
   if (!map) return <PanelWaiting name={opened?.name ?? subject ?? ""} />;
-  const target = opened?.target ?? (picked && map.page(picked));
-  switch (target?.kind) {
+  const shown = opened?.subject ?? (picked && map.rowOf(picked));
+  switch (shown?.kind) {
     case "country":
-      return <CountryPanel row={target.row} />;
+      return <CountryPanel row={shown.row} />;
     case "location":
-      return <LocationPanel row={target.row} />;
+      return <LocationPanel row={shown.row} />;
     case "market":
-      return <MarketPanel row={target.row} />;
+      return <MarketPanel row={shown.row} />;
     case "good":
-      return <GoodPanel good={target.row} market={target.market} />;
-    case undefined:
+      return <GoodPanel good={shown.row} market={opened?.within?.subject.row} />;
+    default:
       return <Panel name={subject ?? ""} scope="Nobody owns this land or lives on it." />;
   }
 }

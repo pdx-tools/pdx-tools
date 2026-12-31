@@ -1,5 +1,5 @@
 import type { MapMode } from "@/wasm/wasm_eu5";
-import type { Form } from "../panel/forms";
+import type { Form } from "@/components/panel/forms";
 
 export type ModeConfig = {
   label: string;
@@ -14,8 +14,8 @@ export const MAP_MODES = {
   development: { label: "Development", form: "amount" },
   control: { label: "Control", form: "percent" },
   stateEfficacy: { label: "Effective Development", form: "amount" },
-  wealth: { label: "Wealth", form: "ducats" },
-  unrealizedTaxBase: { label: "Tax Base Gap", form: "ducats" },
+  wealth: { label: "Wealth", form: "amount" },
+  unrealizedTaxBase: { label: "Tax Base Gap", form: "amount" },
   population: { label: "Population", form: "people" },
   populationGrowth: { label: "Population Growth", form: "rate" },
   buildingLevels: { label: "Building Levels", form: "count" },

@@ -323,15 +323,26 @@ function face() {
   };
 }
 
-it("draws the names again in the face once it loads", async () => {
+it("draws the names again in the face once it loads, and does not ask for it before", async () => {
+  const fonts = new Set<string>();
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class extends FakeCanvas {
+      override fillText() {
+        fonts.add(this.font);
+      }
+    },
+  );
   const load = face();
   const { layer, loads } = open();
   layer.draw(view(0));
   expect(loads()).toBe(1);
+  expect([...fonts].join()).not.toContain("Sofia Sans");
   await load();
   now = 1000;
   layer.draw(view(0));
   expect(loads()).toBe(2);
+  expect([...fonts].join()).toContain("Sofia Sans");
 });
 
 it("never shows a name in the letters of a picture drawn over its last one", async () => {

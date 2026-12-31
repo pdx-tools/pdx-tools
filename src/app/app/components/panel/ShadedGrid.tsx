@@ -13,7 +13,7 @@ import { isAdding, useAdd, useKept } from "./nav";
 import type { Modifiers } from "./nav";
 import { fullTone } from "./scale";
 import { ShowAll } from "./ShowAll";
-import { setActions, SUBJECTS, useLitRow, useNarrowed } from "./set";
+import { PLURALS, setActions, useLitRow, useNarrowed } from "./set";
 import type { Narrowed, SubjectKind } from "./set";
 
 export interface Head {
@@ -165,7 +165,8 @@ export function ShadedGrid<R extends Head, C extends Head>({
   // The row too, for rows that are no subject, whose light is the grid's own.
   const [at, setAt] = useState<{ row: number; col: number | null } | null>(null);
   const [span, setSpan] = useState<Narrowed | null>(null);
-  const [byTouch, setByTouch] = useState(false);
+  // What lit a cell last. Esc lets go of one that the keys went to; the pointer lights by chance.
+  const [readBy, setReadBy] = useState<"key" | "mouse" | "touch">("key");
   const [open, setOpen] = useKept(`${title} grid: open`, false);
   // Where the pointer went down and the row that it is over, until it is let go or Esc gives the drag up
   const down = useRef<
@@ -220,7 +221,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
     v === null || printed(v) === "" ? undefined : toneStyle(tone(v), most);
 
   const shown = span ?? narrowed;
-  const noun = subject ? SUBJECTS[subject] : title.toLowerCase();
+  const noun = subject ? PLURALS[subject] : title.toLowerCase();
   const drawn = open ? rows : rows.slice(0, top);
   const litRow =
     subject === undefined ? (at?.row ?? -1) : rows.findIndex((row) => row.row === litSubject);
@@ -289,7 +290,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
       const at = down.current;
       down.current = null;
       if (!at) return;
-      setByTouch(at.type === "touch");
+      setReadBy(at.type === "touch" ? "touch" : "mouse");
       if (at.type === "touch") light(at.row, at.col);
       else press(at, at.row, at.col);
     },
@@ -303,6 +304,10 @@ export function ShadedGrid<R extends Head, C extends Head>({
       down.current = null;
       return setSpan(null);
     }
+    if (event.key === "Escape" && litRow >= 0 && readBy === "key") {
+      event.preventDefault();
+      return light(null);
+    }
     if (event.key === "Enter") {
       event.preventDefault();
       if (span) keep(span);
@@ -312,7 +317,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
     const way = WAY[event.key];
     if (!way) return;
     event.preventDefault();
-    setByTouch(false);
+    setReadBy("key");
     const lines = visibleRows(root.current);
     const columns = visibleCols(root.current);
     const step = (list: number[], from: number, by: number) =>
@@ -412,7 +417,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
         onPointerMove={(event) => {
           drag.onPointerMove(event);
           if (down.current || event.pointerType === "touch") return;
-          setByTouch(false);
+          setReadBy("mouse");
           const place = placeAt(event.clientX, event.clientY);
           light(place?.row ?? null, place?.col);
         }}
@@ -608,7 +613,7 @@ export function ShadedGrid<R extends Head, C extends Head>({
             </>
           }
           hint={subject ? "Drag over rows to filter" : ""}
-          onOpen={byTouch && canOpen ? () => openAt(litRow, litCol) : undefined}
+          onOpen={readBy === "touch" && canOpen ? () => openAt(litRow, litCol) : undefined}
           onClear={narrowed && !span ? () => setActions.clear() : undefined}
         />
       </div>

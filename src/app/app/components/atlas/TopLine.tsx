@@ -83,7 +83,7 @@ export function TopLine({
     <div className={line}>
       {/* The outer rule takes the margin's last 5px, which only a finger's targets need. */}
       <div className="flex h-[calc(var(--plate-mt)-5px)] items-center gap-2 px-(--plate-m) pointer-coarse:h-(--plate-mt)">
-        <div className="flex min-w-16 shrink-[99]">{save}</div>
+        <div className="flex min-w-16 shrink-[99] @min-[960px]/top:min-w-28">{save}</div>
         {search}
         <Divider />
         {lens}

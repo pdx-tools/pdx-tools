@@ -11,7 +11,7 @@ import {
   formatLongDate,
   startOfYear,
   yearOf,
-} from "@/features/timeline/date";
+} from "@/lib/gameDate";
 import { figure, NOT_RECORDED, tick } from "./forms";
 import type { Form } from "./forms";
 import { nameWidth, usePlace } from "./MarkPlot";
@@ -279,6 +279,11 @@ function Plot({
     setPoint(nearest((event.clientX - box.left) / box.width));
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && point !== null) {
+      event.preventDefault();
+      setPoint(null);
+      return;
+    }
     const from = point ?? at.length - 1;
     const next = {
       ArrowLeft: Math.max(0, from - 1),

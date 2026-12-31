@@ -3,13 +3,13 @@ import { cx } from "class-variance-authority";
 import { sectionLabel } from "@/components/game/SectionTitle";
 import { SavePreviewUnderlay } from "@/components/SavePreviewUnderlay";
 import type { LoadProgress } from "@/features/engine/gameSession";
-import styles from "./Eu5Loading.module.css";
+import styles from "./SaveLoading.module.css";
 
 const STAGE_DISCLOSURE_MS = 2500;
 
 export const LOADING_DISSOLVE_MS = 220;
 
-type Eu5LoadingProps = {
+type SaveLoadingProps = {
   loading: LoadProgress | null;
   filename: string;
   done: boolean;
@@ -17,7 +17,7 @@ type Eu5LoadingProps = {
   preview?: string;
 };
 
-export function Eu5Loading({ loading, filename, done, preview }: Eu5LoadingProps) {
+export function SaveLoading({ loading, filename, done, preview }: SaveLoadingProps) {
   const [visible, setVisible] = useState(!done);
 
   if (!done && !visible) setVisible(true);
@@ -30,11 +30,11 @@ export function Eu5Loading({ loading, filename, done, preview }: Eu5LoadingProps
   }, [visible, done]);
 
   return visible ? (
-    <Eu5LoadingContent loading={loading} filename={filename} done={done} preview={preview} />
+    <LoadingContent loading={loading} filename={filename} done={done} preview={preview} />
   ) : null;
 }
 
-function Eu5LoadingContent({ loading, filename, done, preview }: Eu5LoadingProps) {
+function LoadingContent({ loading, filename, done, preview }: SaveLoadingProps) {
   const { percent, stage } = useLatchedLoading(loading);
   const slow = useSlowParse(done);
 
@@ -99,7 +99,7 @@ function Eu5LoadingContent({ loading, filename, done, preview }: Eu5LoadingProps
 }
 
 /** Show progress while keeping the current map and panels visible. */
-export function Eu5StepProgress() {
+export function StepProgress() {
   return (
     <div
       role="progressbar"

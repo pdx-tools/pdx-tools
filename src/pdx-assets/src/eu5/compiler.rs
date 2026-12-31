@@ -1,3 +1,4 @@
+use crate::app_bundle::{map_entries, write_zip};
 use crate::asset_compilers::{CompileMode, load_images};
 use crate::images::{
     Color, Geometry, MontageRequest, MontageSizing, OutputFormat, ScaleFilter, WebpQuality,
@@ -8,12 +9,7 @@ use eu5app::game_data::{
     GoodsData, LocalizationsData,
     game_install::{GameFileSource, RawGameData},
 };
-use pdx_map::{
-    BUNDLE_WINDOW_LOG_MAX, TILES_ENTRY, WORLD_METADATA_ENTRY, WorldMetadata, WorldTiles,
-};
-use rawzip::CompressionMethod;
 use rayon::prelude::*;
-use std::io::Write;
 use std::path::Path;
 
 const TRADE_GOODS_ICON_PATH: &str = "game/main_menu/gfx/interface/icons/trade_goods";
@@ -21,9 +17,6 @@ const FLAGS_PER_ATLAS: usize = 128;
 /// Atlases montaged at once. Larger batches gain little speed for the memory of
 /// the extra full-size flags.
 const ATLASES_PER_BATCH: usize = 2;
-/// The app downloads these bundles for each game version, so compress hard: the
-/// map tiles are a third smaller at 19 than at 7, for seconds more compile time.
-const ZSTD_LEVEL: i32 = 19;
 
 struct FileProviderAdapter<P>(P);
 
@@ -129,63 +122,36 @@ where
 
     // Game part: language-agnostic gameplay/lookup data consumed by the game worker.
     let game_path = out_dir.join("game.zip");
-    {
-        let output = std::fs::File::create(&game_path)?;
-        let writer = std::io::BufWriter::new(output);
-        let mut archive = rawzip::ZipArchiveWriter::new(writer);
-
-        write_entry(
-            &mut archive,
-            "location_lookup.bin",
-            &bitcode::encode(&locations),
-        )?;
-        write_entry(
-            &mut archive,
-            "game_data.bin",
-            &bitcode::encode(&GoodsData {
-                goods: raw_game_data.goods,
-            }),
-        )?;
-        write_entry(&mut archive, "topology.bin", &bitcode::encode(&topology))?;
-        archive.finish()?
-    };
+    write_zip(
+        &game_path,
+        &[
+            ("location_lookup.bin", bitcode::encode(&locations)),
+            (
+                "game_data.bin",
+                bitcode::encode(&GoodsData {
+                    goods: raw_game_data.goods,
+                }),
+            ),
+            ("topology.bin", bitcode::encode(&topology)),
+        ],
+    )?;
 
     // English localization part: split out so map workers can ignore it.
     let loc_path = out_dir.join("loc-en.zip");
-    {
-        let output = std::fs::File::create(&loc_path)?;
-        let writer = std::io::BufWriter::new(output);
-        let mut archive = rawzip::ZipArchiveWriter::new(writer);
-        write_entry(
-            &mut archive,
+    write_zip(
+        &loc_path,
+        &[(
             "localizations.bin",
-            &bitcode::encode(&LocalizationsData {
+            bitcode::encode(&LocalizationsData {
                 entries: raw_game_data.localizations,
             }),
-        )?;
-        archive.finish()?
-    };
+        )],
+    )?;
 
     // Map part: the world's location tiles and metadata, consumed by the map
     // worker.
     let map_path = out_dir.join("map.zip");
-    {
-        let output = std::fs::File::create(&map_path)?;
-        let writer = std::io::BufWriter::new(output);
-        let mut archive = rawzip::ZipArchiveWriter::new(writer);
-
-        let max_location_index = textures.world().max_location_index().value();
-        write_entry(
-            &mut archive,
-            WORLD_METADATA_ENTRY,
-            &bitcode::encode(&WorldMetadata::new(max_location_index)),
-        )?;
-
-        let tiles = WorldTiles::from_rows(textures.world().as_rows());
-        write_entry(&mut archive, TILES_ENTRY, &tiles.to_le_bytes())?;
-
-        archive.finish()?
-    };
+    write_zip(&map_path, &map_entries(textures.world()))?;
 
     tracing::info!(
         name: "eu5.bundle.complete",
@@ -285,65 +251,4 @@ where
     );
 
     Ok(())
-}
-
-fn write_entry<W: Write>(
-    archive: &mut rawzip::ZipArchiveWriter<W>,
-    filename: &str,
-    bytes: &[u8],
-) -> Result<()> {
-    let (mut entry, config) = archive
-        .new_file(filename)
-        .compression_method(CompressionMethod::ZSTD)
-        .start()?;
-    let encoder =
-        pdx_zstd::Encoder::with_window_log(&mut entry, ZSTD_LEVEL, BUNDLE_WINDOW_LOG_MAX)?;
-    let mut writer = config.wrap(encoder);
-    writer.write_all(bytes)?;
-
-    let (encoder, out) = writer.finish()?;
-    encoder.finish()?;
-    let uncompressed_size = out.uncompressed_size();
-    let compressed_size = entry.finish(out)?.compressed_size();
-
-    tracing::debug!(
-        name: "eu5.write.complete",
-        file_name = filename,
-        compression_uncompressed_size = uncompressed_size,
-        compression_compressed_size = compressed_size,
-        compression_ratio = ?((compressed_size as f64 / uncompressed_size as f64) * 100.0),
-        "file written"
-    );
-
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Read;
-
-    #[test]
-    fn entries_decode_under_the_window_limit_of_the_app() {
-        // Larger than the window, so the encoder cannot shrink the window to
-        // the size of the data
-        let window = 1usize << BUNDLE_WINDOW_LOG_MAX;
-        let data: Vec<u8> = (0..window + window / 2)
-            .map(|i| (i as u32).wrapping_mul(0x9E37_79B1).to_le_bytes()[3])
-            .collect();
-
-        let mut zip = Vec::new();
-        let mut archive = rawzip::ZipArchiveWriter::new(&mut zip);
-        write_entry(&mut archive, "data.bin", &data).unwrap();
-        archive.finish().unwrap();
-
-        let zip = rawzip::ZipArchive::from_slice(&zip).unwrap();
-        let entry = zip.entries().next().unwrap().unwrap();
-        let entry = zip.get_entry(entry.wayfinder()).unwrap();
-        let mut decoder =
-            pdx_zstd::Decoder::with_window_log_max(entry.data(), BUNDLE_WINDOW_LOG_MAX).unwrap();
-        let mut decoded = Vec::new();
-        decoder.read_to_end(&mut decoded).unwrap();
-        assert!(decoded == data);
-    }
 }

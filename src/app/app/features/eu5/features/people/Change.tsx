@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { DataTable } from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import type { Column } from "@/components/panel/DataTable";
 import { causeRows, CAUSES } from "./causes";
 import type { CauseRow } from "./causes";
 

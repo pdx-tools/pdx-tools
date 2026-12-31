@@ -55,7 +55,7 @@ export default function Eu5SaveRoute() {
 const Eu5SaveNotFound = () => {
   useChosenColorScheme();
   return (
-    <GameThemeProvider theme="eu5">
+    <GameThemeProvider theme="atlas">
       <div className="absolute inset-0 flex items-center justify-center bg-game-page px-6 font-game-ui">
         <div className="w-full max-w-[520px] pb-[8vh]">
           <h2 className="text-[17px] leading-tight font-medium text-game-ink-100">

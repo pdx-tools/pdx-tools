@@ -1,19 +1,17 @@
 import { useCampaign } from "@/features/campaign/CampaignProvider";
-import { CampaignStepper } from "@/features/campaign/CampaignStepper";
+import { CampaignSlot, PendingDates } from "@/features/campaign/CampaignSlot";
 import { useTimelineCampaign } from "@/features/campaign/SaveMarks";
 import { useTimelineKeyboard } from "@/features/timeline/controller";
 import type { TimelineController } from "@/features/timeline/controller";
 import { DateRule } from "@/components/atlas/DateRule";
 import { usePlateLayout } from "@/components/atlas/plateLayout";
-import { atlasTextButton, touchInRow, touchOnLine } from "@/components/atlas/buttons";
-import { useCallback, useRef } from "react";
+import { atlasTextButton } from "@/components/atlas/buttons";
 import { cx } from "class-variance-authority";
 import { focusRing } from "@/components/game/focusRing";
 import { useHistory } from "../history/store";
 import { useMapHistory } from "../history/context";
 import { useSaveAnalysisStatus } from "../history/useSaveAnalysisStatus";
-import { AddSavesButton } from "../plate/AddCampaignSaves";
-import type { AddEu5Saves } from "../plate/AddCampaignSaves";
+import type { AddSaves } from "@/features/campaign/AddSaves";
 import { useEu5MapMode, useEu5SaveDate } from "../store";
 import { isHistoricalMapMode } from "../ui-engine";
 import { SavedDateExport, TimelapseExport } from "./TimelapseExport";
@@ -25,7 +23,7 @@ import { useTimelineController } from "./useTimelineController";
  * reading has nowhere to move, so the rule greys while the date
  * stays in ink.
  */
-export function Eu5DateRule({ addSaves }: { addSaves: AddEu5Saves }) {
+export function Eu5DateRule({ addSaves }: { addSaves: AddSaves }) {
   const navigation = useCampaign();
   const ownership = useTimelineController();
   const history = useMapHistory();
@@ -39,21 +37,9 @@ export function Eu5DateRule({ addSaves }: { addSaves: AddEu5Saves }) {
     history?.enabled ? analysisStatus : undefined,
   );
   useTimelineKeyboard(controller);
-  const pendingDates = navigation?.pending ?? 0;
   // A phone's rule row has room for the stepper, not for adding saves.
   const phone = usePlateLayout() === "phone";
-  const status = pendingDates > 0 || !!history?.error;
-  const stepping = (navigation?.saves.length ?? 0) > 1;
-  const addSlot = !stepping && !phone;
-
-  // The stepper takes the place of a pressed "+ Add saves", and the focus
-  // that fell to the page with the button goes on to it.
-  const addPressed = useRef(false);
-  const stepperList = useCallback((list: HTMLButtonElement | null) => {
-    if (!list || !addPressed.current) return;
-    addPressed.current = false;
-    if (document.activeElement === document.body) list.focus();
-  }, []);
+  const status = (navigation?.pending ?? 0) > 0 || !!history?.error;
 
   return (
     <>
@@ -62,26 +48,12 @@ export function Eu5DateRule({ addSaves }: { addSaves: AddEu5Saves }) {
         controller={shown}
         inert={controller === null}
         campaign={campaign}
-        stepper={
-          stepping ? (
-            <CampaignStepper
-              long={!phone && !status}
-              buttonClass={phone ? touchInRow : touchOnLine}
-              listRef={stepperList}
-            />
-          ) : addSlot ? (
-            <AddSavesButton saves={addSaves} onPress={() => (addPressed.current = true)} />
-          ) : null
-        }
+        stepper={<CampaignSlot saves={addSaves} canAdd={!phone} hasStatus={status} />}
         controls={controller !== null && <PlaybackExtras controller={controller} />}
         status={
           status && (
             <>
-              {pendingDates > 0 && (
-                <span role="status" className="ml-2 truncate text-xs text-ink-2">
-                  Reading {pendingDates} dates…
-                </span>
-              )}
+              <PendingDates />
               {history?.error && (
                 <span
                   role="status"

@@ -4,12 +4,13 @@ import { useLayoutEffect, useSyncExternalStore } from "react";
  * The site's one theme owner. `data-theme` on `<html>` holds the scheme the
  * page shows, and every surface reads it: Tailwind's `dark:` variant, the
  * atlas tokens, the charts and the map. The site follows the system, also when
- * it changes. Only an open EU5 save lets the reader choose, and the choice in
- * `localStorage` holds for EU5 saves alone.
+ * it changes. Only a save open on an atlas plate lets the reader choose, and the
+ * choice in `localStorage` holds for those saves alone.
  */
 export type ColorScheme = "light" | "dark";
 export type ColorSchemeChoice = ColorScheme | "system";
 
+/** Named after the first game on the plate; readers have a choice stored under it. */
 const STORAGE_KEY = "eu5-theme";
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
@@ -47,7 +48,7 @@ function readChoice(): ColorSchemeChoice {
 
 const listeners = new Set<() => void>();
 
-/** Whether an EU5 save is open */
+/** Whether a save is open on a plate */
 let isChosen = false;
 
 function show() {

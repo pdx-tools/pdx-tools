@@ -1,5 +1,7 @@
 import { useMemo } from "react";
-import { NameLink, Panel, useOpen } from "../../panel";
+import { Panel } from "@/components/panel/Panel";
+import { NameLink } from "@/components/panel/names";
+import { useOpen } from "../../panel";
 import { LOCATION_RANKS, NONE, rankOf, useTables } from "../../tables";
 import { ownLevels, placeAt, placesOf } from "../country/figures";
 import type { Place } from "../country/figures";
@@ -85,7 +87,7 @@ function Location({ world, row }: { world: World; row: number }) {
         {
           label: "tax base",
           value: place.taxBase,
-          form: "ducats",
+          form: "amount",
           rank: rank(({ taxBase }) => taxBase),
         },
       ]}

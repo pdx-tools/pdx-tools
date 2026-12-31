@@ -1,20 +1,19 @@
 import { useMemo } from "react";
 import { BreakdownHistory } from "../../history/BreakdownHistory";
 import { ModeHistory } from "../../history/ModeHistory";
+import { DataTable } from "@/components/panel/DataTable";
+import { Panel } from "@/components/panel/Panel";
+import { useNarrowed, useSet } from "@/components/panel/set";
 import {
   countryColumn,
-  DataTable,
   ofSubjects,
-  Panel,
   PanelWaiting,
   PEOPLE_FLOOR,
   countsOf,
   shareHead,
   SMALL,
-  useNarrowed,
-  useSet,
 } from "../../panel";
-import type { Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { byCountry, useScope, useTables, worldBehind } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import { Locations } from "./LandPanel";

@@ -1,9 +1,14 @@
 import { useDeferredValue, useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { CountryDimension, GoodRef, ReligionRef } from "@/wasm/wasm_eu5";
 import { Eu5Icon } from "../components/icons/Eu5Icon";
-import { Multiples, Say, Section, Swatch, useKept, useOpen } from "../panel";
-import type { Form, SmallChart } from "../panel";
+import { Say, Section } from "@/components/panel/Panel";
+import { Multiples } from "@/components/panel/Series";
+import { Swatch } from "@/components/panel/names";
+import { useKept } from "@/components/panel/nav";
+import { useOpen } from "../panel";
+import type { SmallChart } from "@/components/panel/Series";
+import type { Form } from "@/components/panel/forms";
 import type { Tables } from "../tables";
 import { CampaignBoundary } from "./CampaignBoundary";
 import { HistoryCsvButton } from "./csv";

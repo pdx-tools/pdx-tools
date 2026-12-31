@@ -1,4 +1,4 @@
-import { formatLongDate } from "@/features/timeline/date";
+import { formatLongDate } from "@/lib/gameDate";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import type { CampaignSave, LocalSaveProblem, OpenFailure } from "./types";
 

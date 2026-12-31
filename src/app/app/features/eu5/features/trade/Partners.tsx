@@ -1,6 +1,8 @@
 import { useMemo } from "react";
-import { DataTable, goodText, marketColumn, Waiting } from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Waiting } from "@/components/panel/Panel";
+import { goodText, marketColumn } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { useTables } from "../../tables";
 import type { TradeModel } from "./figures";
 import { goodFlows, partnersOf } from "./flows";
@@ -38,7 +40,7 @@ export function TradesWith({
       {
         key: "exports",
         head: "Exports",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: ({ exports }) => exports,
         sum: "add",
@@ -54,7 +56,7 @@ export function TradesWith({
       {
         key: "imports",
         head: "Imports",
-        form: "ducats",
+        form: "amount",
         w: 1,
         value: ({ imports }) => imports,
         sum: "add",

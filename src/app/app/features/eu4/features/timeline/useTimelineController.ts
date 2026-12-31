@@ -8,7 +8,7 @@ import {
   useEu4TimelinePlayback,
   useEu4TimelineRequestedDay,
 } from "../../store";
-import { addDays, daysBetween } from "@/features/timeline/date";
+import { addDays, daysBetween } from "@/lib/gameDate";
 import { useScrub } from "@/features/timeline/controller";
 import type { TimelineController } from "@/features/timeline/controller";
 

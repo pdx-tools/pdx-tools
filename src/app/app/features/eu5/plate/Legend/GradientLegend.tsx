@@ -1,7 +1,7 @@
 import type { GradientConfig } from "@/wasm/wasm_eu5";
 import { RampLegend } from "@/components/atlas/TopLine";
-import { figure, tick } from "../../panel/forms";
-import type { Form } from "../../panel/forms";
+import { figure, tick } from "@/components/panel/forms";
+import type { Form } from "@/components/panel/forms";
 import { useEu5PaletteGradients } from "../../store";
 
 export function GradientLegend({ form, gradient }: { form: Form; gradient: GradientConfig }) {

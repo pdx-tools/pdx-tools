@@ -3,11 +3,11 @@ import { formatInt } from "@/lib/format";
 import { useEu5HomeCountry, useEu5Players, useEu5PlaythroughName } from "../store";
 import { showsWorld } from "../tables";
 import type { Scope, Tables } from "../tables";
-import { Panel, Waiting } from "./Panel";
-import type { Total } from "./Panel";
-import { useRemove } from "./nav";
-import { SUBJECTS } from "./set";
-import type { SubjectKind } from "./set";
+import { Panel, Waiting } from "@/components/panel/Panel";
+import type { Total } from "@/components/panel/Panel";
+import { useRemove } from "@/components/panel/nav";
+import { PLURALS } from "@/components/panel/set";
+import type { LandKind } from "./map";
 
 type Countries = Tables["countries"];
 
@@ -22,8 +22,8 @@ const NAMES: Record<Scope["kind"], string> = {
 export const scopeName = ({ kind }: Pick<Scope, "kind">) => NAMES[kind];
 
 /** "990 countries", in full */
-export const countOf = (kind: SubjectKind, count: number) =>
-  `${formatInt(count)} ${count === 1 ? kind : SUBJECTS[kind]}`;
+export const countOf = (kind: LandKind, count: number) =>
+  `${formatInt(count)} ${count === 1 ? kind : PLURALS[kind]}`;
 
 /** How many countries a filter leaves, beside the totals of a panel, where it does not name them */
 export const countsOf = (scope: Scope, countries: number): Total[] =>
@@ -32,7 +32,7 @@ export const countsOf = (scope: Scope, countries: number): Total[] =>
     : [{ label: countries === 1 ? "country" : "countries", value: countries, form: "count" }];
 
 /** What the rows of a narrowed table are a part of, after its title; undefined for all */
-export const ofSubjects = (kind: SubjectKind, count: number | undefined) =>
+export const ofSubjects = (kind: LandKind, count: number | undefined) =>
   count === undefined ? undefined : `of\u00a0${countOf(kind, count)}`;
 
 /** The head of a share, which names its whole: the scope, or the countries that a drag left */

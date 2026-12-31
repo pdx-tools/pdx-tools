@@ -1,4 +1,4 @@
-import type { Column } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 
 /** What land has, of a location or of several. Money is ducats a month. */
 export interface Land {
@@ -47,17 +47,17 @@ const MEASURES = {
     value: (land) => land.control,
     sum: { of: (land) => land.effective, per: developmentOf },
   },
-  wealth: { head: "Wealth", form: "ducats", value: (land) => land.wealth, sum: "add" },
+  wealth: { head: "Wealth", form: "amount", value: (land) => land.wealth, sum: "add" },
   taxBase: {
     head: "Tax base",
-    form: "ducats",
+    form: "amount",
     value: (land) => land.taxBase,
     sum: "add",
     cut: { whole: (land) => land.wealth },
   },
   gap: {
     head: "Gap",
-    form: "ducats",
+    form: "amount",
     value: gap,
     sum: "add",
     cut: { whole: (land) => land.wealth, lost: true },

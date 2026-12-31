@@ -1,26 +1,17 @@
 import { useMemo } from "react";
 import type { ReactNode } from "react";
-import { addMonths, dayNumber, yearOf } from "@/features/timeline/date";
+import { addMonths, dayNumber, yearOf } from "@/lib/gameDate";
 import type { MarketGoodDetail } from "@/wasm/wasm_eu5";
-import {
-  Columns,
-  DataTable,
-  Facts,
-  figure,
-  Ledger,
-  locationColumn,
-  NameLink,
-  ownerColumn,
-  Panel,
-  Say,
-  Section,
-  Series,
-  useKept,
-  useOpen,
-  useSet,
-  Waiting,
-} from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Facts, Ledger } from "@/components/panel/Facts";
+import { Columns, Panel, Say, Section, Waiting } from "@/components/panel/Panel";
+import { Series } from "@/components/panel/Series";
+import { figure } from "@/components/panel/forms";
+import { NameLink } from "@/components/panel/names";
+import { useKept } from "@/components/panel/nav";
+import { useSet } from "@/components/panel/set";
+import { locationColumn, ownerColumn, useOpen } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
 import { HistoryCsvButton } from "../../history/csv";
 import { useCampaignSaves, useCampaignSeries } from "../../history/useCampaignSeries";
@@ -90,7 +81,7 @@ export function MarketGoodPanel({
               {
                 label: `ducats of unmet demand${isShort && part !== null ? `, ${figure(part, "percent")}` : ""}`,
                 value: short * (price ?? 0),
-                form: "ducats" as const,
+                form: "amount" as const,
               },
             ]
           : []),
@@ -99,7 +90,7 @@ export function MarketGoodPanel({
               {
                 label: "ducats unsold",
                 value: surplus * (price ?? 0),
-                form: "ducats" as const,
+                form: "amount" as const,
               },
             ]
           : []),

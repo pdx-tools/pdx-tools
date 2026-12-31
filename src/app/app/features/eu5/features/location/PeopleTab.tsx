@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { Columns, useSet, Waiting } from "../../panel";
-import type { Column } from "../../panel";
+import { Columns, Waiting } from "@/components/panel/Panel";
+import { useSet } from "@/components/panel/set";
+import type { Column } from "@/components/panel/DataTable";
 import { POP_TYPES, useTables } from "../../tables";
 import type { PopGroup } from "../../tables";
 import { changeBy } from "../people/causes";

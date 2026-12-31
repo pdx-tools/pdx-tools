@@ -60,10 +60,10 @@ vi.mock("./TimelapseExport", () => ({ TimelapseExport: () => <span>Timelapse exp
 
 import { Eu5DateRule } from "./Eu5DateRule";
 import { SaveAnalysisKey } from "../plate/SaveAnalysisKey";
-import type { AddEu5Saves } from "../plate/AddCampaignSaves";
+import type { AddSaves } from "@/features/campaign/AddSaves";
 import { useHistory } from "../history/store";
 
-const addSaves = {} as AddEu5Saves;
+const addSaves = {} as AddSaves;
 
 beforeEach(() => {
   mocks.mode = "political";

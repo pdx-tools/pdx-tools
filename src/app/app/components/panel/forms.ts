@@ -10,7 +10,7 @@ import {
   formatPercentTick,
   formatPerMillion,
   formatTick,
-} from "../numberFormatting";
+} from "./numberFormatting";
 
 /**
  * How a figure reads. `percent` and `rate` (two decimals, such as a growth rate)
@@ -20,7 +20,6 @@ export type Form =
   | "amount"
   | "count"
   | "people"
-  | "ducats"
   | "price"
   | "percent"
   | "rate"
@@ -41,7 +40,6 @@ const count: FormText = { text: formatCount, exact: formatExactCount, tick: form
 
 const FORMS: Record<Form, FormText> = {
   amount,
-  ducats: amount,
   count,
   people: count,
   price: { text: (x) => formatFixed(x, 2), exact: () => undefined, tick: formatTick },

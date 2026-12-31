@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
 import { figure, tick } from "./forms";
 import { MarkPlot } from "./MarkPlot";
+import { PLURALS } from "./set";
 import type { Count, PlotMark } from "./MarkPlot";
 import type { Area } from "./marks";
 import {
@@ -21,7 +22,6 @@ import {
   within,
 } from "./scale";
 import type { Axis, Curves, Scale } from "./scale";
-import { SUBJECTS } from "./set";
 import type { Narrowed, SubjectKind } from "./set";
 
 export type { Axis, Curves } from "./scale";
@@ -166,7 +166,7 @@ export function Scatter<R extends { row: number }>({
   missing,
   only,
 }: ScatterProps<R>) {
-  const noun = SUBJECTS[subject];
+  const noun = PLURALS[subject];
 
   // The far places of a country are its pattern; its axes know where to start.
   const { x, y, axes } = useMemo(() => {

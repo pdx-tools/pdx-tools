@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { CampaignProvider } from "@/features/campaign/CampaignProvider";
 import type { CampaignAdapter } from "@/features/campaign/useCampaignNav";
 import type { OpenSave } from "@/features/campaign/types";
-import { parseDate } from "@/features/timeline/date";
+import { parseDate } from "@/lib/gameDate";
 import { captureEu4Carry } from "./campaignCarry";
 import { Eu4CampaignWatch } from "./campaignWatch";
 import {

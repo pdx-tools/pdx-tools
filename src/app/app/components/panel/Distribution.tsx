@@ -37,10 +37,11 @@ function barsOf(values: readonly number[], form: Form, log?: true): { scale: Sca
   };
 }
 
-/** Where locations pile up: how many have each value, and the middle one */
+/** Where values pile up: how many have each value, and the middle one */
 export function Distribution({
   values,
   label,
+  noun,
   form,
   log,
   reference,
@@ -49,6 +50,8 @@ export function Distribution({
   values: readonly number[];
   /** What the value is, under the plot: "Ducats a month" */
   label: string;
+  /** What has them: "locations" */
+  noun: string;
   form: Form;
   log?: true;
   reference?: { value: number; label: string };
@@ -146,7 +149,7 @@ export function Distribution({
         <div
           ref={field}
           role="img"
-          aria-label={`${label}${log ? " on a log scale" : ""}: ${formatInt(values.length)} locations, median ${figure(middle, form)}`}
+          aria-label={`${label}${log ? " on a log scale" : ""}: ${formatInt(values.length)} ${noun}, median ${figure(middle, form)}`}
           className="relative h-[76px] touch-pan-y touch-pinch-zoom border-y border-t-hair border-b-edge"
           onPointerDown={light}
           onPointerMove={light}
@@ -171,7 +174,7 @@ export function Distribution({
           <EChart option={option} className="absolute inset-0" style={{}} />
           {bar !== null && place && (
             <PointBox x={((bar + 0.5) / bars) * width} width={width}>
-              {`${figure(scale.from(bar / bars), form)} to ${figure(scale.from((bar + 1) / bars), form)}: ${formatInt(counts[bar])} locations`}
+              {`${figure(scale.from(bar / bars), form)} to ${figure(scale.from((bar + 1) / bars), form)}: ${formatInt(counts[bar])} ${noun}`}
             </PointBox>
           )}
         </div>

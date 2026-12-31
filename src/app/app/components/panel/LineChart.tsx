@@ -6,13 +6,13 @@ import { useColorScheme } from "@/components/atlas/colorScheme";
 import type { ColorScheme } from "@/components/atlas/colorScheme";
 import { focusRing } from "@/components/game/focusRing";
 import { edgeFor } from "@/components/viz/edgeFor";
-import { dayNumber, MONTH_ABBR, startOfYear } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
+import { dayNumber, MONTH_ABBR, startOfYear } from "@/lib/gameDate";
+import type { DateComponents } from "@/lib/gameDate";
 import { figure, tick } from "./forms";
 import type { Form } from "./forms";
 import { ReadLine, useNameWidth, usePlace } from "./MarkPlot";
 import { setActions, useLitRow, useNarrowed } from "./set";
-import type { RowKind } from "./set";
+import type { SubjectKind } from "./set";
 
 /**
  * For goods, as many tones as there are names at most, each apart from every other one, also
@@ -79,7 +79,12 @@ interface Stroke {
 }
 
 /** A country has its color on the map, which is beside the chart, also where two are alike. */
-function strokesOf(named: readonly Line[], kind: RowKind, scheme: ColorScheme, own: number | null) {
+function strokesOf(
+  named: readonly Line[],
+  kind: SubjectKind,
+  scheme: ColorScheme,
+  own: number | null,
+) {
   if (kind !== "country")
     return new Map(
       Array.from(tonesOf(named, scheme), ([row, color]): [number, Stroke] => [
@@ -185,7 +190,7 @@ export function LineChart({
   colored: readonly number[];
   /** The row whose line stands out */
   own?: number | null;
-  kind: RowKind;
+  kind: SubjectKind;
   form?: Form;
   measure: string;
   /** What those without a color are called */
@@ -331,6 +336,13 @@ export function LineChart({
     if (event.key === "Enter") {
       event.preventDefault();
       if (lit) onOpen(lit.row);
+      return;
+    }
+    // The figure that is read goes before anything else that Esc takes back.
+    if (event.key === "Escape" && (lit || step !== null)) {
+      event.preventDefault();
+      light(null);
+      setStep(null);
       return;
     }
     const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];

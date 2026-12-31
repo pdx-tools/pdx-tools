@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { dayNumber, parseDate } from "@/features/timeline/date";
+import { dayNumber, parseDate } from "@/lib/gameDate";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import {
   absentAt,

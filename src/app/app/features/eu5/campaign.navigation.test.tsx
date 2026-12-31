@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
     async () => {},
   ),
   restore: vi.fn<(carry: Eu5Carry) => Promise<void>>(async () => {}),
-  capture: vi.fn(async () => ({
+  capture: vi.fn(() => ({
     mapMode: "control" as const,
     selection: null,
     viewport: null,
@@ -312,25 +312,6 @@ it("adds no overlay calls to normal navigation", async () => {
   expect(mocks.stop).not.toHaveBeenCalled();
   expect(mocks.clear).not.toHaveBeenCalled();
   expect(mocks.gate).not.toHaveBeenCalled();
-});
-
-it("does not open a save when the preview ends while the view is captured", async () => {
-  const capture = Promise.withResolvers<Awaited<ReturnType<typeof mocks.capture>>>();
-  mocks.capture.mockReturnValueOnce(capture.promise);
-  preview("a");
-  const opening = openPreview(navigation());
-  await vi.waitFor(() => expect(mocks.capture).toHaveBeenCalledOnce());
-  cancelPreview();
-  capture.resolve({
-    mapMode: "control",
-    selection: null,
-    viewport: null,
-    insetOpen: false,
-    mapNames: true,
-  } as never);
-  await opening;
-  expect(mocks.step).not.toHaveBeenCalled();
-  expect(usePreviewSession.getState().kind).toBe("live");
 });
 
 it("does not show the failure of an older frame on a newer one", async () => {

@@ -1,6 +1,7 @@
 import React from "react";
 
-export type GameTheme = "eu4" | "eu5";
+/** EU4 has its own look. The games on an atlas plate share one. */
+export type GameTheme = "eu4" | "atlas";
 
 type GameThemeContextValue = {
   theme: GameTheme;

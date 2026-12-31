@@ -2,7 +2,7 @@ import type { Eu5Snapshot, Eu5SnapshotDescriptor } from "../../history/analysisT
 import { LatestRequest } from "../../history/latestRequest";
 import { FrameReader } from "@/features/campaign/analysis/framePort";
 import { clickChange, restoreCampaignView } from "./restoreCampaignView";
-import type { Eu5Carry } from "../../campaignCarry";
+import type { CarriedView } from "../../campaignCarry";
 import { fetchOk } from "@/lib/fetch";
 import type {
   MapEndpoint,
@@ -20,7 +20,8 @@ import { timeAsync, timeSync } from "@/lib/timeit";
 import { streamGamestate } from "@/lib/gamestate_stream";
 import { fold } from "@/lib/fold";
 import init, * as wasm_eu5 from "../../../../wasm/wasm_eu5";
-import type { Columns, Scope, TableName, Tables } from "../../tables/types";
+import { readColumns } from "@/lib/wasmColumns";
+import type { Scope, TableName, Tables } from "../../tables/types";
 import type {
   CountryDetail,
   MarketGoodDetail,
@@ -31,7 +32,6 @@ import type {
   MapMode,
   MapSubjectData,
   DisplayData,
-  LastingFilter,
   GradientConfig,
   GradientPalette,
   SelectionSummaryData,
@@ -191,25 +191,6 @@ function mapNames(app: wasm_eu5.Eu5App, all: boolean): MapNames {
     return { names: found.names(), locations: found.locations() };
   } finally {
     found.free();
-  }
-}
-
-/** Copy every column of a table out of wasm memory, and free the table there. */
-function readColumns<T extends { free: () => void }>(table: T): Columns<T> {
-  try {
-    const getters = Object.entries(
-      Object.getOwnPropertyDescriptors(Object.getPrototypeOf(table) as T),
-    ).filter(([, property]) => property.get);
-    const columns = Object.fromEntries(
-      getters.map(([name]) => [name, table[name as keyof T] as unknown]),
-    );
-    const buffers = Object.values(columns).filter(ArrayBuffer.isView);
-    return transfer(
-      columns as Columns<T>,
-      buffers.map((column) => column.buffer as ArrayBuffer),
-    );
-  } finally {
-    table.free();
   }
 }
 
@@ -654,8 +635,7 @@ const loadSaveInner = async (
     getPriceHistories: (marketRows: readonly number[]): PriceHistory[] =>
       app.price_histories(Uint32Array.from(marketRows)),
 
-    getLastingFilter: (): LastingFilter => app.lasting_filter(),
-    restoreCampaignView: async (carry: Eu5Carry) => {
+    restoreCampaignView: async (carry: CarriedView) => {
       const restored = restoreCampaignView(app, carry);
       await syncAll(restored.change);
       return restored;

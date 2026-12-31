@@ -43,6 +43,11 @@ export function MenuContent({
           menuPanel,
           "max-h-(--radix-dropdown-menu-content-available-height) min-w-60 overflow-y-auto py-1.5",
         )}
+        // Focus comes back to the button a moment after the menu closes. By then a quick key can have
+        // opened the next menu, which closes when it loses focus.
+        onCloseAutoFocus={(event) => {
+          if (document.activeElement?.closest("[role='menu']")) event.preventDefault();
+        }}
         {...props}
       />
     </Primitive.Portal>

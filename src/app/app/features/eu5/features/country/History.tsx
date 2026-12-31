@@ -1,14 +1,19 @@
 import { useDeferredValue, useMemo } from "react";
 import type { ReactNode } from "react";
-import { addMonths, dayNumber, startOfYear, yearOf } from "@/features/timeline/date";
+import { addMonths, dayNumber, startOfYear, yearOf } from "@/lib/gameDate";
 import type { CountryDetail, CountryMetric } from "@/wasm/wasm_eu5";
 import { CampaignBoundary } from "../../history/CampaignBoundary";
 import { HistoryCsvButton } from "../../history/csv";
 import { countryPlots } from "../../history/measures";
 import { useCampaignSaves, useCampaignSeries } from "../../history/useCampaignSeries";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
-import { change, Facts, figure, Say, Section, Series, useKept } from "../../panel";
-import type { Form, SeriesLine } from "../../panel";
+import { Facts } from "@/components/panel/Facts";
+import { Say, Section } from "@/components/panel/Panel";
+import { Series } from "@/components/panel/Series";
+import { change, figure } from "@/components/panel/forms";
+import { useKept } from "@/components/panel/nav";
+import type { SeriesLine } from "@/components/panel/Series";
+import type { Form } from "@/components/panel/forms";
 import { useEu5SaveDate, useEu5Timeline } from "../../store";
 import { NONE, recordedYears, recordIn, useTables } from "../../tables";
 import type { CountryTab } from "./CountryPanel";
@@ -53,13 +58,13 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
       {
         name: "Tax base",
         at: years,
-        form: "ducats",
+        form: "amount",
         lines: oneLine("Tax base", valuesOf("taxBase")),
       },
       {
         name: "Income",
         at: months,
-        form: "ducats",
+        form: "amount",
         lines: [
           { name: "Income", values: detail.monthlyIncome },
           {

@@ -1,4 +1,4 @@
-import { DAYS_PER_YEAR, yearOf } from "@/features/timeline/date";
+import { DAYS_PER_YEAR, yearOf } from "@/lib/gameDate";
 import { NONE } from "./types";
 import type { Tables } from "./types";
 

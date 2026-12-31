@@ -6,7 +6,7 @@ import {
   formatIsoDate,
   MONTH_ABBR,
   parseDate,
-} from "@/features/timeline/date";
+} from "@/lib/gameDate";
 import { formatInt } from "@/lib/format";
 import { check } from "@/lib/isPresent";
 import type { BattleInfo, WarInfo, WarParticipant } from "../../worker/module";

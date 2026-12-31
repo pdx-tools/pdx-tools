@@ -1,4 +1,4 @@
-import { DAYS_PER_YEAR, yearOf } from "@/features/timeline/date";
+import { DAYS_PER_YEAR, yearOf } from "@/lib/gameDate";
 import type { CountryDetail, Relation, RelationKind, War } from "@/wasm/wasm_eu5";
 import { averagePrices, inOneRealm, NONE, POP_TYPES, sumBy } from "../../tables";
 import type { PopGroup, Tables } from "../../tables";

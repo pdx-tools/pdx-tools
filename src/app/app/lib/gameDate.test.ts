@@ -10,7 +10,7 @@ import {
   formatLongDate,
   formatIsoDate,
   parseDate,
-} from "./date";
+} from "./gameDate";
 
 describe("timeline date", () => {
   it("counts a year as 365 days", () => {

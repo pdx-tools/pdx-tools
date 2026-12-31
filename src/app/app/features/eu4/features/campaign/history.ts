@@ -1,6 +1,6 @@
 import type { LineageCell } from "@/wasm/wasm_eu4";
-import { dayNumber } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
+import type { DateComponents } from "@/lib/gameDate";
 import { DAY_LABELS, MONTH_LABELS, YEAR_LABELS } from "./timeTicks";
 
 /**

@@ -688,6 +688,8 @@ test("EU4 country details show the land of a country, also of one that is gone",
     await page.getByRole("option", { name: to, exact: true }).click();
   }
   await expect(page.getByText(/^[\d,]+ provinces$/)).toBeVisible();
+  // Until the list of charts is gone, Escape is for that list.
+  await expect(page.getByRole("listbox")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await expect(link).toBeFocused();

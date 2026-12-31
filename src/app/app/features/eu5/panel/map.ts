@@ -1,34 +1,36 @@
 import { createContext, useContext } from "react";
+import type { PanelSelection } from "@/components/panel/host";
+import type { Page } from "@/components/panel/nav";
+import type { SubjectKind, SubjectRow } from "@/components/panel/set";
 import type {
-  ActiveProfileIdentity,
   CountryRef,
   FilterSubjectData,
   MapSubjectData,
   MarketRef,
   UiCountryId,
 } from "@/wasm/wasm_eu5";
-import type { SubjectKind } from "./set";
 
-/** A page of the inset's path. `row` is a row in the table of its kind. */
-export type Target =
-  | { kind: SubjectKind; row: number }
-  /** A good in the world, or in one market */
-  | { kind: "good"; row: number; market?: number };
+/** The kinds that have land on the map. A good has none. */
+export type LandKind = Extract<SubjectKind, "country" | "location" | "market">;
+export type LandRow = { kind: LandKind; row: number };
+
+export const isLandKind = (kind: SubjectKind): kind is LandKind =>
+  kind === "country" || kind === "location" || kind === "market";
+const hasLand = (subject: SubjectRow): subject is LandRow => isLandKind(subject.kind);
 
 /** What the panels ask of the map and of the names, by the rows of the tables. */
 export interface PanelMap {
-  target: (kind: SubjectKind, row: number) => MapSubjectData;
+  target: (subject: SubjectRow) => MapSubjectData | null;
   /** The LocationIdx that shows a subject when it opens */
-  anchor: (kind: SubjectKind, row: number) => number;
+  anchor: (subject: SubjectRow) => number | undefined;
   /** The LocationIdx of all land of these rows */
-  land: (kind: SubjectKind, rows: ReadonlySet<number>) => Uint32Array<ArrayBuffer>;
-  /** Paints only this land, or all of it with null. */
-  narrow: (locations: Uint32Array<ArrayBuffer> | null) => void;
-  name: (target: Target) => string;
+  land: (kind: LandKind, rows: ReadonlySet<number>) => Uint32Array<ArrayBuffer>;
+  page: (subject: LandRow) => Page;
+  goodName: (row: number) => string;
   /** The country in a row, as a part of the filter; undefined for one that is gone */
   countryPart: (row: number) => FilterSubjectData | undefined;
-  /** The page of a subject that the map or the search picked; null for land that nobody owns or lives on */
-  page: (picked: ActiveProfileIdentity) => Target | null;
+  /** The subject that the map or the search picked; null for land that nobody owns or lives on */
+  rowOf: (picked: NonNullable<PanelSelection["picked"]>) => LandRow | null;
 }
 
 /** The parts of the tables that name a row and place it on the map */
@@ -43,13 +45,21 @@ export interface MapTables {
   trade: { markets: MarketRef[]; goods: { name: string }[] };
 }
 
-export function panelMap(
-  { countries, locations, trade }: MapTables,
-  narrow: PanelMap["narrow"],
-): PanelMap {
+export function panelMap({ countries, locations, trade }: MapTables): PanelMap {
+  const nameOf = ({ kind, row }: LandRow) => {
+    switch (kind) {
+      case "country":
+        return countries.refs[row].country.name;
+      case "location":
+        return locations.names[row];
+      case "market":
+        return trade.markets[row].market.name;
+    }
+  };
   return {
-    narrow,
-    target(kind, row) {
+    target(subject) {
+      if (!hasLand(subject)) return null;
+      const { kind, row } = subject;
       switch (kind) {
         case "country":
           return { kind, countryIdx: countries.refs[row].country.key };
@@ -59,7 +69,9 @@ export function panelMap(
           return { kind, marketId: trade.markets[row].market.key };
       }
     },
-    anchor(kind, row) {
+    anchor(subject) {
+      if (!hasLand(subject)) return undefined;
+      const { kind, row } = subject;
       switch (kind) {
         case "country":
           return countries.refs[row].anchorLocationIdx;
@@ -74,34 +86,20 @@ export function panelMap(
       const by = kind === "country" ? locations.owner : locations.market;
       return locations.location.filter((_, row) => rows.has(by[row])) as Uint32Array<ArrayBuffer>;
     },
-    name(target) {
-      switch (target.kind) {
-        case "country":
-          return countries.refs[target.row].country.name;
-        case "location":
-          return locations.names[target.row];
-        case "market":
-          return trade.markets[target.row].market.name;
-        case "good": {
-          const good = trade.goods[target.row].name;
-          return target.market === undefined
-            ? good
-            : `${good}, ${trade.markets[target.market].market.name}`;
-        }
-      }
-    },
+    page: (subject) => ({ subject, name: nameOf(subject), land: subject }),
+    goodName: (row) => trade.goods[row].name,
     countryPart(row) {
       const id = countries.id.at(row);
       return id === undefined ? undefined : { kind: "country", id: id as UiCountryId };
     },
-    page(picked) {
-      const { kind } = picked;
+    rowOf({ kind, key }) {
+      if (!isLandKind(kind)) return null;
       const row =
         kind === "country"
-          ? countries.refs.findIndex(({ country }) => country.key === picked.country.key)
+          ? countries.refs.findIndex(({ country }) => country.key === key)
           : kind === "market"
-            ? trade.markets.findIndex(({ market }) => market.key === picked.market.key)
-            : locations.location.indexOf(picked.location.key);
+            ? trade.markets.findIndex(({ market }) => market.key === key)
+            : locations.location.indexOf(key);
       return row < 0 ? null : { kind, row };
     },
   };

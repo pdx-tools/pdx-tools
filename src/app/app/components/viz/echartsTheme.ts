@@ -36,10 +36,10 @@ function readChrome() {
 type ChartChrome = ReturnType<typeof readChrome>;
 
 /**
- * What ECharts gives each EU5 chart: one text style, since a canvas does not
+ * What ECharts gives each chart of an atlas: one text style, since a canvas does not
  * inherit the page's font, and the grid lines of a value axis.
  */
-function eu5ChartTheme({ ink, grid }: ChartChrome) {
+function atlasChartTheme({ ink, grid }: ChartChrome) {
   const text = {
     color: ink.tick,
     fontFamily: '"Sofia Sans", system-ui, "Segoe UI", sans-serif',
@@ -64,23 +64,23 @@ function read() {
   let found = READ.get(scheme);
   if (!found) {
     const chrome = readChrome();
-    found = { chrome, theme: eu5ChartTheme(chrome) };
+    found = { chrome, theme: atlasChartTheme(chrome) };
     READ.set(scheme, found);
   }
   return found;
 }
 
-/** The colors of an EU5 chart in the scheme the page shows. An option built from them depends on them. */
+/** The colors of an atlas chart in the scheme the page shows. An option built from them depends on them. */
 export function useChartChrome(): ChartChrome {
   useColorScheme();
   return read().chrome;
 }
 
 /**
- * The ECharts theme of a game in the scheme the page shows. Games other than
- * EU5 get none, so their charts do not change.
+ * The ECharts theme of a page in the scheme it shows. A page that is no atlas
+ * gets none, so its charts do not change.
  */
-export function useChartTheme(game: GameTheme | undefined): object | undefined {
+export function useChartTheme(theme: GameTheme | undefined): object | undefined {
   useColorScheme();
-  return game === "eu5" ? read().theme : undefined;
+  return theme === "atlas" ? read().theme : undefined;
 }

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useSession } from "@/features/account";
 import { useEngineActions } from "@/features/engine";
 import { captureException } from "@/lib/captureException";
+import { useLatest } from "@/hooks/useLatest";
 import { isAbortError } from "@/lib/abortController";
 import { pdxApi } from "@/services/appApi";
 import { campaignKeyFor } from "./campaignKey";
@@ -68,6 +69,12 @@ function openSaveKey(open: OpenSave | null): string | File | FileSystemFileHandl
   return open.source.kind === "upload"
     ? open.source.saveId
     : (open.source.entryId ?? open.source.ref.file);
+}
+
+/** One callback for as long as the page is open, which opens from the current save. */
+function useStableOpen(openSave: CampaignNav["open"]): CampaignNav["open"] {
+  const latest = useLatest(openSave);
+  return useCallback((save, carry) => latest.current(save, carry), [latest]);
 }
 
 /** Combine uploaded and local saves for the current campaign. */
@@ -247,15 +254,7 @@ export function useCampaignNav(
     }
   };
 
-  // Keep the navigation callback stable while using the current save state.
-  const latestOpenSave = useRef(openSave);
-  useLayoutEffect(() => {
-    latestOpenSave.current = openSave;
-  });
-  const stableOpenSave = useCallback(
-    (save: CampaignSave, carry?: CampaignCarry) => latestOpenSave.current(save, carry),
-    [],
-  );
+  const stableOpen = useStableOpen(openSave);
 
   const pending = pendingEntries.length;
   const otherCampaign = saves.filter((x) => x.membership === "different").length;
@@ -274,7 +273,7 @@ export function useCampaignNav(
       otherCampaign,
       truncated,
       opening,
-      open: stableOpenSave,
+      open: stableOpen,
     };
-  }, [game, saves, leftOut, pending, otherCampaign, truncated, opening, stableOpenSave]);
+  }, [game, saves, leftOut, pending, otherCampaign, truncated, opening, stableOpen]);
 }

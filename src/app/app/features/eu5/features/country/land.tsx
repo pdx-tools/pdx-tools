@@ -1,16 +1,10 @@
 import type { MapMode } from "@/wasm/wasm_eu5";
-import {
-  goodText,
-  LocationName,
-  marketText,
-  median,
-  ofSubjects,
-  Quiet,
-  Scatter,
-  Swatch,
-  useOpen,
-} from "../../panel";
-import type { Axis, Column, Curves } from "../../panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { Quiet, Swatch } from "@/components/panel/names";
+import { median } from "@/components/panel/scale";
+import { goodText, LocationName, marketText, ofSubjects, useOpen } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
+import type { Axis, Curves } from "@/components/panel/scale";
 import { LOCATION_RANKS, marketsByCenter } from "../../tables";
 import type { Tables } from "../../tables";
 import { isLandKey, landColumn, lost } from "../land/measures";

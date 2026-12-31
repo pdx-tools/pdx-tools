@@ -1,3 +1,4 @@
+import "./fonts.css";
 import type React from "react";
 import { PLATE_GEOMETRY, usePlateLayout } from "./plateLayout";
 

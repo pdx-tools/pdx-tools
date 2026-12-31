@@ -1,5 +1,5 @@
 import type { CountryMetric, MapMode } from "@/wasm/wasm_eu5";
-import type { Form } from "../panel/forms";
+import type { Form } from "@/components/panel/forms";
 
 /** A figure of each save of a campaign. */
 export interface Measure<Metric> {
@@ -32,7 +32,7 @@ export const countryPlots: readonly CampaignPlot<CountryMetric>[] = [
   },
   {
     name: "Wealth",
-    form: "ducats",
+    form: "amount",
     lines: [
       { name: "Wealth", metric: "wealth" },
       { name: "Tax base", metric: "tax" },
@@ -41,7 +41,7 @@ export const countryPlots: readonly CampaignPlot<CountryMetric>[] = [
   },
   {
     name: "Income",
-    form: "ducats",
+    form: "amount",
     lines: [{ name: "Income", metric: "income" }],
   },
   {
@@ -85,10 +85,10 @@ export interface CompareMetric {
 
 export const COMPARE_METRICS: readonly CompareMetric[] = [
   { label: "Rank", metric: "greatPowerRank", form: "rank" },
-  { label: "Income", metric: "income", form: "ducats", log: true },
+  { label: "Income", metric: "income", form: "amount", log: true },
   { label: "Development", metric: "development", form: "amount", log: true },
   { label: "Eff. dev.", metric: "effectiveDevelopment", form: "amount", log: true },
-  { label: "Wealth", metric: "wealth", form: "ducats", log: true },
+  { label: "Wealth", metric: "wealth", form: "amount", log: true },
   { label: "Population", metric: "population", form: "people", log: true },
   { label: "Locations", metric: "locations", form: "count" },
 ];
@@ -168,7 +168,7 @@ export const MODE_PLOTS: Partial<Record<MapMode, readonly ModePlotOption[]>> = {
   wealth: [
     {
       label: "Wealth",
-      form: "ducats",
+      form: "amount",
       unit: "Ducats a month",
       metrics: ["wealth", "tax"],
       lines: [
@@ -184,7 +184,7 @@ export const MODE_PLOTS: Partial<Record<MapMode, readonly ModePlotOption[]>> = {
   unrealizedTaxBase: [
     {
       label: "Tax base gap",
-      form: "ducats",
+      form: "amount",
       unit: "Ducats a month",
       metrics: ["wealth", "tax"],
       lines: [

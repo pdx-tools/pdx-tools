@@ -20,7 +20,7 @@ import {
 } from "./scale";
 import type { Axis } from "./scale";
 import { countWords, figureOn, layered, sides } from "./Scatter";
-import { setActions, SUBJECTS, useNarrowed } from "./set";
+import { PLURALS, setActions, useNarrowed } from "./set";
 import type { Narrowed, SubjectKind } from "./set";
 
 /** A median of fewer marks than this says nothing of its line. */
@@ -70,7 +70,7 @@ export function Strip<R extends { row: number }, G extends { name: string }>({
   /** The rows to name, in this order */
   label: readonly number[];
 }) {
-  const noun = SUBJECTS[subject];
+  const noun = PLURALS[subject];
   const narrowed = useNarrowed(subject);
 
   const plot = useMemo(() => {

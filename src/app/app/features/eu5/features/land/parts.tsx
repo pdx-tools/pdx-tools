@@ -2,17 +2,12 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { cx } from "class-variance-authority";
 import type { CountryRef } from "@/wasm/wasm_eu5";
-import {
-  axisFloor,
-  Columns,
-  DataTable,
-  firstRows,
-  Scatter,
-  useOpen,
-  useOwnCountry,
-  useRemoveCountry,
-} from "../../panel";
-import type { Column } from "../../panel";
+import { DataTable } from "@/components/panel/DataTable";
+import { Columns } from "@/components/panel/Panel";
+import { Scatter } from "@/components/panel/Scatter";
+import { axisFloor } from "@/components/panel/scale";
+import { firstRows, useOpen, useOwnCountry, useRemoveCountry } from "../../panel";
+import type { Column } from "@/components/panel/DataTable";
 import { showsWorld } from "../../tables";
 import type { Scope, Tables } from "../../tables";
 import type { Plane } from "./modes";

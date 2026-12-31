@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import type * as HistoryPickerModule from "../../history/HistoryPicker";
 import type { CampaignSaves } from "../../history/useCampaignSeries";
 import type { Tables } from "../../tables";
@@ -40,9 +40,12 @@ vi.mock("@/components/viz", () => ({ EChart: () => null }));
 vi.mock("@/components/viz/echartsTheme", () => ({
   useChartChrome: () => ({ ink: { primary: "#000" }, mark: "#888" }),
 }));
-vi.mock("../../panel/nav", async (original) => ({
+vi.mock("@/components/panel/nav", async (original) => ({
   ...(await original<object>()),
   useKept: (name: string, initial: unknown) => [mocks.kept.get(name) ?? initial, vi.fn()] as const,
+}));
+vi.mock("../../panel/nav", async (original) => ({
+  ...(await original<object>()),
   useOpen: () => ({ country: vi.fn(), location: vi.fn(), market: vi.fn(), good: vi.fn() }),
 }));
 

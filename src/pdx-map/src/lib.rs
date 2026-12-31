@@ -4,6 +4,7 @@ mod color;
 mod hash;
 mod land_extent;
 mod loc_arrays;
+mod main_body;
 mod pixel;
 mod units;
 mod viewport;
@@ -30,6 +31,7 @@ pub use bundle::{
 pub use color::GpuColor;
 pub use land_extent::{enclosing_extent, main_land_extent};
 pub use loc_arrays::*;
+pub use main_body::MainBody;
 pub use pixel::{R16, R16Palette, R16SecondaryMap, Rgb};
 pub use units::*;
 pub use viewport::{JumpZoom, MapViewport, PanTarget, ViewportBounds, ViewportInsets};

@@ -50,7 +50,8 @@ vi.mock("../history/store", async (original) => {
   };
 });
 
-import { AddCampaignSaves, AddSavesInputs, useAddEu5Saves } from "./AddCampaignSaves";
+import { AddSavesInputs } from "@/features/campaign/AddSaves";
+import { AddCampaignSaves, useAddEu5Saves } from "./AddCampaignSaves";
 import { useHistory } from "../history/store";
 
 /** The save menu's section, with the inputs the plate keeps mounted. */

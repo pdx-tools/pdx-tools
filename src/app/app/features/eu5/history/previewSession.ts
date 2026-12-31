@@ -216,8 +216,7 @@ async function openSnapshotSave(
     if (!sameFileVersion(file, source.version))
       throw Error("This save changed. Reselect it so analysis can update this date.");
     if (!current()) throw changed();
-    const carry = await captureEu5Carry(loaded);
-    if (!current()) throw changed();
+    const carry = captureEu5Carry(loaded);
     const result = await navigation.open(
       { ...target, isOpen: false },
       {
@@ -234,7 +233,7 @@ async function openSnapshotSave(
       throw Error("Could not open this save. Try selecting it in the campaign list.");
   } else if (click) {
     // The save of the snapshot is open, so the click applies to it now.
-    const carry = await captureEu5Carry(loaded);
+    const carry = captureEu5Carry(loaded);
     await state.engine.trigger.restoreCampaignView({ ...carry, inspection: { click } });
   }
   // A save that loads in place keeps the panel state of the previous save,

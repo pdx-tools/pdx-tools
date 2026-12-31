@@ -397,6 +397,12 @@ impl<'bump> Eu5Workspace<'bump> {
         if !self.selection_state.contains(location) {
             return self.no_map_change();
         }
+        self.restore_focus(location)
+    }
+
+    /// Focus a location that had the focus with this filter before. Its land
+    /// can have left the filter on the timeline since.
+    pub fn restore_focus(&mut self, location: LocationIdx) -> MapChange {
         self.selection_state.set_focus(location);
         self.rebuild_colors()
     }

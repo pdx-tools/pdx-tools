@@ -1,5 +1,5 @@
-import { daysBetween } from "@/features/timeline/date";
-import type { DateComponents } from "@/features/timeline/date";
+import { daysBetween } from "@/lib/gameDate";
+import type { DateComponents } from "@/lib/gameDate";
 import { descriptorDate } from "@/features/campaign/analysis/descriptor";
 import type { Eu5SnapshotDescriptor } from "./analysisTypes";
 

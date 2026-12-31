@@ -16,7 +16,7 @@ import { eu4Analysis } from "@/features/eu4/analysis/analysisClient";
 import { ErrorCatcher } from "@/features/errors";
 import { Button } from "@/components/Button";
 import { useVisualizationDispatch } from "@/components/viz";
-import { dateFromDayNumber, dayNumber, formatLongDate } from "@/features/timeline/date";
+import { dateFromDayNumber, dayNumber, formatLongDate } from "@/lib/gameDate";
 import { useEu4History } from "@/features/eu4/analysis/store";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { useEu4Actions, useEu4Meta, useEu4SaveKey, useTagFilter } from "@/features/eu4/store";

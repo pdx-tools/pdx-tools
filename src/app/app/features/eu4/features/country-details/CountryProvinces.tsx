@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import ArrowRightIcon from "@heroicons/react/24/outline/ArrowRightIcon";
 import { Alert } from "@/components/Alert";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import { pluralize } from "@/lib/format";
 import { useEu4Worker } from "../../worker";
 import { useEu4Actions, useEu4Timeline } from "../../store";

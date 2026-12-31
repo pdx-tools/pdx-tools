@@ -2,10 +2,10 @@ import { Fragment, useRef } from "react";
 import type React from "react";
 import { cx } from "class-variance-authority";
 import { Popover } from "@/components/Popover";
-import { menuPanel } from "@/components/atlas/Menu";
+import { menuPanel } from "./Menu";
 import { Kbd } from "@/components/game/Kbd";
 
-interface Shortcut {
+export interface Shortcut {
   action: string;
   /** Held with each of `keys`, joined to it with "+". */
   modifiers?: string[];
@@ -15,69 +15,19 @@ interface Shortcut {
   macOnly?: boolean;
 }
 
-interface ShortcutGroup {
+export interface ShortcutGroup {
   label: string;
   shortcuts: Shortcut[];
 }
 
-const SHORTCUT_GROUPS: ShortcutGroup[] = [
-  {
-    label: "Navigation",
-    shortcuts: [
-      { action: "Pan", keys: ["Drag", "W", "A", "S", "D"] },
-      { action: "Zoom", keys: ["Scroll", "−", "+"] },
-      { action: "Zoom to selection", keys: ["F"] },
-      { action: "Whole map", keys: ["0"] },
-    ],
-  },
-  {
-    label: "Selection",
-    shortcuts: [
-      { action: "Select, then a location in it", keys: ["Click"] },
-      { action: "Add to selection", modifiers: ["Shift"], keys: ["Click"] },
-      { action: "Add to selection", modifiers: ["⌘"], keys: ["Click"], macOnly: true },
-      { action: "Remove from selection", modifiers: ["Alt"], keys: ["Click"] },
-      { action: "Add or remove by touch", keys: ["Hold"] },
-      { action: "Clear, on empty map", keys: ["Click"] },
-      { action: "Step back, or collapse the inset", keys: ["Esc"] },
-    ],
-  },
-  {
-    label: "Box select",
-    shortcuts: [
-      { action: "Select area", modifiers: ["Shift"], keys: ["Drag"] },
-      { action: "Select area", modifiers: ["⌘"], keys: ["Drag"], macOnly: true },
-      { action: "Remove area", modifiers: ["Alt"], keys: ["Drag"] },
-      { action: "By location, also with Shift or Alt", modifiers: ["Ctrl"], keys: ["Drag"] },
-    ],
-  },
-  {
-    label: "Timeline",
-    shortcuts: [
-      { action: "Play or pause", keys: ["Space"] },
-      { action: "Step a day", keys: ["←", "→"] },
-      { action: "Step a month", modifiers: ["Shift"], keys: ["←", "→"] },
-      { action: "Step a year", modifiers: ["Ctrl"], keys: ["←", "→"] },
-      { action: "Campaign start or save date", keys: ["Home", "End"] },
-      { action: "Previous or next save of the campaign", keys: ["[", "]"] },
-    ],
-  },
-  {
-    label: "Tools",
-    shortcuts: [
-      { action: "Search", keys: ["/"] },
-      { action: "Map modes", keys: ["M"] },
-      { action: "Show or hide names", keys: ["N"] },
-    ],
-  },
-];
-
 /** The keys and gestures, under the save menu's button. */
-export function Eu5ShortcutPanel({
+export function ShortcutPanel({
+  groups,
   open,
   onOpenChange,
   returnFocus,
 }: {
+  groups: readonly ShortcutGroup[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus: React.RefObject<HTMLButtonElement | null>;
@@ -108,7 +58,7 @@ export function Eu5ShortcutPanel({
         )}
       >
         <div className="px-5 pt-4 pb-5">
-          {SHORTCUT_GROUPS.map((group, groupIdx) => (
+          {groups.map((group, groupIdx) => (
             <div key={group.label}>
               {groupIdx > 0 && <div className="my-3 h-px bg-rule" />}
               <div className="mb-1 pl-0.5 text-xs font-semibold text-ink-2">{group.label}</div>

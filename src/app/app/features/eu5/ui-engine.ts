@@ -1,5 +1,5 @@
 import type { MapTheme } from "@/components/atlas/colorScheme";
-import type { Eu5Carry } from "./campaignCarry";
+import type { CarriedView } from "./campaignCarry";
 import type { OverlayReply } from "./workers/game/game-module";
 import type { LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type {
@@ -15,14 +15,7 @@ import type {
   TimelineChange,
   TimelineData,
 } from "./game-adapter";
-import {
-  addDays,
-  addMonths,
-  addYears,
-  clampDate,
-  daysBetween,
-  sameDate,
-} from "@/features/timeline/date";
+import { addDays, addMonths, addYears, clampDate, daysBetween, sameDate } from "@/lib/gameDate";
 import {
   TIMELAPSE_FPS,
   savedDatePlan,
@@ -41,7 +34,7 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { download } from "@/lib/download";
 import type { DownloadProgress } from "@/lib/download";
-import type { MapMode, Eu5DateComponents, Eu5PlayerData, LastingFilter } from "@/wasm/wasm_eu5";
+import type { MapMode, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
 import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
@@ -177,9 +170,8 @@ export interface AppTriggers {
   clearOverlay(token: number): Promise<void>;
   /** Send map clicks to `onClick`, and ignore hover and box select. Null ends this. */
   setInputGate(onClick: ((event: LocationClickChangeEvent) => void) | null): Promise<void>;
-  /** The filter by values that the next save of the campaign can find. */
-  getLastingFilter(): Promise<LastingFilter>;
-  restoreCampaignView(carry: Eu5Carry): Promise<void>;
+  /** Show a selection and a map mode again. */
+  restoreCampaignView(carry: CarriedView): Promise<void>;
   selectMapMode(mode: MapMode): Promise<void>;
   /**
    * Show the map on a date. Calls coalesce: only the latest date renders.
@@ -343,8 +335,11 @@ export class Eu5UIEngine implements AppEngine {
     stopOverlay: () => this.gameInstance.stopOverlay(),
     clearOverlay: (token) => this.gameInstance.clearOverlay(token),
     setInputGate: (onClick) => this.gameInstance.setInputGate(onClick),
-    getLastingFilter: () => this.gameInstance.getLastingFilter(),
     restoreCampaignView: async (carry) => {
+      // A click on a snapshot and Undo are the reader's doing; a view from another save is not.
+      const isPick = carry.inspection !== undefined || carry.isSameSave === true;
+      // The view has its own date, which one that waits would replace.
+      this.timelineQueued = null;
       const restored = await this.gameInstance.restoreCampaignView(carry);
       this.updateState((state) => ({
         currentMapMode: restored.change.mapMode,
@@ -353,8 +348,7 @@ export class Eu5UIEngine implements AppEngine {
         mapModeGradient: restored.change.gradient ?? null,
         selectionState: restored.selection,
         selectionRevision: state.selectionRevision + 1,
-        // A click on a snapshot is the reader's pick; a carried view is not.
-        userSelectionRevision: state.userSelectionRevision + (carry.inspection?.click ? 1 : 0),
+        userSelectionRevision: state.userSelectionRevision + (isPick ? 1 : 0),
         selectionPress: null,
       }));
     },
@@ -433,9 +427,10 @@ export class Eu5UIEngine implements AppEngine {
     // pull the date to the save and spoil what has been encoded.
     if (this.isTimelapseRunning()) return;
 
-    // A mode without a history pulls the map back to the save date.
-    if (!isTimelineLive(this._state) && !isHistoricalMapMode(mode)) {
-      this.handlePauseTimeline();
+    // A mode without a history pulls the map back to the save date, also from a date that waits.
+    if (!isHistoricalMapMode(mode)) {
+      this.timelineQueued = null;
+      if (!isTimelineLive(this._state)) this.handlePauseTimeline();
     }
     try {
       const change = await this.gameInstance.setMapMode(mode);

@@ -1,7 +1,7 @@
 import type { Lineage, LineageCell, LineageValues } from "@/wasm/wasm_eu4";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { ChartedSave } from "@/features/eu4/analysis/campaignSaves";
-import { formatIsoDate } from "@/features/timeline/date";
+import { formatIsoDate } from "@/lib/gameDate";
 import { csvLine } from "@/lib/csv";
 import { valueOf } from "./history";
 

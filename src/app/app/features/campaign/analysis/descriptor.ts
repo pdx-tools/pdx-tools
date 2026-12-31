@@ -1,4 +1,4 @@
-import type { DateComponents } from "@/features/timeline/date";
+import type { DateComponents } from "@/lib/gameDate";
 import type { Descriptor } from "@/wasm/wasm_eu5";
 import type { FileVersion } from "../types";
 

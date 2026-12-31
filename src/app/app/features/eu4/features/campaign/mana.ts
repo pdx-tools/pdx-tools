@@ -1,6 +1,6 @@
 import type { ManaFigure, ManaType, ManaUse } from "@/wasm/wasm_eu4";
 import { formatInt } from "@/lib/format";
-import { formatLongDate } from "@/features/timeline/date";
+import { formatLongDate } from "@/lib/gameDate";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import type { ManaOption } from "./figures";
 

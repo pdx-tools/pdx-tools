@@ -17,15 +17,24 @@ export type Eu5Carry = {
   focusedLocation: number | null;
 };
 
-export async function captureEu5Carry(store: Eu5Store): Promise<Eu5Carry> {
+/** The part of it that the game worker shows */
+export type CarriedView = Pick<
+  Eu5Carry,
+  "inspection" | "mapMode" | "filter" | "focusedLocation"
+> & {
+  /** The view was seen in this save, so its focus is good on any date. */
+  isSameSave?: boolean;
+};
+
+export function captureEu5Carry(store: Eu5Store): Eu5Carry {
   const state = store.getState();
-  const { appState, engine } = state;
+  const { appState } = state;
   return {
     mapMode: appState.currentMapMode,
     viewport: appState.mapViewport?.viewport ?? null,
     insetOpen: state.insetOpen,
     mapNames: appState.mapNamesVisible,
-    filter: await engine.trigger.getLastingFilter(),
+    filter: appState.selectionState?.filter ?? [],
     focusedLocation: appState.selectionState?.focusedLocation ?? null,
   };
 }

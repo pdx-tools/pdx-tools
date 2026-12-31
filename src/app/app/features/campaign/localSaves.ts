@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
-import { sameDate } from "@/features/timeline/date";
+import { sameDate } from "@/lib/gameDate";
 import { captureException } from "@/lib/captureException";
 import { readSaveIdentity } from "./reader";
 import type { SaveGameInput } from "@/features/engine/engineStore";

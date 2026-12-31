@@ -54,6 +54,7 @@ export function Inset({
   path,
   filter,
   onBack,
+  onEscape,
   onSheetHeight,
   children,
 }: {
@@ -67,8 +68,10 @@ export function Inset({
   path: { label: React.ReactNode; onOpen: () => void }[];
   /** What the panel is narrowed to, in place of a path. It can wrap, and pushes the body down. */
   filter?: React.ReactNode;
-  /** One level back, which Esc takes. Absent where Esc collapses the inset. */
+  /** One level up the path. Absent at the root. */
   onBack?: () => void;
+  /** Esc goes to what the inset holds first. Says whether that took it, as a narrowed chart does. */
+  onEscape: () => boolean;
   /** A phone's sheet reports how much of the plate it covers. */
   onSheetHeight: (height: number) => void;
   children: React.ReactNode;
@@ -90,11 +93,12 @@ export function Inset({
   const focusNext = useRef<"open" | "collapse" | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // Esc steps back one level, and with no level to step back to it collapses
-  // the inset.
+  // Esc goes to the contents, then up the path, and at the root it collapses the inset.
   usePlateKey(ref, (event) => {
     if (event.key !== "Escape") return;
-    if (onBack) onBack();
+    if (onEscape()) {
+      // What is in the inset took it.
+    } else if (onBack) onBack();
     else if (open) {
       // Focus on a control outside the inset stays there.
       const focus = document.activeElement;

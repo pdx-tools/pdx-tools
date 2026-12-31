@@ -10,7 +10,11 @@ vi.mock("../tables", async (original) => ({
   useTables: () => mocks.tables,
 }));
 vi.mock("../store", () => ({ useEu5Engine: () => ({ commands: {} }) }));
-vi.mock("./nav", () => ({ useDropPart: vi.fn(), useAdd: vi.fn(), useOpen: vi.fn() }));
+vi.mock("./nav", () => ({ useDropPart: vi.fn(), useOpen: vi.fn() }));
+vi.mock("@/components/panel/names", () => ({
+  NameLink: ({ children }: { children: string }) => children,
+  Swatch: () => null,
+}));
 vi.mock("../components/flags/Eu5Flag", () => ({ Eu5Flag: () => null }));
 vi.mock("@/components/atlas/insetWidth", () => ({ useInsetWidth: () => 1000 }));
 

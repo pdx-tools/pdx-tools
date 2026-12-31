@@ -1,18 +1,12 @@
 import { useDeferredValue, useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import type { CountryMetric, MapMode } from "@/wasm/wasm_eu5";
-import {
-  countryHead,
-  Facts,
-  figure,
-  Multiples,
-  Say,
-  Section,
-  Series,
-  useKept,
-  useOpen,
-  useOwnCountry,
-} from "../panel";
+import { Facts } from "@/components/panel/Facts";
+import { Say, Section } from "@/components/panel/Panel";
+import { Multiples, Series } from "@/components/panel/Series";
+import { figure } from "@/components/panel/forms";
+import { useKept } from "@/components/panel/nav";
+import { countryHead, useOpen, useOwnCountry } from "../panel";
 import { byCountry } from "../tables";
 import type { Scope, Tables } from "../tables";
 import { CampaignBoundary } from "./CampaignBoundary";

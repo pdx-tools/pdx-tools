@@ -1,5 +1,4 @@
-import type { MapTheme } from "@/components/atlas/colorScheme";
-import type { Eu5Carry } from "./campaignCarry";
+import type { CarriedView } from "./campaignCarry";
 import { wrap, transfer, proxy, releaseProxy } from "comlink";
 import type { Remote } from "comlink";
 import type {
@@ -12,22 +11,19 @@ import type {
   TimelineChange,
   TimelineData,
 } from "@/wasm/wasm_eu5";
-import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
+import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import type { Eu5SaveData } from "./store/types";
-import { download } from "@/lib/download";
 import { check } from "@/lib/isPresent";
-import { getLogLevel } from "@/lib/isDeveloper";
 import { trackWorker } from "@/lib/sentryWorker";
 import type * as Eu5WorkerModuleDefinition from "./workers/game/game-module";
-import type * as MapWorkerModuleDefinition from "@/features/map/map-module";
 import type { NewMap } from "@/features/engine/gameSession";
-import type { BoxSelectOverlayRect } from "@/features/map/boxSelect";
-import type { CursorHint, LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
+import { fetchBundle, guardRelease, mapControls, startMapWorker } from "@/features/map/map-adapter";
+import type { MapEngine, MapWorker } from "@/features/map/map-adapter";
+import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import type { SelectionListener } from "./workers/game/game-module";
 import type {
   DatePlateColors,
   DatePlateFonts,
-  MapViewport,
   TimelapseFile,
   TimelapseFraming,
   TimelapseFrameLayout,
@@ -35,24 +31,16 @@ import type {
 } from "@pdx.tools/timelapse";
 
 import type { BundleUrls } from "./bundleUrls";
-import { resolveBundleVersion, getBundleUrls } from "./bundleUrls";
+import { eu5Bundle } from "./bundleUrls";
 type BundleParts = {
   game: Promise<Uint8Array>;
   map: Promise<Uint8Array>;
   loc: Promise<Uint8Array>;
 };
 
-async function fetchPart(url: string): Promise<Uint8Array> {
-  const blob = await download(url);
-  return new Uint8Array(await blob.arrayBuffer());
-}
-
 // Worker types
 export type Eu5WorkerModule = typeof Eu5WorkerModuleDefinition;
 export type Eu5Worker = Remote<Eu5WorkerModule>;
-
-export type MapWorkerModule = typeof MapWorkerModuleDefinition;
-export type MapWorker = Remote<MapWorkerModule>;
 
 export type GameInstance = ReturnType<typeof saveWorker>;
 export type PaletteGradients = Record<GradientPalette, string>;
@@ -74,17 +62,7 @@ export class Eu5GameAdapter {
     trackWorker(eu5RawWorker);
     const eu5Worker = wrap<Eu5Worker>(eu5RawWorker);
 
-    const mapRawWorker = new Worker(new URL("../map/worker.ts", import.meta.url), {
-      type: "module",
-    });
-    trackWorker(mapRawWorker);
-    const mapWorker = wrap<MapWorker>(mapRawWorker);
-
-    const logLevel = getLogLevel();
-
-    const channel = new MessageChannel();
-    mapWorker.initialize(transfer(channel.port1, [channel.port1]), logLevel);
-    eu5Worker.initialize(transfer(channel.port2, [channel.port2]), logLevel);
+    const { raw: mapRawWorker, map: mapWorker } = startMapWorker(eu5Worker);
 
     return new Eu5GameAdapter(eu5RawWorker, mapRawWorker, eu5Worker, mapWorker);
   }
@@ -118,13 +96,12 @@ export class Eu5GameAdapter {
       if (this.bundleVersion !== null) {
         throw new Error(`selectVersion called with ${version} after the map chose a version`);
       }
-      const resolved = resolveBundleVersion(version);
+      const { version: resolved, urls } = eu5Bundle(version);
       this.bundleVersion = resolved;
-      const urls = getBundleUrls(resolved);
       resolveBundles({
-        game: fetchPart(urls.game),
-        map: fetchPart(urls.map),
-        loc: fetchPart(urls.loc),
+        game: fetchBundle(urls.game),
+        map: fetchBundle(urls.map),
+        loc: fetchBundle(urls.loc),
       });
       return resolved;
     };
@@ -189,17 +166,17 @@ export class Eu5GameAdapter {
 
     let urls: BundleUrls | null = null;
     const selectVersion = async (version: string) => {
-      const resolved = resolveBundleVersion(version);
-      if (resolved !== this.bundleVersion) return null;
-      urls = getBundleUrls(resolved);
-      return resolved;
+      const bundle = eu5Bundle(version);
+      if (bundle.version !== this.bundleVersion) return null;
+      urls = bundle.urls;
+      return bundle.version;
     };
 
     // Reuse loaded game bundles across compatible saves.
     const gameBundleApi = {
       selectVersion,
-      fetch: () => fetchPart(check(urls, "bundle version not selected").game),
-      fetchLocalization: () => fetchPart(check(urls, "bundle version not selected").loc),
+      fetch: () => fetchBundle(check(urls, "bundle version not selected").game),
+      fetchLocalization: () => fetchBundle(check(urls, "bundle version not selected").loc),
     };
 
     const saveEngine = await this.eu5Worker.loadSave(
@@ -220,7 +197,6 @@ export class Eu5GameAdapter {
 }
 
 type SaveEngine = NonNullable<Awaited<ReturnType<Eu5Worker["loadSave"]>>>;
-type MapEngine = Awaited<ReturnType<MapWorker["createMapEngine"]>>;
 
 /** Reads of the open save. */
 export type SaveQueries = Pick<
@@ -256,18 +232,6 @@ type WithoutResults<T> = {
   [K in keyof T]: T[K] extends (...args: never[]) => Promise<void> ? T[K] : never;
 };
 
-/** After release, send each call to `released` instead of the worker. */
-export function guardRelease<T extends object>(
-  remote: T,
-  isReleased: () => boolean,
-  released: () => Promise<void>,
-): T {
-  return new Proxy(remote, {
-    // Keep "then" so that the proxy does not look like a promise.
-    get: (target, key) => (isReleased() && key !== "then" ? released : Reflect.get(target, key)),
-  });
-}
-
 export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWorker: Eu5Worker) {
   // The UI can still hold a save after a save change releases it.
   let isReleased = false;
@@ -284,24 +248,10 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
     () => Promise.resolve(),
   );
 
-  // Some moves of the camera first read the save. They happen in the order asked
-  // for, so that a way back is not undone by the jump that it is from.
-  let lastMove: Promise<unknown> = Promise.resolve();
-  const inOrder = <T>(move: () => Promise<T>): Promise<T> => {
-    const moved = lastMove.then(move);
-    lastMove = moved.catch(() => {});
-    return moved;
-  };
+  const map = mapControls(mapEngine, () => isReleased);
 
   let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
   let selectionCallback: SelectionListener | null = null;
-  let boxSelectRectCallback: ((rect: BoxSelectOverlayRect | null) => void) | null = null;
-  let cursorHintCallback: ((hint: CursorHint) => void) | null = null;
-  let viewportCallback: ((viewport: MapViewport) => void) | null = null;
-  // Retain initial map state until the UI subscribes.
-  let lastCursorHint: CursorHint | null = null;
-  let lastViewport: MapViewport | null = null;
-
   saveEngine.onHoverDisplayUpdate(
     proxy((data: DisplayData) => {
       hoverDisplayCallback?.(data);
@@ -312,26 +262,6 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
     proxy<SelectionListener>((...update) => selectionCallback?.(...update)),
   );
 
-  mapEngine.onBoxSelectRectUpdate(
-    proxy((rect: BoxSelectOverlayRect | null) => {
-      boxSelectRectCallback?.(rect);
-    }),
-  );
-
-  mapEngine.onCursorHintUpdate(
-    proxy((hint: CursorHint) => {
-      lastCursorHint = hint;
-      cursorHintCallback?.(hint);
-    }),
-  );
-
-  mapEngine.onViewportChange(
-    proxy((viewport: MapViewport) => {
-      lastViewport = viewport;
-      viewportCallback?.(viewport);
-    }),
-  );
-
   // Nothing waits for this, because a save that is released in the middle of a
   // call never answers it. The date of the first frame comes after it anyway.
   const setRecording = (recording: boolean) => {
@@ -339,6 +269,7 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
   };
 
   return {
+    ...map,
     queries,
     commands,
 
@@ -358,15 +289,13 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
       isReleased = true;
       saveEngine[releaseProxy]();
     },
-    fitWorldRect: (rect: MapViewport["viewport"]) => mapEngine.fitWorldRect(rect),
     getSaveMetadata: () => save.getSaveMetadata(),
     getPaletteGradients: (): Promise<PaletteGradients> => save.getPaletteGradients(),
     setMapMode: (mode: MapMode): Promise<TimelineChange> => save.setMapMode(mode),
     getTimeline: (): Promise<TimelineData> => save.getTimeline(),
     setTimelineDate: (date: Eu5DateComponents): Promise<TimelineChange> =>
       save.setTimelineDate(date),
-    getLastingFilter: () => save.getLastingFilter(),
-    restoreCampaignView: (carry: Eu5Carry) => save.restoreCampaignView(carry),
+    restoreCampaignView: (carry: CarriedView) => save.restoreCampaignView(carry),
     beginTimelapseRecording: (options: {
       framing: TimelapseFraming;
       output: { width: number; height: number };
@@ -390,26 +319,6 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
       const caption = await save.drawScreenshotCaption(fullResolution);
       return await mapEngine.generateWorldScreenshot(fullResolution, transfer(caption, [caption]));
     },
-    setOwnerBorders: (enabled: boolean) => {
-      void mapEngine.setOwnerBorders(enabled);
-    },
-    showMapNames: (visible: boolean) => {
-      void mapEngine.showNames(visible);
-    },
-    setMapTheme: (theme: MapTheme) => {
-      void mapEngine.setTheme(theme);
-    },
-    zoomAbout: (x: number, y: number, steps: number) => {
-      void mapEngine.zoomAbout(x, y, steps);
-    },
-    fitMap: () => {
-      void mapEngine.fitMap();
-    },
-
-    startHoverTracking: () => mapEngine.startHoverTracking(),
-
-    stopHoverTracking: () => mapEngine.stopHoverTracking(),
-
     onHoverDisplayUpdate: (callback: (data: DisplayData) => void) => {
       hoverDisplayCallback = callback;
     },
@@ -418,42 +327,9 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
       selectionCallback = callback;
     },
 
-    onBoxSelectRectUpdate: (callback: (rect: BoxSelectOverlayRect | null) => void) => {
-      boxSelectRectCallback = callback;
-    },
-
-    onCursorHintUpdate: (callback: (hint: CursorHint) => void) => {
-      cursorHintCallback = callback;
-      if (lastCursorHint !== null) callback(lastCursorHint);
-    },
-    onViewportChange: (callback: (viewport: MapViewport) => void) => {
-      viewportCallback = callback;
-      if (lastViewport !== null) callback(lastViewport);
-    },
-
     jumpToLocation: (locationIdx: number, insets: WasmViewportInsets) =>
-      inOrder(async () => {
-        // Like a command, a jump on a released save does nothing.
-        if (isReleased) return;
-        const colorId = await save.getLocationColorId(locationIdx);
-        if (colorId != null) {
-          await mapEngine.jumpToColorId(colorId, insets);
-        }
-      }),
-
-    mapView: () => inOrder(async () => mapEngine.view()),
-
-    returnToView: (view: WasmCameraView) => inOrder(async () => mapEngine.returnToView(view)),
-
+      map.jumpTo(() => save.getLocationColorId(locationIdx), insets),
     frameSubject: (insets: WasmViewportInsets) =>
-      inOrder(async () => {
-        if (isReleased) return;
-        await mapEngine.frameLand(await save.getSubjectLandGroups(), insets);
-      }),
-
-    revealPress: async (at: CanvasPoint, insets: WasmViewportInsets) => {
-      if (isReleased) return;
-      await mapEngine.revealPress(at, insets);
-    },
+      map.frame(() => save.getSubjectLandGroups(), insets),
   };
 }

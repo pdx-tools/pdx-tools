@@ -1,4 +1,4 @@
-import type { Eu5Carry } from "../../campaignCarry";
+import type { CarriedView } from "../../campaignCarry";
 import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import { SharedCanvasModifierBits } from "@/lib/canvas_courier";
 import type { Eu5App, MapChangeData } from "@/wasm/wasm_eu5";
@@ -6,7 +6,14 @@ import type { Eu5App, MapChangeData } from "@/wasm/wasm_eu5";
 type ClickApp = Pick<Eu5App, "click" | "toggle" | "clear_focus_or_selection">;
 
 type ViewApp = ClickApp &
-  Pick<Eu5App, "set_map_mode" | "restore_filter" | "focus_in_selection" | "get_selection_summary">;
+  Pick<
+    Eu5App,
+    | "set_map_mode"
+    | "restore_filter"
+    | "restore_focus"
+    | "focus_in_selection"
+    | "get_selection_summary"
+  >;
 
 /** Change the selection as a click on the map does. */
 export function clickChange(app: ClickApp, event: LocationClickChangeEvent): MapChangeData {
@@ -22,7 +29,7 @@ export function clickChange(app: ClickApp, event: LocationClickChangeEvent): Map
 }
 
 /** Restore a campaign view within the game worker, before publishing its buffers. */
-export function restoreCampaignView(app: ViewApp, carry: Eu5Carry) {
+export function restoreCampaignView(app: ViewApp, carry: CarriedView) {
   const change = app.set_map_mode(carry.mapMode);
   const merge = (next: MapChangeData) => {
     change.colorsChanged ||= next.colorsChanged;
@@ -30,7 +37,14 @@ export function restoreCampaignView(app: ViewApp, carry: Eu5Carry) {
     change.gradient = next.gradient;
   };
   merge(app.restore_filter(carry.filter));
-  if (carry.focusedLocation !== null) merge(app.focus_in_selection(carry.focusedLocation));
+  const { focusedLocation } = carry;
+  if (focusedLocation !== null) {
+    merge(
+      carry.isSameSave
+        ? app.restore_focus(focusedLocation)
+        : app.focus_in_selection(focusedLocation),
+    );
+  }
   // A click on a snapshot applies to the save of that snapshot.
   if (carry.inspection) merge(clickChange(app, carry.inspection.click));
 

@@ -1,5 +1,5 @@
 import type { MarketGoodDetail, MarketRef } from "@/wasm/wasm_eu5";
-import type { LedgerSide } from "../../panel";
+import type { LedgerSide } from "@/components/panel/Facts";
 import type { Scope, Tables } from "../../tables";
 import {
   averagePrices,

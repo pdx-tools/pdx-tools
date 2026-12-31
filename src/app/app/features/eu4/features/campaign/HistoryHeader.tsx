@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatLongDate } from "@/features/timeline/date";
+import { formatLongDate } from "@/lib/gameDate";
 import { TimelineReadout } from "@/features/timeline/TimelineReadout";
 import type { AnalysisSave } from "@/features/eu4/analysis/campaignSaves";
 import { sourceText } from "./model";

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { guardRelease } from "./game-adapter";
+import { guardRelease } from "@/features/map/map-adapter";
 import { Eu5UIEngine } from "./ui-engine";
 import type { GameInstance, PaletteGradients, TimelineData } from "./game-adapter";
 

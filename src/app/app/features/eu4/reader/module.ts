@@ -1,4 +1,4 @@
-import { parseDate } from "@/features/timeline/date";
+import { parseDate } from "@/lib/gameDate";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { SaveIdentity } from "@/features/campaign/types";
 import { wasm } from "../worker/common";

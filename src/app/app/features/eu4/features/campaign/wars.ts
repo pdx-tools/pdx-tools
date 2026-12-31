@@ -1,5 +1,5 @@
 import type { CountryWar } from "@/wasm/wasm_eu4";
-import { dayNumber, parseDate } from "@/features/timeline/date";
+import { dayNumber, parseDate } from "@/lib/gameDate";
 
 /** A war of the followed country on the time axis, from its join to its exit. */
 export type LaneWar = {

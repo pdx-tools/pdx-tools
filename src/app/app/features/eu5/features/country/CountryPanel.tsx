@@ -1,5 +1,8 @@
 import type { CountryDetail } from "@/wasm/wasm_eu5";
-import { Columns, CountryFlag, NameLink, Panel, useSet, Waiting } from "../../panel";
+import { Columns, Panel, Waiting } from "@/components/panel/Panel";
+import { NameLink } from "@/components/panel/names";
+import { useSet } from "@/components/panel/set";
+import { CountryFlag } from "../../panel";
 import { NONE, rankOf, recordedYears, useTables } from "../../tables";
 import { DiplomacyTab } from "./DiplomacyTab";
 import { isAtWar, warsOf } from "./figures";

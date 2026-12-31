@@ -69,7 +69,7 @@ export function Eu5CampaignProvider({
         // An explicit open ends the preview. The preview did not change the
         // loaded save, so its selection is the one to carry.
         cancelPreview();
-        return { game: "eu5", payload: await captureEu5Carry(store) };
+        return { game: "eu5", payload: captureEu5Carry(store) };
       },
       prepare: (target) => step(stepInput(target)),
     }),

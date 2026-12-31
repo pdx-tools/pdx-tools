@@ -1,7 +1,10 @@
 import { useMemo } from "react";
 import { formatInt } from "@/lib/format";
-import { figure, layered, MarkPlot, scaleOf, step, tick } from "../../panel";
-import type { Key, PlotMark } from "../../panel";
+import { MarkPlot } from "@/components/panel/MarkPlot";
+import { layered } from "@/components/panel/Scatter";
+import { figure, tick } from "@/components/panel/forms";
+import { scaleOf, step } from "@/components/panel/scale";
+import type { Key, PlotMark } from "@/components/panel/MarkPlot";
 import { leaders } from "./figures";
 import type { Trader } from "./figures";
 import { priceTone } from "./priceMap";

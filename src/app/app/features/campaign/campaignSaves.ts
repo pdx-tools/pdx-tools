@@ -1,4 +1,4 @@
-import { dayNumber, parseDate } from "@/features/timeline/date";
+import { dayNumber, parseDate } from "@/lib/gameDate";
 import type { FeedSave } from "@/server-lib/fn/feed";
 import type { LocalSaveEntry } from "./localSaves";
 import { campaignMembership } from "./types";

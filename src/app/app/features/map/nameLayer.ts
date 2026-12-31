@@ -44,7 +44,9 @@ const FACES = [
   },
 ];
 
-const font = (size: number) => `600 ${size}px "Sofia Sans", "Public Sans", system-ui, sans-serif`;
+const FALLBACK = "system-ui, sans-serif";
+
+const font = (size: number, family: string) => `600 ${size}px ${family}`;
 
 /** The size that a text is measured at. Widths scale with the size. */
 const MEASURE_SIZE = 100;
@@ -167,6 +169,7 @@ export class MapNameLayer {
   /** When the names last gave the map their labels */
   private shownAt = -Infinity;
   private readonly widths = new Map<string, number>();
+  private family = FALLBACK;
 
   constructor(
     private frame: CanvasSize,
@@ -417,7 +420,7 @@ export class MapNameLayer {
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(name.angle);
-        drawName(ctx, name, { x: 0, y: 0, size, halo: HALO }, ink);
+        drawName(ctx, name, { x: 0, y: 0, size, halo: HALO }, ink, this.family);
         ctx.restore();
       }
     }
@@ -497,7 +500,7 @@ export class MapNameLayer {
     this.map.loadLabel(
       pen.x,
       pen.y,
-      drawPicture(this.ctx, name, { width, height, size, halo }, ink),
+      drawPicture(this.ctx, name, { width, height, size, halo }, ink, this.family),
     );
     const picture = { x: pen.x, y: pen.y, width, height, size, ink: inkKey(ink), stale: false };
     this.replaced ||= this.pictures.has(name);
@@ -519,7 +522,7 @@ export class MapNameLayer {
     const key = `${capitals ? "^" : "_"}${text}`;
     let width = this.widths.get(key);
     if (width === undefined) {
-      this.ctx.font = font(MEASURE_SIZE);
+      this.ctx.font = font(MEASURE_SIZE, this.family);
       this.ctx.letterSpacing = "0px";
       const shown = capitals ? text.toUpperCase() : text;
       width =
@@ -531,8 +534,8 @@ export class MapNameLayer {
   };
 
   /**
-   * Load the face into this worker. Until then, the names use a fallback
-   * face. Each file changes the widths of its letters when it loads.
+   * Load the faces into this worker. Until all are there, the names use a fallback and do not
+   * ask for them: Chromium keeps the fallback for each font string that a worker used too early.
    */
   private async loadFont(): Promise<void> {
     const { fonts } = self as unknown as { fonts?: FontFaceSet };
@@ -545,14 +548,14 @@ export class MapNameLayer {
           await face.load();
         } catch (error) {
           console.warn("The map names keep a fallback face for some letters", error);
-          return;
         }
-        this.widths.clear();
-        this.clearAtlas();
-        this.due = true;
-        this.dirty = true;
       }),
     );
+    this.family = `"Sofia Sans", "Public Sans", ${FALLBACK}`;
+    this.widths.clear();
+    this.clearAtlas();
+    this.due = true;
+    this.dirty = true;
   }
 }
 
@@ -581,13 +584,14 @@ function drawPicture(
   name: PlacedName,
   { width, height, size, halo }: { width: number; height: number; size: number; halo: number },
   ink: { letters: string; halo: string },
+  family: string,
 ): ImageData {
   const { canvas } = ctx;
   // A new size clears the canvas and its settings, so it only grows.
   if (canvas.width < width) canvas.width = width;
   if (canvas.height < height) canvas.height = height;
   ctx.clearRect(0, 0, width, height);
-  drawName(ctx, name, { x: width / 2, y: height / 2, size, halo }, ink);
+  drawName(ctx, name, { x: width / 2, y: height / 2, size, halo }, ink, family);
   return ctx.getImageData(0, 0, width, height);
 }
 
@@ -597,11 +601,12 @@ function drawName(
   name: PlacedName,
   at: { x: number; y: number; size: number; halo: number },
   ink: { letters: string; halo: string },
+  family: string,
 ): void {
   const { size } = at;
   const spacing = name.capitals ? size * CAPITAL_SPACING : 0;
   const text = name.capitals ? name.realm.text.toUpperCase() : name.realm.text;
-  ctx.font = font(size);
+  ctx.font = font(size, family);
   ctx.letterSpacing = `${spacing}px`;
   ctx.lineJoin = "round";
   ctx.textAlign = "center";

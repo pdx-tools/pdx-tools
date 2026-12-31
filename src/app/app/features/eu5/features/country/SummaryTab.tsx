@@ -1,21 +1,14 @@
 import { useMemo } from "react";
-import { yearOf } from "@/features/timeline/date";
+import { yearOf } from "@/lib/gameDate";
 import { formatInt } from "@/lib/format";
 import type { CountryDetail, ExpenseKind, Person } from "@/wasm/wasm_eu5";
-import {
-  Change,
-  ChartAndTable,
-  CountryName,
-  Facts,
-  figure,
-  Ledger,
-  LocationName,
-  Section,
-  KeyFigures,
-  useSet,
-  Waiting,
-} from "../../panel";
-import type { Fact, Form, LedgerSide, KeyFigure } from "../../panel";
+import { Change, Facts, Ledger, KeyFigures } from "@/components/panel/Facts";
+import { ChartAndTable, Section, Waiting } from "@/components/panel/Panel";
+import { figure } from "@/components/panel/forms";
+import { useSet } from "@/components/panel/set";
+import { CountryName, LocationName } from "../../panel";
+import type { Fact, LedgerSide, KeyFigure } from "@/components/panel/Facts";
+import type { Form } from "@/components/panel/forms";
 import { ESTATES, NONE, rankOf, sumBy, useTables } from "../../tables";
 import type { CountryTab, DetailTab } from "./CountryPanel";
 import { ownLevels } from "./figures";
@@ -42,8 +35,8 @@ export function SummaryTab({ world, row, detail }: DetailTab) {
 
 const STANDING = [
   { key: "effective", label: "Effective dev.", form: "amount" },
-  { key: "taxBase", label: "Tax base", unit: "ducats a month", form: "ducats" },
-  { key: "income", label: "Income", form: "ducats" },
+  { key: "taxBase", label: "Tax base", unit: "ducats a month", form: "amount" },
+  { key: "income", label: "Income", form: "amount" },
   { key: "levels", label: "Building levels", form: "count" },
   { key: "manpower", label: "Max manpower", form: "people" },
 ] as const satisfies { key: string; label: string; unit?: string; form: Form }[];
@@ -149,7 +142,7 @@ function Economy({ world: { countries }, row, detail: { expenses, lent, borrowed
     },
   ];
   const facts: Fact[] = [
-    { label: "Balance", value: <Change value={income - expense} form="ducats" judged /> },
+    { label: "Balance", value: <Change value={income - expense} form="amount" judged /> },
   ];
   if (expenses)
     sides.push({
@@ -157,23 +150,23 @@ function Economy({ world: { countries }, row, detail: { expenses, lent, borrowed
       total: expense,
       rows: expenses.map(({ kind, ducats }) => ({ label: EXPENSES[kind], value: ducats })),
     });
-  else facts.unshift({ label: "Expenses last month", value: expense, form: "ducats" });
+  else facts.unshift({ label: "Expenses last month", value: expense, form: "amount" });
   if (trade < 0)
     facts.push({
       label: "Trade loss",
-      value: <Change value={trade} form="ducats" judged />,
+      value: <Change value={trade} form="amount" judged />,
     });
-  facts.push({ label: "Treasury", value: gold, form: "ducats" });
-  if (lent > 0) facts.push({ label: "Lent", value: lent, form: "ducats" });
-  if (borrowed > 0) facts.push({ label: "Borrowed", value: borrowed, form: "ducats" });
+  facts.push({ label: "Treasury", value: gold, form: "amount" });
+  if (lent > 0) facts.push({ label: "Lent", value: lent, form: "amount" });
+  if (borrowed > 0) facts.push({ label: "Borrowed", value: borrowed, form: "amount" });
   if (lent > 0 || borrowed > 0)
     facts.push({
       label: "Net treasury",
-      value: <Change value={gold + lent - borrowed} form="ducats" judged />,
+      value: <Change value={gold + lent - borrowed} form="amount" judged />,
     });
   return (
     <Section title="Economy" unit="Ducats">
-      <Ledger form="ducats" sides={sides} />
+      <Ledger form="amount" sides={sides} />
       <Facts title="Economy" rows={facts} />
     </Section>
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayNumber } from "@/features/timeline/date";
+import { dayNumber } from "@/lib/gameDate";
 import type { LineageCell } from "@/wasm/wasm_eu4";
 import {
   NO_FOCUS,
