@@ -666,7 +666,8 @@ export const createMapEngine = async (
         const code = webKeyCodeToString[event.keyCode] ?? "Unknown";
         if (event.action === SharedCanvasEventAction.Down && !event.repeat) {
           pressedKeys.add(code);
-          app.on_key_down(code);
+          // The page steps the date with these, on the same press.
+          if (code !== "ArrowLeft" && code !== "ArrowRight") app.on_key_down(code);
         } else if (event.action === SharedCanvasEventAction.Up) {
           pressedKeys.delete(code);
           app.on_key_up(code);

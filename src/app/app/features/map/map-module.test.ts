@@ -260,6 +260,8 @@ describe("map input lifecycle", () => {
     expect(mocks.app.tick).toHaveBeenCalledTimes(ticks + 1);
     expect(mocks.app.render).toHaveBeenCalledTimes(renders + 1);
     writer.enqueueKeyboard(key("KeyW"));
+    // Steps the date, and leaves the map where it is.
+    writer.enqueueKeyboard(key("ArrowRight"));
     await nextFrame();
     expect(mocks.app.on_key_down.mock.calls).toEqual([["KeyW"], ["KeyW"]]);
   });
