@@ -3050,15 +3050,15 @@ impl<'a> AchievementHunter<'a> {
 
         let correct_tag = self.tag == "QUI";
         let desc = "currently Quizquiz";
-        
+
         result.and(AchievementCondition::new(correct_tag, desc));
 
         let capital_is_in_anjou = self.capital_is_province(ProvinceId::from(178));
-        let desc = "capital is Anjoui (178)";
+        let desc = "capital is Anjou (178)";
 
         result.and(AchievementCondition::new(capital_is_in_anjou, desc));
 
-        return result;
+        result
     }
 
     pub fn the_third_way(&self) -> AchievementResult {
