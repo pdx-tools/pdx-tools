@@ -49,12 +49,11 @@ export function Territory({ world: { countries }, moves, map }: TerritoryProps) 
         <Moves countries={countries} title="Last lost to" moves={moves.lost} unowned="Unowned" />
       </>
     );
-  const { land, given, counts } = moves.history;
+  const { land, counts } = moves.history;
   return (
     <>
       <LocationsLine counts={counts} />
       <TerritorialChanges countries={countries} land={land} map={map} />
-      <Moves countries={countries} title="Now held by subjects" moves={given} unowned="Unowned" />
     </>
   );
 }

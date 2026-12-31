@@ -278,8 +278,6 @@ export interface LandChange {
 
 export interface LandHistory {
   land: PastLand[];
-  /** Came to the country, and a subject has it now */
-  given: Move[];
   /** The locations that someone else had on the day `recent`. Null where the save leaves a day out. */
   recent: ReadonlySet<number> | null;
   /** Changes in the number of locations of the country itself, oldest first, then those of day `NONE` */
@@ -333,7 +331,6 @@ export function landHistory(
   recent: number,
 ): LandHistory {
   const land: PastLand[] = [];
-  const given = new Map<number, Move>();
   const newly = new Set<number>();
   const counts: LandHistory["counts"] = [];
   let isDated = true;
@@ -381,11 +378,10 @@ export function landHistory(
       if (owners.some(({ day }) => day === NONE)) isDated = false;
       if (owners.findLast(({ day }) => day <= recent)?.owner !== country)
         newly.add(location[first]);
-    } else if (has) addMove(given, now.owner, now.day);
+    }
   }
   return {
     land,
-    given: [...given.values()],
     recent: isDated ? newly : null,
     counts: counts.sort((a, b) => a.day - b.day),
   };

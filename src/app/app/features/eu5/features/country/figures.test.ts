@@ -39,7 +39,6 @@ it("counts land by who had it then and who has it now", () => {
   expect([...lost]).toEqual([1, 5, 0, 0]);
   expect([...apart]).toEqual([-3, 0, 3, 0]);
   const history = landHistory(tables.ownership, 0, 0, (row) => row === 2, 100);
-  expect(history.given).toEqual([{ row: 2, locations: 4, days: [150, 130, 150, 151] }]);
   const days = landDays(history.land).map(({ day, locations, gained, lost: gone, others }) => [
     day,
     [...locations],
