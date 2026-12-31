@@ -494,6 +494,7 @@ impl<'a> AchievementHunter<'a> {
             self.mehmet_ambition(),
             self.tiger_of_mysore(),
             self.pandya_empire(),
+            self.quizquiz_pro_quo(),
             self.the_third_way(),
             //            self.gothic_invasion(),
         ]
