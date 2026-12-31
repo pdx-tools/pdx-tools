@@ -7,7 +7,6 @@ import { INSET_MIN, setInsetWidth, useInsetMax, useInsetWidth } from "./insetWid
 import { Chevron } from "./Menu";
 import { usePlateKey } from "./plateKey";
 import { usePlateLayout } from "./plateLayout";
-import { useUndo } from "./Undo";
 import { usePointerDrag } from "./usePointerDrag";
 
 type Detent = "peek" | "half" | "full";
@@ -94,18 +93,13 @@ export function Inset({
   const focusNext = useRef<"open" | "collapse" | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // Esc goes to the contents, then undoes. Without a step to undo it
-  // goes up the path, and at the root it collapses the inset.
-  const undo = useUndo();
+  // Esc goes to the contents, then up the path, and at the root it collapses the inset.
   usePlateKey(ref, (event) => {
     if (event.key !== "Escape") return;
     if (onEscape()) {
       // What is in the inset took it.
-    } else if (undo?.canUndo) undo.undo();
-    else if (onBack) {
-      undo?.skip();
-      onBack();
-    } else if (open) {
+    } else if (onBack) onBack();
+    else if (open) {
       // Focus on a control outside the inset stays there.
       const focus = document.activeElement;
       if (focus === document.body || ref.current?.contains(focus)) focusNext.current = "open";

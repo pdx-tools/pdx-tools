@@ -29,8 +29,6 @@ export class UndoHistory<View extends UndoView, Camera> {
   private press = 0;
   /** Null before the first press, when nothing is the reader's doing */
   private camera: { at: Camera } | null = null;
-  /** A press whose changes are no step */
-  private skipped = -1;
   /** The step that further changes can join */
   private open: { press: number; isDate: boolean } | null = null;
 
@@ -53,17 +51,12 @@ export class UndoHistory<View extends UndoView, Camera> {
     this.camera = { at: camera };
   }
 
-  /** What the last press changes is no step. */
-  skip() {
-    this.skipped = this.press;
-  }
-
   /** The view as it is now */
   see(view: View) {
     const { view: before, camera, open, press } = this;
     this.view = view;
     if (isSame(view, before)) return;
-    if (!camera || this.isRestoring || this.skipped === press) {
+    if (!camera || this.isRestoring) {
       this.open = null;
       return;
     }

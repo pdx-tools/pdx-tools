@@ -25,8 +25,6 @@ export type { UndoView };
 interface Undo {
   canUndo: boolean;
   undo: () => void;
-  /** What the present press changes is no step, such as the way up that Esc takes without one. */
-  skip: () => void;
 }
 
 interface UndoMap {
@@ -35,10 +33,8 @@ interface UndoMap {
   returnToView: (view: WasmCameraView) => Promise<void>;
 }
 
-const UndoContext = createContext<Undo | null>(null);
-
 /** Null on a plate without an `UndoProvider` */
-export const useUndo = () => useContext(UndoContext);
+const UndoContext = createContext<Undo | null>(null);
 
 /**
  * One Undo for a pick, a map mode, a date and a page, with the camera. It
@@ -113,16 +109,13 @@ export function UndoProvider<View extends UndoView>({
     });
   }, [steps, shown]);
 
-  const value = useMemo(
-    () => ({ canUndo: canUndo && !disabled, undo, skip: () => steps.skip() }),
-    [canUndo, disabled, undo, steps],
-  );
+  const value = useMemo(() => ({ canUndo: canUndo && !disabled, undo }), [canUndo, disabled, undo]);
   return <UndoContext value={value}>{children}</UndoContext>;
 }
 
-/** The first of the map tools, while there is something to undo. Ctrl+Z presses it; Esc does too, in the order that the inset keeps. */
+/** The first of the map tools, while there is something to undo. Ctrl+Z presses it. */
 export function UndoButton() {
-  const undo = useUndo();
+  const undo = useContext(UndoContext);
   const button = useRef<HTMLButtonElement>(null);
   useWindowListener("keydown", (event) => {
     const isUndo =
@@ -134,7 +127,7 @@ export function UndoButton() {
   });
   if (!undo?.canUndo) return null;
   return (
-    <ToolButton ref={button} label="Undo" shortcut="Esc" onClick={undo.undo}>
+    <ToolButton ref={button} label="Undo" shortcut="Ctrl+Z" onClick={undo.undo}>
       <svg
         viewBox="0 0 16 16"
         className="size-4"

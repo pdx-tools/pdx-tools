@@ -153,7 +153,7 @@ test("Undo takes back a page, a pick, a map mode and a run of keys, with the cam
   // A press on the sea and a second pick of Milan change nothing, and are no steps.
   await page.mouse.click(520, 420);
   await selectMapMode(page, "Population");
-  // Esc lets go of a mark that is read by key, and undoes nothing yet.
+  // Esc lets go of a mark that is read by key, and closes nothing yet.
   await inset.getByRole("application").first().press("ArrowRight");
   await page.keyboard.press("Escape");
   await search(page, "Milan", /MLO Milan/);
@@ -162,9 +162,14 @@ test("Undo takes back a page, a pick, a map mode and a run of keys, with the cam
   await link("Cloth").press("Enter");
   await expect(heading("Cloth")).toBeFocused();
 
+  // Esc goes up a page, which is a step too.
   await page.keyboard.press("Escape");
   await expect(heading("Milan")).toBeVisible();
   await expect(link("Cloth")).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect(heading("Cloth")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(heading("Milan")).toBeVisible();
   await page.keyboard.press("Control+z");
   await expect(heading("Population")).toBeVisible();
   await undo.click();

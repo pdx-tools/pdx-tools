@@ -19,7 +19,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { action: "Remove from selection", modifiers: ["Alt"], keys: ["Click"] },
       { action: "Add or remove by touch", keys: ["Hold"] },
       { action: "Clear, on empty map", keys: ["Click"] },
-      { action: "Undo, then go up a page, then collapse the inset", keys: ["Esc"] },
+      { action: "Go up a page, then collapse the inset", keys: ["Esc"] },
       { action: "Undo", modifiers: ["Ctrl"], keys: ["Z"] },
     ],
   },
