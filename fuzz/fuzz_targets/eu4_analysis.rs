@@ -65,7 +65,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = ws.alive_countries();
     let _ = ws.info();
     let _ = ws.mode();
-    let _ = ws.initial_map_position();
+    let _ = ws.capital_color_index(None);
     let _ = ws.countries();
     // What campaign analysis keeps of each save.
     let _ = eu4app::analysis::extract(ws.query(), String::from("fuzz")).map(|x| x.encode());
@@ -142,7 +142,7 @@ fuzz_target!(|data: &[u8]| {
         let _ = ws.country_casualties(tag);
         let _ = ws.country_institutions(country, 0.1, None, false, &HashMap::new());
         let _ = ws.country_institutions(country, -1.0, Some(-50), true, &overrides);
-        let _ = ws.map_position_of(tag);
+        let _ = ws.capital_color_index(Some(tag));
     }
 
     // Province pages and map tooltips.

@@ -321,11 +321,11 @@ fn main() {
         let s = stage("first paint");
         let achievements = ws.achievements();
         let countries = ws.countries();
-        let position = ws.initial_map_position();
+        let capital = ws.capital_color_index(None);
         let political = colors(&ws, MapPayloadKind::Political);
         s.end();
         eprintln!(
-            "  achievements digest={:016x} countries digest={:016x} position={position:?} political digest={:016x}",
+            "  achievements digest={:016x} countries digest={:016x} capital={capital:?} political digest={:016x}",
             json_digest(&achievements),
             json_digest(&countries),
             digest(&political)

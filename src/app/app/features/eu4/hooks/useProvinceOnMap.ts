@@ -1,8 +1,7 @@
 import { useEffect, useMemo } from "react";
-import type { MapController } from "@pdx.tools/map";
+import type { Eu4Map } from "../map/eu4Map";
 import { coveredWidth, useSideBarContainer } from "../components/SideBarContainer";
 import { useEu4Actions, useEu4Map } from "../store";
-import { getEu4Worker } from "../worker";
 import { captureException } from "@/lib/captureException";
 
 /**
@@ -54,7 +53,7 @@ export const mapLink = (onMap: ReturnType<typeof useProvinceOnMap>, provinces: n
  * lets go of only what it holds, so one that unmounts, as a scrolled row
  * does, leaves the others' provinces lit.
  */
-export function provinceHighlight(map: MapController) {
+export function provinceHighlight(map: Eu4Map) {
   const s = highlightOf(map);
   const owner = {};
   const held = (provinces: number | readonly number[]) => ({
@@ -88,10 +87,10 @@ export function provinceHighlight(map: MapController) {
   };
 }
 
-/** Light the province picked on the map, by its color index, when no list holds the highlight. */
-export function selectProvince(map: MapController, colorIndex: number | null) {
+/** Light the province picked on the map, when no list holds the highlight. */
+export function selectProvince(map: Eu4Map, id: number | null) {
   const s = highlightOf(map);
-  s.selected = colorIndex;
+  s.selected = id;
   applyHighlight(map, s);
 }
 
@@ -102,18 +101,15 @@ type Highlight = {
   hovered: Held | null;
   focused: Held | null;
   picked: Held | null;
-  /** The color index of the province picked on the map */
+  /** The province picked on the map */
   selected: number | null;
-  /** The map's color index of each province ID, once the worker answers. */
-  colorIndex: Uint16Array | null;
-  loading: boolean;
-  /** The color indices last sent to the map, joined */
+  /** The provinces last sent to the map, joined */
   sent: string;
 };
 
-const highlights = new WeakMap<MapController, Highlight>();
+const highlights = new WeakMap<Eu4Map, Highlight>();
 
-function highlightOf(map: MapController) {
+function highlightOf(map: Eu4Map) {
   let s = highlights.get(map);
   if (!s) {
     s = {
@@ -121,8 +117,6 @@ function highlightOf(map: MapController) {
       focused: null,
       picked: null,
       selected: null,
-      colorIndex: null,
-      loading: false,
       sent: "",
     };
     highlights.set(map, s);
@@ -131,31 +125,10 @@ function highlightOf(map: MapController) {
 }
 
 /** Send the map what should be lit now. The map's calls run in order, so the last one wins. */
-function applyHighlight(map: MapController, s: Highlight) {
+function applyHighlight(map: Eu4Map, s: Highlight) {
   const held = (s.hovered ?? s.focused ?? s.picked)?.ids;
-  const colorIndex = s.colorIndex;
-  if (held && !colorIndex) {
-    if (s.loading) return;
-    s.loading = true;
-    // A failure is asked again at the next change.
-    void getEu4Worker()
-      .eu4GetProvinceIdToColorIndex()
-      .then((x) => {
-        s.colorIndex = x;
-        applyHighlight(map, s);
-      }, captureException)
-      .finally(() => (s.loading = false));
-    return;
-  }
-  const lit =
-    held && colorIndex
-      ? held.flatMap((id) => colorIndex[id] ?? [])
-      : s.selected === null
-        ? []
-        : [s.selected];
+  const lit = held ?? (s.selected === null ? [] : [s.selected]);
   if (lit.join() === s.sent) return;
   s.sent = lit.join();
-  const done =
-    lit.length === 0 ? map.unhighlightProvince() : map.highlightProvince({ colorIndices: lit });
-  void Promise.resolve(done).catch(captureException);
+  map.lightProvinces(lit).catch(captureException);
 }

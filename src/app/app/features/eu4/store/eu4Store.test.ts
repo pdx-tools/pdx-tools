@@ -11,7 +11,6 @@ vi.mock("../worker/getEu4Worker", () => ({
   getEu4Worker: () => ({ eu4GetTimeline: async () => ({ ...timeline }), ...worker }),
 }));
 vi.mock("@/services/appApi", () => ({ pdxApi: {} }));
-vi.mock("../features/map/resources", () => ({ webgl2Capabilities: () => null }));
 vi.mock("@/features/timeline/datePlate", () => ({
   readDatePlateColors: () => ({}),
   readDatePlateFonts: () => ({}),
@@ -35,9 +34,8 @@ it("keeps the date on a new write of the save, unless the view is at the end", a
     input: { kind: "server", saveId: "save" },
   } as unknown as Init["save"];
   const map = {
-    update: () => {},
+    setBorders: () => {},
     updateProvinceColors: () => {},
-    redrawMap: () => {},
   } as unknown as Init["map"];
   const store = await createEu4Store({ store: null, save, map, settings: {} as Init["settings"] });
   const write = async (days: number) => {
@@ -72,7 +70,7 @@ it("closes the war over the country drawer when a country is picked, the drawer 
     countries: [],
     defaultSelectedCountry: "FRA",
   } as unknown as Init["save"];
-  const map = { update: () => {}, updateProvinceColors: () => {} } as unknown as Init["map"];
+  const map = { setBorders: () => {}, updateProvinceColors: () => {} } as unknown as Init["map"];
   const settings = {} as Init["settings"];
   const store = await createEu4Store({ store: null, save, map, settings });
   const { actions } = store.getState();
@@ -100,7 +98,7 @@ it("closes the war over the campaign sheet when the sheet closes or the save cha
     countries: [],
     defaultSelectedCountry: "FRA",
   } as unknown as Init["save"];
-  const map = { update: () => {}, updateProvinceColors: () => {} } as unknown as Init["map"];
+  const map = { setBorders: () => {}, updateProvinceColors: () => {} } as unknown as Init["map"];
   const settings = {} as Init["settings"];
   const store = await createEu4Store({ store: null, save, map, settings });
   const { actions } = store.getState();
@@ -127,9 +125,8 @@ async function mapStore() {
   } as unknown as Init["save"];
   const painted: unknown[] = [];
   const map = {
-    update: () => {},
+    setBorders: () => {},
     updateProvinceColors: (primary: unknown) => painted.push(primary),
-    redrawMap: () => {},
   } as unknown as Init["map"];
   const store = await createEu4Store({ store: null, save, map, settings: {} as Init["settings"] });
   worker.eu4MapColors.mockClear();

@@ -23,6 +23,7 @@ import { timeSync } from "@/lib/timeit";
 import { createBudget } from "../features/country-details/budget";
 export * from "./init";
 export * from "./timeline";
+export * from "./map";
 
 export const getRawData = () => wasm.viewData();
 export const melt = () => wasm.melt();
@@ -167,21 +168,6 @@ export function eu4GetCountryStates(tag: string): CountryStateDetails[] {
 
 export function eu4GetCountryEstates(tag: string) {
   return wasm.save.get_country_estates(tag);
-}
-
-export function eu4InitialMapPosition(): [number, number] {
-  const result = wasm.save.initial_map_position();
-  return [result[0], result[1]];
-}
-
-export function eu4MapPositionOf(tag: string): [number, number] {
-  const result = wasm.save.map_position_of_tag(tag);
-  return [result[0], result[1]];
-}
-
-export function eu4MapPositionOfProvince(id: number): [number, number] | null {
-  const result = wasm.save.map_position_of_province(id);
-  return result ? [result[0], result[1]] : null;
 }
 
 export function eu4GetPlayerHistories() {

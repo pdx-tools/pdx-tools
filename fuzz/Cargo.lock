@@ -177,6 +177,7 @@ dependencies = [
  "eu4game",
  "eu4game-data",
  "eu4save",
+ "pdx-map",
  "pdx-tokens",
  "serde",
 ]

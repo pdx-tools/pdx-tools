@@ -1,19 +1,16 @@
-import { transfer, wrap } from "comlink";
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect";
 import { fetchOk } from "@/lib/fetch";
 import { log } from "@/lib/log";
 import { emitEvent } from "@/lib/events";
 import { timeAsync } from "@/lib/timeit";
-import { MapController, createMapWorker } from "@pdx.tools/map";
-import type { MapWorker, InitToken } from "@pdx.tools/map";
-import { useRef, useEffect, useReducer } from "react";
+import { useCallback, useRef, useEffect, useReducer, useState } from "react";
 import type { Dispatch } from "react";
-import { releaseUrls, shaderUrls } from "../features/map/resources";
+import { releaseUrls } from "../features/map/resources";
+import { Eu4Map, Eu4MapHost } from "../map/eu4Map";
 import { getEu4Worker } from "../worker/getEu4Worker";
 import { initialEu4CountryFilter, createEu4Store, isShownInput, loadSettings } from "./eu4Store";
 import type { Eu4Store } from "./eu4Store";
 import { pdxAbortController } from "@/lib/abortController";
-import { check } from "@/lib/isPresent";
 import { captureException } from "@/lib/captureException";
 import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
 import { campaignTransitions } from "@/features/campaign/transitions";
@@ -102,26 +99,11 @@ function getSaveInfo(
   }
 }
 
-let initTokenTask: Promise<InitToken> | undefined;
-let mapWorker: undefined | ReturnType<typeof createMapComlink>;
-function createMapComlink() {
-  return wrap<MapWorker>(createMapWorker());
-}
-export function getMapWorker() {
-  return (mapWorker ??= createMapComlink());
-}
-
-function hasTransferredOffscreen(canvas: HTMLCanvasElement) {
-  return !!canvas.getAttribute("data-offscreen");
-}
-
 async function loadEu4Save(
   save: Eu4SaveInput,
-  mapCanvas: HTMLCanvasElement,
+  host: Eu4MapHost,
   dispatch: Dispatch<Eu4LoadActions>,
-  mapContainer: HTMLElement,
   signal: AbortSignal,
-  eagerLoadTerrain: boolean,
 ) {
   const run = async <T,>(task: Task<T>) => {
     signal.throwIfAborted();
@@ -132,35 +114,7 @@ async function loadEu4Save(
 
   dispatch({ kind: "start" });
 
-  // The map draws in a worker, so without OffscreenCanvas it cannot start.
-  if (!hasTransferredOffscreen(mapCanvas) && !("transferControlToOffscreen" in mapCanvas)) {
-    throw new UnsupportedEnvironmentError("OffscreenCanvas is not available in this browser");
-  }
-
   const worker = getEu4Worker();
-
-  const mapWorker = getMapWorker();
-  const shadersTask = hasTransferredOffscreen(mapCanvas)
-    ? check(initTokenTask, "empty init token task")
-    : (initTokenTask = new Promise<InitToken>((res, reject) => {
-        const bounds = mapContainer.getBoundingClientRect();
-        mapCanvas.width = bounds.width * window.devicePixelRatio;
-        mapCanvas.height = bounds.height * window.devicePixelRatio;
-        mapCanvas.style.width = `${bounds.width}px`;
-        mapCanvas.style.height = `${bounds.height}px`;
-        const offscreen = mapCanvas.transferControlToOffscreen();
-        mapCanvas.setAttribute("data-offscreen", "true");
-        return runTask(dispatch, {
-          fn: () => mapWorker.init(transfer(offscreen, [offscreen]), shaderUrls()),
-          name: "shader compilation",
-          progress: 10,
-        }).then(res, reject);
-      }));
-
-  // The map tasks settle while the load awaits the save, so mark them handled.
-  // A failure then reaches the load's error path once, and not Sentry first as
-  // an unhandled rejection.
-  shadersTask.catch(() => {});
 
   const initTasks = Promise.all([
     run({
@@ -192,57 +146,11 @@ async function loadEu4Save(
 
   const resources = releaseUrls(release);
 
-  const mapControllerTask = Promise.all([
-    shadersTask,
-    run({
-      fn: () =>
-        mapWorker.withResources(
-          {
-            provinces1: resources.provinces1,
-            provinces2: resources.provinces2,
-            terrain1: resources.terrain1,
-            terrain2: resources.terrain2,
-            stripes: resources.stripes,
-          },
-          resources.provincesUniqueColor,
-          resources.provincesUniqueIndex,
-        ),
-      name: "textures fetched and bitmapped",
-      progress: 10,
-    }),
-    run({
-      fn: () =>
-        mapWorker.withTerrainImages(
-          {
-            colorMap: resources.colorMap,
-            sea: resources.sea,
-            normal: resources.normal,
-            rivers1: resources.rivers1,
-            rivers2: resources.rivers2,
-            water: resources.water,
-            surfaceRock: resources.surfaceRock,
-            surfaceGreen: resources.surfaceGreen,
-            surfaceNormalRock: resources.surfaceNormalRock,
-            surfaceNormalGreen: resources.surfaceNormalGreen,
-            heightMap: resources.heightmap,
-          },
-          { eager: eagerLoadTerrain },
-        ),
-      name: "primed terrain textures",
-      progress: 10,
-    }),
-  ])
-    .then(([init, resources, terrain]) =>
-      run({
-        fn: () => mapWorker.withMap(window.devicePixelRatio, init, resources, terrain),
-        name: "constructed offscreen worker",
-        progress: 5,
-      }),
-    )
-    .then((map) => new MapController(mapWorker, map, mapCanvas, mapContainer));
-  // The load awaits the map last. When an earlier step fails or the load is
-  // cancelled, nothing awaits it, so its rejection must not go unhandled.
-  mapControllerTask.catch(() => {});
+  const loadMap = () => host.engine(release, resources.map);
+  // The first map loads next to the save. A later one takes the map off the
+  // screen, so it waits until the save is known to open.
+  const isMapKept = host.shows(release);
+  if (host.isEmpty) loadMap().catch(() => {});
 
   const [gameData, provincesUniqueIndex] = await Promise.all([
     run({
@@ -268,21 +176,13 @@ async function loadEu4Save(
     name: "save deserialized",
     progress: 40,
   });
-  const [countries, mapPosition] = await Promise.all([
-    run({
-      fn: () => worker.eu4GetCountries(),
-      name: "get countries",
-      progress: 3,
-    }),
+  const countries = await run({
+    fn: () => worker.eu4GetCountries(),
+    name: "get countries",
+    progress: 3,
+  });
 
-    run({
-      fn: () => worker.eu4InitialMapPosition(),
-      name: "initial map position",
-      progress: 3,
-    }),
-  ]);
-
-  const { primary, secondary } = await run({
+  const { primary: initialPoliticalMapColors } = await run({
     fn: () =>
       worker.eu4MapColors({
         date: undefined,
@@ -294,18 +194,12 @@ async function loadEu4Save(
     progress: 4,
   });
 
-  const initialPoliticalMapColors = new Uint8Array(primary);
-
-  const map = await mapControllerTask;
-  map.updateProvinceColors(primary, secondary, { country: primary });
+  const engine = await run({ fn: loadMap, name: "map loaded", progress: 20 });
+  const map = new Eu4Map(host.courier, engine);
 
   const carry = campaignTransitions.takeView("eu4", meta.playthroughId);
-  if (carry?.camera) {
-    map.setCamera(carry.camera);
-  } else if (!meta.multiplayer) {
-    map.setScaleOfMax(0.25);
-    map.moveCameraTo({ x: mapPosition[0], y: mapPosition[1] });
-  }
+  // A step on the same map keeps its view.
+  if (!carry || !isMapKept) await map.open(carry?.viewport ?? null, !meta.multiplayer);
 
   const saveInfo = getSaveInfo(save);
 
@@ -323,13 +217,7 @@ async function loadEu4Save(
   };
 }
 
-const useMapContainer = () => {
-  const mapContainer = useRef<HTMLDivElement>(null);
-  return mapContainer;
-};
-
 export const useLoadEu4 = (save: Eu4SaveInput) => {
-  const mapCanvas = useRef<HTMLCanvasElement>(null);
   const [{ loading, data, error }, dispatch] = useReducer(loadStateReducer, {
     loading: null,
     data: null,
@@ -341,10 +229,26 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
     storeRef.current = data;
   });
 
-  const mapContainer = useMapContainer();
+  const [host, setHost] = useState<Eu4MapHost | null>(null);
+  /** The map lives as long as the element that holds its canvas. */
+  const mapContainer = useCallback((container: HTMLDivElement) => {
+    // The map draws in a worker, which shares memory with the page for its input.
+    const hasOffscreen = "transferControlToOffscreen" in HTMLCanvasElement.prototype;
+    if (!hasOffscreen || !window.crossOriginIsolated) {
+      const error = new UnsupportedEnvironmentError(
+        `${hasOffscreen ? "Shared memory" : "OffscreenCanvas"} is not available in this browser`,
+      );
+      dispatch({ kind: "error", error });
+      return;
+    }
+    const host = new Eu4MapHost();
+    host.courier.attach(container);
+    setHost(host);
+    return () => host.dispose();
+  }, []);
 
   useEffect(() => {
-    if (mapCanvas.current === null || mapContainer.current === null) {
+    if (host === null) {
       return;
     }
 
@@ -353,32 +257,19 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
     }
 
     const controller = pdxAbortController();
-    const settings = loadSettings();
-    loadEu4Save(
-      save,
-      mapCanvas.current,
-      dispatch,
-      mapContainer.current,
-      controller.signal,
-      settings.renderTerrain,
-    )
+    loadEu4Save(save, host, dispatch, controller.signal)
       .then(async ({ map, carry, ...rest }) => {
-        storeRef.current?.getState().map.dispose?.();
-
-        const store = await createEu4Store({
-          store: storeRef.current,
-          save: rest,
-          map,
-          settings,
-          carry,
-        });
-
-        map.attachDOMHandlers();
-
-        await runTask(dispatch, {
-          fn: () => map.redrawMap(),
+        const store = await runTask(dispatch, {
+          fn: () =>
+            createEu4Store({
+              store: storeRef.current,
+              save: rest,
+              map,
+              settings: loadSettings(),
+              carry,
+            }),
           name: "first render",
-          progress: 4,
+          progress: 8,
         });
 
         dispatch({ kind: "data", data: store });
@@ -396,30 +287,7 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
     return () => {
       controller.abort();
     };
-  }, [save, mapContainer]);
+  }, [save, host]);
 
-  useEffect(() => {
-    const canvas = mapCanvas.current;
-    if (canvas === null) {
-      return;
-    }
-
-    function glLost(e: Event) {
-      const evt = e as WebGLContextEvent;
-      const error = new Error(
-        `PDX Tools map crashed with webgl context lost.${
-          evt.statusMessage && ` Additional info: ${evt.statusMessage}.`
-        } This may indicate an issue in PDX Tools or browser. To help diagnose the bug, consider trying other browsers and attaching WebGL report (https://webglreport.com/?v=2) and GPU status (ie: \`chrome://gpu\`).`,
-      );
-      dispatch({ kind: "error", error });
-      captureException(error);
-    }
-
-    canvas.addEventListener("webglcontextlost", glLost);
-    return () => {
-      canvas.removeEventListener("webglcontextlost", glLost);
-    };
-  }, [mapCanvas]);
-
-  return { loading, data, error, mapCanvas, mapContainer };
+  return { loading, data, error, mapContainer };
 };

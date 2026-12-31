@@ -319,7 +319,7 @@ export const createMapEngine = async (
     onProgress,
   }: {
     mapBundle: { fetch: () => Promise<Uint8Array> };
-    onProgress?: (increment: number, stage: string) => void;
+    onProgress: (increment: number, stage: string) => void;
   },
 ) => {
   let prevDimensions = {
@@ -328,15 +328,15 @@ export const createMapEngine = async (
     scaleFactor: display.scaleFactor,
   };
   const { module: wasm, memory } = await initialized;
-  onProgress?.(5, "Preparing canvas");
+  onProgress(5, "Preparing canvas");
 
   const canvasInit = await timeAsync("Canvas Initialization", () =>
     wasm.PdxCanvasSurface.init(canvas, display),
   );
-  onProgress?.(5, "Loading map data");
+  onProgress(5, "Loading map data");
 
   const [bundle, settings] = await Promise.all([mapBundle.fetch(), worldTask]);
-  onProgress?.(12, "Building map textures");
+  onProgress(12, "Building map textures");
 
   try {
     const app = timeSync("Load Map", () => {
@@ -345,7 +345,7 @@ export const createMapEngine = async (
     });
     app.set_theme(theme);
     log(`Map wasm memory: ${formatInt(memory.buffer.byteLength / 2 ** 20)} MiB`);
-    onProgress?.(18, "Rendering map");
+    onProgress(18, "Rendering map");
     appResolve(app);
   } catch (e) {
     appReject(e);
@@ -403,6 +403,8 @@ export const createMapEngine = async (
   };
 
   const hasBoxSelectModifier = (modifiers?: number): boolean => {
+    // A game without area selection keeps these keys for its clicks.
+    if (boxSelectCommitCallback === null) return false;
     if (modifiers !== undefined) {
       return (
         (modifiers & SharedCanvasModifierBits.Shift) !== 0 ||
@@ -845,19 +847,35 @@ export const createMapEngine = async (
   rafRender();
 
   return proxy({
+    /** What the page shows of the map now. */
+    generateViewScreenshot: async (caption?: ScreenshotCaption): Promise<Blob> => {
+      applyPendingSync();
+      const picture = new OffscreenCanvas(canvas.width, canvas.height);
+      const ctx = picture.getContext("2d", { alpha: false });
+      if (!ctx) throw new Error("Failed to get 2D context for a screenshot");
+      // A browser may clear the canvas after this task, so draw just before the copy.
+      app.render();
+      ctx.drawImage(canvas, 0, 0);
+      drawCaption(ctx, caption);
+      return picture.convertToBlob({ type: "image/png" });
+    },
+
     generateWorldScreenshot: async (
-      fullResolution: boolean,
-      /** A picture that the game draws for the bottom left corner */
-      caption?: ImageBitmap,
+      /** Pixels of the picture for each world unit */
+      scale: 0.5 | 1 | 2,
+      caption?: ScreenshotCaption,
     ): Promise<Blob> => {
       applyPendingSync();
 
-      // The world renders in strips, so borders continue across the seams
-      const shot = app.plan_world_screenshot();
+      // The world renders in strips, so borders continue across the seams.
+      // Half size is drawn at full size and scaled down, which keeps thin borders.
+      const drawScale = Math.max(1, scale);
+      const shot = app.plan_world_screenshot(drawScale);
       const target = await openExport(shot.stripWidth, shot.height);
+      target.renderer.set_location_borders(app.location_borders_at_zoom(scale));
       try {
-        const scale = fullResolution ? 1 : 0.5;
-        const output = { width: shot.width * scale, height: shot.height * scale };
+        const shrink = scale / drawScale;
+        const output = { width: shot.width * shrink, height: shot.height * shrink };
 
         const compositeCanvas = new OffscreenCanvas(output.width, output.height);
         const ctx = compositeCanvas.getContext("2d");
@@ -866,16 +884,21 @@ export const createMapEngine = async (
         }
 
         for (const strip of shot.strips) {
-          target.renderer.render_world_rect(strip.x, 0, shot.stripWidth, shot.height);
+          target.renderer.render_world_rect(
+            strip.x / drawScale,
+            0,
+            shot.stripWidth / drawScale,
+            shot.height / drawScale,
+          );
           ctx.drawImage(
             target.canvas,
             0,
             0,
             strip.width,
             shot.height,
-            strip.x * scale,
+            strip.x * shrink,
             0,
-            strip.width * scale,
+            strip.width * shrink,
             output.height,
           );
         }
@@ -887,11 +910,7 @@ export const createMapEngine = async (
         if (names.visible) names.drawImage(ctx, { x: 0, y: 0, width, height }, 0.5);
         ctx.resetTransform();
 
-        if (caption) {
-          const margin = 200 * scale;
-          ctx.drawImage(caption, margin, output.height - caption.height - margin);
-          caption.close();
-        }
+        drawCaption(ctx, caption);
 
         // Convert composite canvas to PNG blob and return
         return await compositeCanvas.convertToBlob({ type: "image/png" });
@@ -1060,6 +1079,20 @@ export const createMapEngine = async (
     stopHoverTracking: stopHoverTracking,
   });
 };
+
+/** A picture that the game draws for the bottom left corner of a screenshot */
+export type ScreenshotCaption = {
+  image: ImageBitmap;
+  /** Its distance from the edges, in pixels */
+  margin: number;
+};
+
+function drawCaption(ctx: OffscreenCanvasRenderingContext2D, caption?: ScreenshotCaption) {
+  if (!caption) return;
+  const { image, margin } = caption;
+  ctx.drawImage(image, margin, ctx.canvas.height - image.height - margin);
+  image.close();
+}
 
 /** A canvas apart from the page's that draws the map for an export. */
 type MapExport = {

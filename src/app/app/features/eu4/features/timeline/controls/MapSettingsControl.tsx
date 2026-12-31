@@ -11,14 +11,12 @@ import {
   useShowCountryBorders,
   useShowMapModeBorders,
   useShowProvinceBorders,
-  useTerrainOverlay,
 } from "../../../store";
 import { GameButton } from "@/components/game/Button";
 
 export function MapSettingsControl() {
   const actions = useEu4Actions();
   const mode = useEu4MapMode();
-  const terrain = useTerrainOverlay();
   const stripes = useMapShowStripes();
   const subjectHue = usePaintSubjectInOverlordHue();
   const provinceBorders = useShowProvinceBorders();
@@ -43,11 +41,6 @@ export function MapSettingsControl() {
           <ExportMenu />
         </div>
         <div className="flex flex-col gap-2">
-          <ToggleRow
-            value={terrain}
-            onChange={actions.setTerrainOverlay}
-            text="Overlay terrain textures"
-          />
           <ToggleRow
             value={stripes}
             onChange={actions.setMapShowStripes}

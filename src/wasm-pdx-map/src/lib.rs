@@ -157,18 +157,18 @@ impl PdxScreenshotRenderer {
     #[wasm_bindgen]
     pub fn render_world_rect(
         &mut self,
-        x: u32,
-        y: u32,
-        width: u32,
-        height: u32,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
     ) -> Result<(), JsError> {
-        if width == 0 || height == 0 {
+        if width <= 0.0 || height <= 0.0 {
             return Err(JsError::new("world rectangle cannot be empty"));
         }
 
         let bounds = ViewportBounds {
-            rect: WorldRect::new(WorldPoint::new(x, y), WorldSize::new(width, height)).as_f32(),
-            zoom_level: self.size.width as f32 / width as f32,
+            rect: WorldRect::new(WorldPoint::new(x, y), WorldSize::new(width, height)),
+            zoom_level: self.size.width as f32 / width,
         };
         self.renderer
             .render(bounds)
@@ -183,8 +183,8 @@ pub struct ScreenshotStrip {
     pub width: u32,
 }
 
-/// How to draw a screenshot of the whole world, at one pixel per world pixel,
-/// in strips that the GPU can hold. Draw each strip on a canvas `strip_width`
+/// How to draw a screenshot of the whole world, at `scale` pixels per world
+/// pixel, in strips that the GPU can hold. Draw each strip on a canvas `strip_width`
 /// by `height`, so borders continue across the seams, and copy its first
 /// `width` columns to `x` of the screenshot.
 #[derive(Clone, Debug, Serialize, tsify::Tsify)]
@@ -197,22 +197,23 @@ pub struct WorldScreenshotPlan {
 }
 
 impl WorldScreenshotPlan {
-    pub fn new(map: &SurfaceMapRenderer) -> Result<Self, JsError> {
+    pub fn new(map: &SurfaceMapRenderer, scale: u32) -> Result<Self, JsError> {
         let world = map.hemisphere_size().world();
+        let (width, height) = (world.width * scale, world.height * scale);
         let max_texture = map.gpu().max_texture_dimension();
-        if world.height > max_texture {
+        if height > max_texture {
             return Err(JsError::new(
                 "The GPU is too small for a screenshot of the world",
             ));
         }
-        let plan = StripPlan::new(world.width, max_texture);
+        let plan = StripPlan::new(width, max_texture);
         let strips = plan.strips().iter().map(|strip| ScreenshotStrip {
             x: strip.x,
             width: strip.width,
         });
         Ok(Self {
-            width: world.width,
-            height: world.height,
+            width,
+            height,
             strip_width: plan.render_width(),
             strips: strips.collect(),
         })

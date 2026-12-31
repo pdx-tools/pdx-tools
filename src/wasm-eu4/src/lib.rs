@@ -368,6 +368,7 @@ impl SaveFile {
 
     /// The map's location arrays with these colors, which have RGBA for each
     /// province in color index order. `lit` are the provinces to outline.
+    /// None for the colors of a save of another patch.
     pub fn paint_provinces(
         &self,
         primary: &[u8],
@@ -375,13 +376,13 @@ impl SaveFile {
         country: &[u8],
         borders: Ts<MapBorders>,
         lit: Vec<u16>,
-    ) -> Result<Vec<u32>, JsError> {
+    ) -> Result<Option<Vec<u32>>, JsError> {
         let size = self.ws.color_index().len() * 4;
         if [primary, secondary, country]
             .iter()
             .any(|x| x.len() != size)
         {
-            return Err(JsError::new("the colors are not those of this map"));
+            return Ok(None);
         }
         let colors = ProvinceColors {
             primary,
@@ -390,7 +391,7 @@ impl SaveFile {
         };
         let lit: Vec<_> = lit.into_iter().map(ProvinceId::new).collect();
         let arrays = self.ws.paint_provinces(colors, borders.to_rust()?, &lit);
-        Ok(arrays.as_data().to_vec())
+        Ok(Some(arrays.as_data().to_vec()))
     }
 
     pub fn get_timeline(&self, kind: Ts<TimelineKind>) -> Result<Ts<TimelineData>, JsError> {
@@ -417,23 +418,14 @@ impl SaveFile {
         option_into_ts(self.ws.map_quick_tip(id, payload.to_rust()?, days))
     }
 
-    pub fn initial_map_position(&self) -> js_sys::Uint16Array {
-        let (x, y) = self.ws.initial_map_position();
-        js_sys::Uint16Array::from(&[x, y][..])
-    }
-
-    pub fn map_position_of_tag(&self, tag: &str) -> Result<js_sys::Uint16Array, JsError> {
-        let (x, y) = self.ws.map_position_of(parse_tag(tag)?);
-        Ok(js_sys::Uint16Array::from(&[x, y][..]))
+    /// The map's color index of the capital of a country, or of the player.
+    pub fn capital_color_index(&self, tag: Option<String>) -> Result<Option<u16>, JsError> {
+        let tag = tag.as_deref().map(parse_tag).transpose()?;
+        Ok(self.ws.capital_color_index(tag))
     }
 
     pub fn province_id_to_color_index(&self) -> Vec<u16> {
         self.ws.color_index().to_vec()
-    }
-
-    pub fn map_position_of_province(&self, id: u16) -> Option<js_sys::Uint16Array> {
-        let (x, y) = self.ws.map_position_of_province(ProvinceId::new(id))?;
-        Some(js_sys::Uint16Array::from(&[x, y][..]))
     }
 
     pub fn matching_countries(&self, payload: Ts<TagFilter>) -> Result<Ts<LocalizedTags>, JsError> {

@@ -12,18 +12,17 @@ export const ProvinceSelectListener = () => {
   const map = useEu4Map();
   const [data, setData] = useState<ProvinceDetails | undefined>();
   useEffect(() => {
-    map.register({
-      async onProvinceSelect(province) {
-        const details = await getEu4Worker().eu4GetProvinceDeteails(province.provinceId);
-        if (details) {
-          selectProvince(map, province.colorIndex);
-          setDrawerVisible(true);
-          setData(details);
-        } else {
-          selectProvince(map, null);
-          setDrawerVisible(false);
-        }
-      },
+    return map.listen("press", async (provinceId) => {
+      const details =
+        provinceId === null ? null : await getEu4Worker().eu4GetProvinceDeteails(provinceId);
+      if (details) {
+        selectProvince(map, details.id);
+        setDrawerVisible(true);
+        setData(details);
+      } else {
+        selectProvince(map, null);
+        setDrawerVisible(false);
+      }
     });
   }, [map]);
 

@@ -521,8 +521,8 @@ impl PdxMapRenderer {
     }
 
     #[wasm_bindgen]
-    pub fn plan_world_screenshot(&self) -> Result<Ts<WorldScreenshotPlan>, JsError> {
-        Ok(WorldScreenshotPlan::new(&self.map)?.into_ts()?)
+    pub fn plan_world_screenshot(&self, scale: u32) -> Result<Ts<WorldScreenshotPlan>, JsError> {
+        Ok(WorldScreenshotPlan::new(&self.map, scale)?.into_ts()?)
     }
 
     /// Synchronize a location array from JS to Rust

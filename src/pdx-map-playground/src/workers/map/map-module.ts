@@ -147,7 +147,7 @@ export const createMapEngine = async ({
 
     generateWorldScreenshot: async (): Promise<Blob> => {
       // The world renders in strips, so borders continue across the seams
-      const shot = app.plan_world_screenshot();
+      const shot = app.plan_world_screenshot(1);
       const canvas = new OffscreenCanvas(shot.stripWidth, shot.height);
       const renderer = app.create_screenshot_renderer(await PdxExportSurface.init(canvas));
       try {

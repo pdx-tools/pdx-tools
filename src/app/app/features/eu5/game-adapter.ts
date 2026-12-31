@@ -316,8 +316,10 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
       return mapEngine.endTimelapseRecording();
     },
     generateWorldScreenshot: async (fullResolution: boolean): Promise<Blob> => {
-      const caption = await save.drawScreenshotCaption(fullResolution);
-      return await mapEngine.generateWorldScreenshot(fullResolution, transfer(caption, [caption]));
+      const image = await save.drawScreenshotCaption(fullResolution);
+      const scale = fullResolution ? 1 : 0.5;
+      const caption = transfer({ image, margin: 200 * scale }, [image]);
+      return await mapEngine.generateWorldScreenshot(scale, caption);
     },
     onHoverDisplayUpdate: (callback: (data: DisplayData) => void) => {
       hoverDisplayCallback = callback;

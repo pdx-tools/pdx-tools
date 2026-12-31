@@ -55,23 +55,12 @@ impl Eu4Workspace<'_> {
         result
     }
 
-    pub fn initial_map_position(&self) -> (u16, u16) {
-        self.map_position_of(self.query.save().meta.player)
-    }
-
-    /// Where the map draws a province of the game data.
-    pub fn map_position_of_province(&self, id: ProvinceId) -> Option<(u16, u16)> {
-        self.game
-            .get_province(&id)
-            .map(|x| (x.center_x, x.center_y))
-    }
-
-    pub fn map_position_of(&self, tag: CountryTag) -> (u16, u16) {
-        self.query
-            .country(&tag)
-            .and_then(|x| self.game.get_province(&x.capital))
-            .map(|x| (x.center_x, x.center_y))
-            .unwrap_or((3000, 600))
+    /// The map's color index of the capital of a country, or of the player.
+    pub fn capital_color_index(&self, tag: Option<CountryTag>) -> Option<u16> {
+        let tag = tag.unwrap_or(self.meta().player);
+        let capital = self.query.country(&tag)?.capital;
+        self.game.get_province(&capital)?;
+        self.color_index.get(usize::from(capital.as_u16())).copied()
     }
 
     pub fn map_quick_tip(

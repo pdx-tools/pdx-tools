@@ -69,9 +69,6 @@ importers:
       '@heroicons/react':
         specifier: 2.2.0
         version: 2.2.0(react@19.3.1)
-      '@pdx.tools/map':
-        specifier: workspace:*
-        version: link:../map
       '@pdx.tools/timelapse':
         specifier: workspace:*
         version: link:../timelapse
@@ -226,22 +223,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-
-  src/map:
-    dependencies:
-      '@pdx.tools/timelapse':
-        specifier: workspace:*
-        version: link:../timelapse
-      comlink:
-        specifier: 'catalog:'
-        version: 4.4.2
-    devDependencies:
-      typescript:
-        specifier: 'catalog:'
-        version: 7.0.2
-      vite:
-        specifier: 'catalog:'
-        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1)
 
   src/pdx-map-playground:
     dependencies:

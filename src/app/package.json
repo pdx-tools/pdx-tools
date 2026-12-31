@@ -21,7 +21,6 @@
     "@fontsource/sofia-sans": "5.3.1",
     "@fontsource/sofia-sans-semi-condensed": "5.3.1",
     "@heroicons/react": "2.2.0",
-    "@pdx.tools/map": "workspace:*",
     "@pdx.tools/timelapse": "workspace:*",
     "@sentry/cloudflare": "11.27.0",
     "@sentry/react-router": "11.27.0",

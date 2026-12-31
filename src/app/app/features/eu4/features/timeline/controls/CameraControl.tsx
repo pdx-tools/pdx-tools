@@ -1,7 +1,4 @@
-import { useState } from "react";
 import CameraIcon from "@heroicons/react/24/solid/CameraIcon";
-import { IMG_WIDTH } from "@pdx.tools/map";
-import { webgl2Capabilities } from "../../map/resources";
 import { DropdownMenu } from "@/components/DropdownMenu";
 import { Button } from "@/components/Button";
 import { downloadData } from "@/lib/downloadData";
@@ -16,24 +13,13 @@ export function CameraControl() {
   const meta = useEu4Meta();
   const mode = useEu4MapMode();
   const date = useSelectedDate();
-  const [textureSize] = useState(() => webgl2Capabilities()?.maxTextureSize ?? 0);
 
   const { isLoading, run } = useTriggeredAction({
     action: async (kind: "view" | 1 | 2) => {
-      const blob = await map.screenshot(
-        kind === "view"
-          ? {
-              kind: "viewport",
-              date: date.text,
-              fontFamily: getComputedStyle(document.body).fontFamily,
-            }
-          : {
-              kind: "world",
-              scale: kind,
-              date: date.text,
-              fontFamily: getComputedStyle(document.body).fontFamily,
-            },
-      );
+      const blob = await map.screenshot(kind, {
+        date: date.text,
+        fontFamily: getComputedStyle(document.body).fontFamily,
+      });
       const suffix = kind === "view" ? "view" : kind === 1 ? "map" : `map-${kind}x`;
       downloadData(
         blob,
@@ -61,12 +47,12 @@ export function CameraControl() {
             Current view
           </Button>
         </DropdownMenu.Item>
-        <DropdownMenu.Item asChild disabled={textureSize < IMG_WIDTH}>
+        <DropdownMenu.Item asChild>
           <Button variant="ghost" className="w-full" onClick={() => run(1)}>
             Whole world
           </Button>
         </DropdownMenu.Item>
-        <DropdownMenu.Item asChild disabled={textureSize < IMG_WIDTH * 2}>
+        <DropdownMenu.Item asChild>
           <Button variant="ghost" className="w-full" onClick={() => run(2)}>
             Whole world 2x
           </Button>
