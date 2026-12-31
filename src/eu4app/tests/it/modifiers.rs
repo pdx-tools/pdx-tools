@@ -76,14 +76,22 @@ fn development_costs_are_what_countries_paid() {
 #[test]
 fn sources_of_development_cost() {
     // The capital of a country with 863 development, and a province with
-    // devastation 18.6, of the 20% at 100
-    let ws = edited("Lippe.eu4", |_| {});
+    // devastation 18.6, of the 20% at 100. The slums of Cairo have the
+    // `development_cost` of countries, which the game applies to the province.
+    let ws = edited("Lippe.eu4", |game| {
+        let capital = game.provinces.get_mut(&ProvinceId::new(4775)).unwrap();
+        capital.modifiers.push(Modifier {
+            modifier: String::from("cairo_slums"),
+            date: None,
+        });
+    });
     let capital = breakdown(&ws, 4775);
     assert_eq!(
         lines(&capital, 1),
         [
             ("Development", 1.35),
             ("Capital city", -0.431),
+            ("Renovation of the Slums of Cairo", -0.15),
             ("Woods", 0.15),
             ("Burghers", -0.1),
             ("Cloth", -0.1),
@@ -93,7 +101,7 @@ fn sources_of_development_cost() {
             ("Innovativeness", -0.029),
         ]
     );
-    assert_eq!(capital.total, 79.0);
+    assert_eq!((capital.total, capital.range), (72.0, None));
     let kildare = breakdown(&ws, 4120);
     assert!(lines(&kildare, 1).contains(&("Devastation", 0.037)));
     // A quarter and a half of the mood of estates with little influence
@@ -1066,16 +1074,17 @@ fn late_institutions() {
 /// where one of its country does not
 #[test]
 fn province_adjustment_settles_uncertainty() {
+    // The moods of estates are uncertain in 1.29
     let ws = workspace("ita1.eu4");
-    let tondo = ws.query().save_country(&CountryTag::new(*b"TDO")).unwrap();
+    let ormuz = ws.query().save_country(&CountryTag::new(*b"ORM")).unwrap();
     let cost = |country_adjustment, adjustment: Option<f64>| {
-        let id = ProvinceId::from(2697);
+        let id = ProvinceId::from(431);
         let adjustments = HashMap::from_iter(adjustment.map(|x| (id, x)));
         let push =
-            ws.country_institutions(tondo, country_adjustment, Some(50), false, &adjustments);
+            ws.country_institutions(ormuz, country_adjustment, Some(50), false, &adjustments);
         let mut rows = push.dev_push.iter();
         let row = rows.find(|x| x.province_id == id).unwrap();
-        let breakdown = adjusted_breakdown(&ws, 2697, country_adjustment, adjustment);
+        let breakdown = adjusted_breakdown(&ws, 431, country_adjustment, adjustment);
         let range = breakdown.range.map(|(lo, hi)| (lo as i32, hi as i32));
         assert_eq!((breakdown.total as i32, range), (row.total, row.range));
         let mut lines = breakdown.groups.iter().flat_map(|x| &x.lines);
