@@ -2,14 +2,7 @@ import type { CountryMatcher } from "@/features/eu4/types/models";
 export type { MapQuickTipPayload as QuickTipPayload } from "@/wasm/wasm_eu4";
 
 export type BorderFill = "None" | "Provinces" | "Countries";
-export const mapModes = [
-  "political",
-  "religion",
-  "development",
-  "battles",
-  "technology",
-  "terrain",
-] as const;
+export const mapModes = ["political", "religion", "development", "battles", "technology"] as const;
 type MapMode = (typeof mapModes)[number];
 
 export interface MapPayload {
@@ -24,7 +17,6 @@ export interface MapOnlyControls {
   showProvinceBorders: boolean;
   showMapModeBorders: boolean;
   showCountryBorders: boolean;
-  showTerrain: boolean;
 }
 
 export interface MapControls extends MapOnlyControls {

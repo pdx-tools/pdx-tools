@@ -4,7 +4,10 @@ use eu4save::ProvinceId;
 use pdx_map::{GpuColor, GpuLocationIdx, LocationArrays, LocationFlags, LocationId};
 use serde::Deserialize;
 
-use crate::{map::WASTELAND, workspace::Eu4Workspace};
+use crate::{
+    map::{DIMMED_ALPHA, WASTELAND},
+    workspace::Eu4Workspace,
+};
 
 type Rgba = [u8; 4];
 
@@ -57,15 +60,26 @@ fn border_key(borders: MapBorders, primary: Rgba, country: Rgba) -> u32 {
 
 fn paint(
     arrays: &mut LocationArrays,
-    terrain: &[LocationFlags],
+    kinds: &[LocationFlags],
     colors: ProvinceColors<'_>,
     borders: MapBorders,
     lit: &[u16],
 ) {
     let layers = [colors.primary, colors.secondary, colors.country].map(|x| x.as_chunks::<4>().0);
-    for (i, &terrain) in terrain.iter().enumerate() {
-        let [primary, secondary, country] = layers.map(|x| x[i]);
-        let mut flags = terrain;
+    // When the filter leaves out land, the sea and the land of no country go with it.
+    let is_filtered = layers[0].iter().any(|x| x[3] == DIMMED_ALPHA);
+    for (i, &kind) in kinds.iter().enumerate() {
+        let is_dimmed = is_filtered && layers[0][i][3] != u8::MAX;
+        // Only the look differs: a border does not run where the filter ends.
+        let [primary, secondary, country] = layers.map(|x| match x[i] {
+            [r, g, b, DIMMED_ALPHA] => [r, g, b, 255],
+            color => color,
+        });
+        let mut flags = kind;
+
+        if is_dimmed {
+            flags.set(LocationFlags::DIMMED);
+        }
 
         if !borders.province {
             flags.set(LocationFlags::NO_LOCATION_BORDERS);
@@ -74,13 +88,13 @@ fn paint(
         // The edge between owned and unowned land is a country border.
         let unowned =
             primary[3] == UNOWNED_ALPHA || (borders.country && country[3] == UNOWNED_ALPHA);
-        if terrain == LocationFlags::empty() && unowned {
+        if kind == LocationFlags::empty() && unowned {
             flags.set(LocationFlags::UNOWNED);
         }
 
         let is_water = [LocationFlags::WATER, LocationFlags::LAKE]
             .iter()
-            .any(|&x| terrain.contains(x));
+            .any(|&x| kind.contains(x));
         let fill = if is_water {
             GpuColor::WATER
         } else {
@@ -126,7 +140,7 @@ impl Eu4Workspace<'_> {
             .filter_map(|x| self.color_index.get(usize::from(x.as_u16())).copied())
             .collect();
         let mut arrays = LocationArrays::from_locations(&ids);
-        paint(&mut arrays, &self.map_terrain(), colors, borders, &lit);
+        paint(&mut arrays, &self.province_kinds(), colors, borders, &lit);
         arrays
     }
 }
@@ -141,7 +155,7 @@ mod tests {
     const UNOWNED: Rgba = [94, 94, 94, UNOWNED_ALPHA];
     const LAND: LocationFlags = LocationFlags::empty();
 
-    /// Paint provinces of a terrain, primary, secondary and country color.
+    /// Paint provinces of a kind, primary, secondary and country color.
     fn painted<const N: usize>(
         provinces: [(LocationFlags, Rgba, Rgba, Rgba); N],
         (country, map_mode): (bool, bool),
@@ -195,6 +209,26 @@ mod tests {
         let unowned = [0, 1]
             .map(|i: usize| arrays.buffers().state_flags()[i].contains(LocationFlags::UNOWNED));
         assert_eq!(unowned, [true, false]);
+    }
+
+    #[test]
+    fn a_filter_dims_all_but_its_countries() {
+        let dimmed = |provinces: [(LocationFlags, Rgba); 3]| {
+            let arrays = painted(provinces.map(|(kind, x)| (kind, x, x, RED)), (true, true));
+            let data = arrays.buffers();
+            // Dimmed land keeps its color, and has no border with the same land in the filter.
+            assert_eq!(data.primary_colors()[..2], [gpu_color(GOLD); 2]);
+            assert_eq!(data.border_colors()[0], data.border_colors()[1]);
+            [0, 1, 2].map(|i: usize| data.state_flags()[i].contains(LocationFlags::DIMMED))
+        };
+        let [r, g, b, _] = GOLD;
+        let left_out = [r, g, b, DIMMED_ALPHA];
+        let sea = (LocationFlags::WATER, WASTELAND);
+        assert_eq!(
+            dimmed([(LAND, GOLD), (LAND, left_out), sea]),
+            [false, true, true]
+        );
+        assert_eq!(dimmed([(LAND, GOLD), (LAND, GOLD), sea]), [false; 3]);
     }
 
     #[test]

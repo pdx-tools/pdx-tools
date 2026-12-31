@@ -354,13 +354,12 @@ fn main() {
     }
 
     if on("modes") {
-        let s = stage("map modes x6");
+        let s = stage("map modes x5");
         let painted: Vec<u64> = [
             MapPayloadKind::Religion,
             MapPayloadKind::Development,
             MapPayloadKind::Battles,
             MapPayloadKind::Technology,
-            MapPayloadKind::Terrain,
             MapPayloadKind::Political,
         ]
         .into_iter()

@@ -160,8 +160,6 @@ const LOST: readonly Rgb[] = [
   [238, 132, 36],
   [255, 217, 138],
 ];
-/** What the map adds to each channel of a color that it draws. */
-const MAP_LIGHT = 26;
 /** Land that the country never had. */
 const OTHER_LAND: Rgb = [82, 90, 104];
 
@@ -179,7 +177,7 @@ export const cssShade = (model: LandModel, fate: Fate) => `rgb(${shadeOf(model, 
 
 /**
  * The map's colors with the country's land in its shades. The rest of the land
- * goes grey, and what a map mode leaves to the terrain, such as wasteland, stays.
+ * goes grey, and what no country can own, such as wasteland, stays.
  */
 export function paintLand(
   model: LandModel,
@@ -188,8 +186,7 @@ export function paintLand(
   colors: Uint8Array,
 ): Uint8Array<ArrayBuffer> {
   const painted = new Uint8Array(colors);
-  const set = (color: Rgb, i: number) =>
-    painted.set([...color.map((x) => Math.max(0, x - MAP_LIGHT)), 255], i);
+  const set = (color: Rgb, i: number) => painted.set([...color, 255], i);
   for (let i = 0; i < painted.length; i += 4) {
     if (painted[i + 3] !== 0) set(OTHER_LAND, i);
   }

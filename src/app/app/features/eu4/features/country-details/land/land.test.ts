@@ -62,7 +62,7 @@ it("has one row for each war and kind, and joins other changes of one day", () =
 });
 
 it("colors each province by the last that happened to it", () => {
-  // The color index is the ID; 9 is another country's, and 0 is left to the terrain.
+  // The color index is the ID; 9 is another country's, and 0 is wasteland.
   const colors = new Uint8Array(40).fill(255);
   colors.fill(0, 0, 4);
   const at = (date: string) => {

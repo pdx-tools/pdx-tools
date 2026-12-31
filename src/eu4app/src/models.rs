@@ -1144,7 +1144,6 @@ pub enum MapPayloadKind {
     Development,
     Battles,
     Technology,
-    Terrain,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -1216,13 +1215,6 @@ pub enum MapQuickTipPayload {
         adm_tech: u8,
         dip_tech: u8,
         mil_tech: u8,
-    },
-
-    #[serde(rename_all = "camelCase")]
-    Terrain {
-        province_id: ProvinceId,
-        province_name: String,
-        terrain: String,
     },
 }
 

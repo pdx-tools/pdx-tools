@@ -2,19 +2,21 @@ import { proxy, transfer } from "comlink";
 import type { MapTheme } from "@/components/atlas/colorScheme";
 import { fetchBundle, mapControls, startMapWorker } from "@/features/map/map-adapter";
 import type { MapEngine } from "@/features/map/map-adapter";
+import type { CanvasPoint } from "@/features/map/map-module";
 import { captureException } from "@/lib/captureException";
 import { CanvasCourierHost } from "@/lib/canvas_courier";
 import type { CanvasCourierSurface, CanvasCourierTransport } from "@/lib/canvas_courier";
 import type { MapBorders } from "@/wasm/wasm_eu4";
 import type { DateComponents, MapViewport } from "@pdx.tools/timelapse";
+import type { MapEvents } from "../worker/map";
 import type { MapColors } from "../worker/module";
 import { getEu4Worker } from "../worker/getEu4Worker";
 
 /** The size of the world, in map pixels */
 export const EU4_WORLD = { width: 5632, height: 2048 };
 
-/** EU4's page has one look, so its map does not follow the site's color scheme. */
-const THEME: MapTheme = { paper: 0x000000, sea: 0x455e77, ink: 0xffffff };
+/** EU4's page has one look, so its map does not follow the site's color scheme. The paper is slate-900. */
+const THEME: MapTheme = { paper: 0x0f172a, sea: 0x455e77, ink: 0xffffff };
 
 /** Scroll lines of a press on a zoom button */
 const ZOOM_STEPS = 4;
@@ -89,12 +91,12 @@ export class Eu4MapHost {
   }
 }
 
-type ProvinceListener = (provinceId: number | null) => void;
+type Listeners = { [K in keyof MapEvents]: Set<MapEvents[K]> };
 
 /** The map as the page of one save uses it. */
 export class Eu4Map {
   readonly #controls: ReturnType<typeof mapControls>;
-  readonly #listeners = { hover: new Set<ProvinceListener>(), press: new Set<ProvinceListener>() };
+  readonly #listeners: Listeners = { hover: new Set(), press: new Set() };
   /** Where the map looks. Null until its first frame. */
   viewport: MapViewport | null = null;
 
@@ -108,7 +110,8 @@ export class Eu4Map {
     void getEu4Worker().eu4OnMapEvents(
       proxy({
         hover: (id: number | null) => this.#listeners.hover.forEach((x) => x(id)),
-        press: (id: number | null) => this.#listeners.press.forEach((x) => x(id)),
+        press: (id: number | null, at: CanvasPoint) =>
+          this.#listeners.press.forEach((x) => x(id, at)),
       }),
     );
   }
@@ -118,7 +121,7 @@ export class Eu4Map {
   }
 
   /** Call `listener` as the pointer rests on, or presses, another province. Returns how to stop. */
-  listen(event: "hover" | "press", listener: ProvinceListener): () => void {
+  listen<K extends keyof MapEvents>(event: K, listener: MapEvents[K]): () => void {
     this.#listeners[event].add(listener);
     return () => this.#listeners[event].delete(listener);
   }
@@ -162,6 +165,11 @@ export class Eu4Map {
       () => getEu4Worker().eu4LandOfProvinces(provinceIds),
       insets(panelWidth),
     );
+  }
+
+  /** Move a pressed point out from under a panel on the right. */
+  revealPress(at: CanvasPoint, panelWidth: number) {
+    return this.#controls.revealPress(at, insets(panelWidth));
   }
 
   goToCapital(tag: string, panelWidth = 0) {

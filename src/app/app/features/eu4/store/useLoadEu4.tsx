@@ -243,6 +243,8 @@ export const useLoadEu4 = (save: Eu4SaveInput) => {
     }
     const host = new Eu4MapHost();
     host.courier.attach(container);
+    // The keys move the map without a press on it first.
+    host.courier.canvas?.focus({ preventScroll: true, focusVisible: false });
     setHost(host);
     return () => host.dispose();
   }, []);

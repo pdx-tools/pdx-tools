@@ -10,34 +10,15 @@ use std::collections::HashMap;
 
 pub(crate) const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
-/// The colors of the simple terrain map mode, from `map/terrain.txt`, by
-/// terrain key
-fn terrain_color(terrain: &str) -> [u8; 4] {
-    match terrain {
-        "grasslands" => [90, 235, 27, 255],
-        "hills" => [113, 176, 151, 255],
-        "mountain" => [105, 24, 4, 255],
-        "desert" => [242, 242, 111, 255],
-        "farmlands" => [179, 255, 64, 255],
-        "forest" => [18, 74, 9, 255],
-        "coastal_desert" => [255, 211, 110, 255],
-        "savannah" => [248, 199, 23, 255],
-        "drylands" => [232, 172, 102, 255],
-        "highlands" => [176, 129, 21, 255],
-        "coastline" => [49, 175, 191, 255],
-        "glacier" => [235, 235, 235, 255],
-        "marsh" => [13, 189, 130, 255],
-        "steppe" => [147, 200, 83, 255],
-        "jungle" => [98, 163, 18, 255],
-        "woods" => [41, 155, 22, 255],
-        _ => WASTELAND,
-    }
-}
+/// Land with an owner whose color the map mode does not know
+const UNKNOWN: [u8; 4] = [106, 108, 128, 255];
+
+/// A color of land that the country filter leaves out has this alpha.
+pub(crate) const DIMMED_ALPHA: u8 = 64;
 
 impl Eu4Workspace<'_> {
-    /// The terrain of each province that shapes how the map draws it, in
-    /// color index order
-    pub(crate) fn map_terrain(&self) -> Vec<LocationFlags> {
+    /// Which provinces are sea, lake or wasteland, in color index order
+    pub(crate) fn province_kinds(&self) -> Vec<LocationFlags> {
         // A color that no province has is wasteland
         let wasteland = LocationFlags::IMPASSABLE.union(LocationFlags::NO_LOCATION_BORDERS);
         let mut result = vec![wasteland; self.color_index.len()];
@@ -70,22 +51,6 @@ impl Eu4Workspace<'_> {
         days: Option<i32>,
     ) -> Option<MapQuickTipPayload> {
         let province = self.query.save().game.provinces.get(&province_id)?;
-        if let MapPayloadKind::Terrain = kind {
-            // Unlike the others, for land that no country owns and for seas too
-            let game_province = self.game.get_province(&province_id)?;
-            let terrain = match (game_province.terrain, game_province.kind) {
-                (Some(key), _) => self.game.localize(key).unwrap_or(key),
-                (None, ProvinceKind::Ocean) => "Ocean",
-                (None, ProvinceKind::Lake) => "Lake",
-                (None, ProvinceKind::Land | ProvinceKind::Wasteland) => "Wasteland",
-            };
-            return Some(MapQuickTipPayload::Terrain {
-                province_id,
-                province_name: province.name.clone(),
-                terrain: terrain.to_string(),
-            });
-        }
-
         let requested_date = days.map(|x| self.query.save().game.start_date.add_days(x));
         let reb = CountryTag::new(*b"REB");
 
@@ -335,8 +300,6 @@ impl Eu4Workspace<'_> {
                     losses,
                 })
             }
-
-            MapPayloadKind::Terrain => None,
         }
     }
 
@@ -359,7 +322,6 @@ impl Eu4Workspace<'_> {
         let mut result: Vec<u8> = vec![0; result_len * 2];
         let (primary, secondary) = result.split_at_mut(result_len);
 
-        let excluded_color = [106, 108, 128, 255];
         let tags = self.matching_tags(&payload.tag_filter);
 
         let provs: Vec<(&ProvinceId, &Province, bool)> = self
@@ -400,7 +362,7 @@ impl Eu4Workspace<'_> {
                     }
                 }
 
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -409,12 +371,8 @@ impl Eu4Workspace<'_> {
                     secondary_color.copy_from_slice(&WASTELAND);
 
                     if let Some(controller_tag) = prov.controller.as_ref() {
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         if let Some(owner_tag) = prov.owner.as_ref() {
                             if let Some(known_color) = country_colors.get(owner_tag) {
@@ -436,7 +394,7 @@ impl Eu4Workspace<'_> {
             }
 
             MapPayloadKind::Religion => {
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -447,12 +405,8 @@ impl Eu4Workspace<'_> {
                     if let Some(owner_tag) = prov.owner.as_ref() {
                         let owner = self.query.country(owner_tag);
 
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         if let Some(prov_religion) = prov.religion.as_ref() {
                             if let Some(known_color) =
@@ -492,7 +446,7 @@ impl Eu4Workspace<'_> {
                     .unwrap_or(0.0);
                 let max_dev = max_dev.clamp(10.0, 50.0);
 
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -501,12 +455,8 @@ impl Eu4Workspace<'_> {
                     secondary_color.copy_from_slice(&WASTELAND);
 
                     if prov.owner.is_some() {
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         let prov_dev = prov.base_tax + prov.base_manpower + prov.base_production;
                         let ratio = prov_dev.min(max_dev) / max_dev;
@@ -556,7 +506,7 @@ impl Eu4Workspace<'_> {
 
                 let min_tech = max_tech - 15;
 
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -565,12 +515,8 @@ impl Eu4Workspace<'_> {
                     secondary_color.copy_from_slice(&WASTELAND);
 
                     if let Some(owner) = prov.owner.as_ref() {
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         let owner = if let Some(c) = self.query.country(owner) {
                             c
@@ -599,15 +545,15 @@ impl Eu4Workspace<'_> {
                     }
                 }
             }
+        }
 
-            MapPayloadKind::Terrain => {
-                for province in self.game.provinces() {
-                    let offset = usize::from(color_index[usize::from(province.id.as_u16())]) * 4;
-                    let color = province.terrain.map_or(WASTELAND, terrain_color);
-                    primary[offset..offset + 4].copy_from_slice(&color);
-                    secondary[offset..offset + 4].copy_from_slice(&color);
-                }
-            }
+        let left_out = provs
+            .iter()
+            .filter(|(_, prov, include)| !include && prov.owner.is_some());
+        for (id, _, _) in left_out {
+            let alpha = usize::from(color_index[usize::from(id.as_u16())]) * 4 + 3;
+            primary[alpha] = DIMMED_ALPHA;
+            secondary[alpha] = DIMMED_ALPHA;
         }
 
         result

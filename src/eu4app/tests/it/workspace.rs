@@ -49,14 +49,14 @@ fn the_map_tells_land_from_sea_and_wasteland() {
     };
     let lit = ProvinceId::new(1);
     let map = ws.paint_provinces(colors, borders, &[lit]);
-    let terrain = map.buffers().state_flags();
+    let flags = map.buffers().state_flags();
     for (name, province, expected) in [
         ("Stockholm", 1, LocationFlags::empty()),
         ("Baltic", 1269, LocationFlags::WATER),
         ("a lake", 1251, LocationFlags::LAKE),
         ("wasteland", 1782, LocationFlags::IMPASSABLE),
     ] {
-        let flags = terrain[index[province]];
+        let flags = flags[index[province]];
         for kind in [
             LocationFlags::WATER,
             LocationFlags::LAKE,

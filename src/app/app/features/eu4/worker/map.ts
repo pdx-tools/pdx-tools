@@ -1,6 +1,6 @@
 import { proxy, transfer, wrap } from "comlink";
 import type { Remote } from "comlink";
-import type { MapEndpoint } from "@/features/map/map-module";
+import type { CanvasPoint, MapEndpoint } from "@/features/map/map-module";
 import type { LogLevel } from "@/lib/isDeveloper";
 import type { LandGroups, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import type { MapBorders } from "@/wasm/wasm_eu4";
@@ -9,10 +9,10 @@ import type { MapColors } from "./module";
 
 export type { LandGroups, WasmViewportInsets };
 
-/** A province that the player points at or presses. Null is no province. */
+/** A province that the player points at or presses, there on the canvas. Null is no province. */
 export type MapEvents = {
   hover: (provinceId: number | null) => void;
-  press: (provinceId: number | null) => void;
+  press: (provinceId: number | null, at: CanvasPoint) => void;
 };
 
 /** The map of the page. Each new canvas brings a new one. */
@@ -34,7 +34,9 @@ export async function initialize(port: MessagePort, _level: LogLevel) {
     proxy((event) => events?.hover(event.kind === "update" ? event.locationIdx || null : null)),
   );
   void endpoint.onLocationClickUpdate(
-    proxy((event) => events?.press(event.kind === "clear" ? null : event.locationIdx || null)),
+    proxy((event, at) =>
+      events?.press(event.kind === "clear" ? null : event.locationIdx || null, at),
+    ),
   );
   await wasm.initializeModule();
   void endpoint.describeWorld(wasm.module.map_settings());

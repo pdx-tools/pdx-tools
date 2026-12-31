@@ -9,13 +9,12 @@ use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 use pdx_tools_fuzz::text;
 use std::collections::HashMap;
 
-const MAP_KINDS: [MapPayloadKind; 6] = [
+const MAP_KINDS: [MapPayloadKind; 5] = [
     MapPayloadKind::Political,
     MapPayloadKind::Religion,
     MapPayloadKind::Development,
     MapPayloadKind::Battles,
     MapPayloadKind::Technology,
-    MapPayloadKind::Terrain,
 ];
 
 const TIMELINE_KINDS: [TimelineKind; 3] = [
