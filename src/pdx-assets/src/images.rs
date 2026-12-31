@@ -10,7 +10,6 @@ pub use error::ImageError;
 pub use rust::RustImageProcessor;
 
 pub trait ImageProcessor: Sync {
-    fn convert(&self, request: ConvertRequest<'_>) -> Result<()>;
     fn montage(&self, request: MontageRequest) -> Result<()>;
 }
 
@@ -34,14 +33,6 @@ pub fn decode(data: &[u8], path: &str) -> Result<DynamicImage> {
         .with_context(|| format!("unable to read image: {path}"))?;
     image.apply_orientation(orientation);
     Ok(image)
-}
-
-#[derive(Debug, Clone)]
-pub struct ConvertRequest<'a> {
-    pub image: &'a DynamicImage,
-    pub output_path: PathBuf,
-    pub format: OutputFormat,
-    pub operation: Option<ImageOperation>,
 }
 
 #[derive(Debug)]
@@ -99,25 +90,6 @@ impl Geometry {
 }
 
 #[derive(Debug, Clone)]
-pub struct CropGeometry {
-    pub width: u32,
-    pub height: u32,
-    pub x_offset: u32,
-    pub y_offset: u32,
-}
-
-impl CropGeometry {
-    pub fn new(width: u32, height: u32, x_offset: u32, y_offset: u32) -> Self {
-        Self {
-            width,
-            height,
-            x_offset,
-            y_offset,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
 pub enum Color {
     Rgb(u8, u8, u8),
     Transparent,
@@ -136,25 +108,6 @@ pub enum OutputFormat {
 pub enum WebpQuality {
     Lossless,
     Quality(u8),
-}
-
-#[derive(Debug, Clone)]
-pub struct TileGeometry {
-    pub columns: u32,
-    pub rows: u32,
-}
-
-impl TileGeometry {
-    pub fn new(columns: u32, rows: u32) -> Self {
-        Self { columns, rows }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum ImageOperation {
-    Resize(Geometry),
-    Crop(CropGeometry),
-    Tile(TileGeometry),
 }
 
 #[cfg(test)]
