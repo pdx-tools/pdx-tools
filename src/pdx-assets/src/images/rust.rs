@@ -1,6 +1,6 @@
 use super::{
-    Color, ConvertRequest, Geometry, ImageOperation, ImageProcessor, MontageRequest, MontageSizing,
-    OutputFormat, ScaleFilter, WebpQuality,
+    Color, Geometry, ImageProcessor, MontageRequest, MontageSizing, OutputFormat, ScaleFilter,
+    WebpQuality,
 };
 use anyhow::{Context, Result, bail, ensure};
 use image::{
@@ -41,38 +41,6 @@ impl RustImageProcessor {
             OutputFormat::Raw => fs::write(path, image.to_rgba8().into_raw())
                 .with_context(|| format!("unable to write raw image: {}", path.display()))?,
         }
-        Ok(())
-    }
-
-    fn save_tiled_image(
-        image: &DynamicImage,
-        output_path: &Path,
-        format: &OutputFormat,
-        tile: &super::TileGeometry,
-    ) -> Result<()> {
-        ensure!(tile.columns > 0, "tile columns must be greater than zero");
-        ensure!(tile.rows > 0, "tile rows must be greater than zero");
-
-        let width = image.width();
-        let height = image.height();
-        let mut scene = 1u32;
-
-        for row in 0..tile.rows {
-            let y_start = split_boundary(height, tile.rows, row);
-            let y_end = split_boundary(height, tile.rows, row + 1);
-            for column in 0..tile.columns {
-                let x_start = split_boundary(width, tile.columns, column);
-                let x_end = split_boundary(width, tile.columns, column + 1);
-                ensure!(x_end > x_start, "tile width is too small for tile columns");
-                ensure!(y_end > y_start, "tile height is too small for tile rows");
-
-                let tile_image = image.crop_imm(x_start, y_start, x_end - x_start, y_end - y_start);
-                let path = numbered_path(output_path, scene)?;
-                Self::save_image(&tile_image, &path, format)?;
-                scene += 1;
-            }
-        }
-
         Ok(())
     }
 
@@ -209,38 +177,6 @@ impl RustImageProcessor {
 }
 
 impl ImageProcessor for RustImageProcessor {
-    fn convert(&self, request: ConvertRequest<'_>) -> Result<()> {
-        let image = request.image;
-        match request.operation {
-            Some(ImageOperation::Tile(tile)) => {
-                Self::save_tiled_image(image, &request.output_path, &request.format, &tile)
-            }
-            Some(ImageOperation::Resize(geometry)) => {
-                ensure!(geometry.width > 0, "resize width must be greater than zero");
-                ensure!(
-                    geometry.height > 0,
-                    "resize height must be greater than zero"
-                );
-                let image = image.resize(geometry.width, geometry.height, FilterType::Lanczos3);
-                Self::save_image(&image, &request.output_path, &request.format)
-            }
-            Some(ImageOperation::Crop(crop)) => {
-                ensure!(crop.width > 0, "crop width must be greater than zero");
-                ensure!(crop.height > 0, "crop height must be greater than zero");
-                ensure!(
-                    crop.x_offset <= image.width()
-                        && crop.y_offset <= image.height()
-                        && crop.width <= image.width() - crop.x_offset
-                        && crop.height <= image.height() - crop.y_offset,
-                    "crop is outside image bounds"
-                );
-                let image = image.crop_imm(crop.x_offset, crop.y_offset, crop.width, crop.height);
-                Self::save_image(&image, &request.output_path, &request.format)
-            }
-            None => Self::save_image(image, &request.output_path, &request.format),
-        }
-    }
-
     fn montage(&self, mut request: MontageRequest) -> Result<()> {
         ensure!(
             !request.images.is_empty(),
@@ -313,16 +249,6 @@ impl ScaleFilter {
             ScaleFilter::Lanczos => FilterType::Lanczos3,
         }
     }
-}
-
-fn split_boundary(total: u32, parts: u32, position: u32) -> u32 {
-    ((u64::from(position) * u64::from(total) + u64::from(parts / 2)) / u64::from(parts)) as u32
-}
-
-fn numbered_path(path: &Path, scene: u32) -> Result<PathBuf> {
-    let path = path.to_string_lossy();
-    ensure!(path.contains("%d"), "tiled output path must contain %d");
-    Ok(PathBuf::from(path.replace("%d", &scene.to_string())))
 }
 
 fn sized_output_path(path: &Path, width: u32) -> Result<PathBuf> {
@@ -402,34 +328,6 @@ mod tests {
             serde_json::from_slice(&fs::read(temp.path().join("montage.json"))?)?;
         assert_eq!(index["first"], 0);
         assert_eq!(index["second"], 1);
-        Ok(())
-    }
-
-    #[test]
-    fn tile_uses_one_based_scene_numbers() -> Result<()> {
-        let temp = tempfile::tempdir()?;
-        let source = DynamicImage::ImageRgba8(RgbaImage::from_pixel(10, 5, Rgba([255, 0, 0, 255])));
-        let output = temp.path().join("tile-%d.png");
-
-        RustImageProcessor::create()?.convert(ConvertRequest {
-            image: &source,
-            output_path: output,
-            format: OutputFormat::Png,
-            operation: Some(ImageOperation::Tile(super::super::TileGeometry::new(3, 2))),
-        })?;
-
-        assert_eq!(
-            image::image_dimensions(temp.path().join("tile-1.png"))?,
-            (3, 3)
-        );
-        assert_eq!(
-            image::image_dimensions(temp.path().join("tile-2.png"))?,
-            (4, 3)
-        );
-        assert_eq!(
-            image::image_dimensions(temp.path().join("tile-6.png"))?,
-            (3, 2)
-        );
         Ok(())
     }
 }

@@ -1,13 +1,13 @@
 use crate::FileProvider;
+use crate::app_bundle::{map_entries, write_zip};
 use crate::asset_compilers::{CompileMode, load_images};
 use crate::eu4::achievements;
 use anyhow::Context;
 use eu4game::game_data::game_install::{GameFileSource, RawGameData, sprites};
 use eu4save::ProvinceId;
 use eu5save::hash::FnvBuildHasher;
-use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
+use pdx_map::{Hemisphere, HemisphereLength, R16, World};
 use rawbmp::Rgb;
-use rayon::prelude::*;
 use std::collections::HashMap;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -46,7 +46,6 @@ where
     let raw = RawGameData::from_source(&FileProviderAdapter(fs), minor)?;
 
     translate_ui_images(fs, imaging, &raw, out_dir, mode)?;
-    translate_map(fs, imaging, out_dir, mode)?;
     translate_flags(fs, imaging, out_dir, mode).context("country flag error")?;
     translate_achievements_images(fs, imaging, out_dir, mode)
         .context("achievement images error")?;
@@ -363,100 +362,7 @@ where
     Ok(())
 }
 
-fn translate_map<P, I>(
-    fs: &P,
-    imaging: &I,
-    out_game_dir: &Path,
-    mode: CompileMode,
-) -> anyhow::Result<()>
-where
-    P: FileProvider + ?Sized,
-    I: crate::images::ImageProcessor,
-{
-    let base_image_dir = out_game_dir.join("map");
-    if mode != CompileMode::Trace {
-        std::fs::create_dir_all(&base_image_dir)
-            .with_context(|| format!("unable to create: {}", base_image_dir.display()))?;
-    }
-
-    use crate::images::{CropGeometry, Geometry, ImageOperation, TileGeometry};
-    let tile = || Some(ImageOperation::Tile(TileGeometry::new(2, 1)));
-    let rock = Some(ImageOperation::Crop(CropGeometry::new(512, 512, 1024, 512)));
-    let green = Some(ImageOperation::Crop(CropGeometry::new(512, 512, 512, 1024)));
-
-    // Each map texture and the lossless WebPs made from it. Encoding dominates
-    // the compile, so textures, and the outputs of each, run in parallel.
-    let textures = [
-        ("provinces.bmp", vec![("provinces-%d.webp", tile())]),
-        ("terrain.bmp", vec![("terrain-%d.webp", tile())]),
-        ("rivers.bmp", vec![("rivers-%d.webp", tile())]),
-        ("terrain/occupation.dds", vec![("occupation.webp", None)]),
-        ("world_normal.bmp", vec![("world_normal.webp", None)]),
-        (
-            "terrain/colormap_summer.dds",
-            vec![("colormap_summer.webp", None)],
-        ),
-        (
-            "terrain/colormap_water.dds",
-            vec![("colormap_water.webp", None)],
-        ),
-        ("terrain/noise-2d.dds", vec![("noise-2d.webp", None)]),
-        (
-            "heightmap.bmp",
-            vec![(
-                "heightmap.webp",
-                Some(ImageOperation::Resize(Geometry::new(2816, 1024))),
-            )],
-        ),
-        (
-            "terrain/atlas_normal0.dds",
-            vec![
-                ("atlas_normal0.webp", None),
-                ("atlas_normal0_rock.webp", rock.clone()),
-                ("atlas_normal0_green.webp", green.clone()),
-            ],
-        ),
-        (
-            "terrain/atlas0.dds",
-            vec![
-                ("atlas0.webp", None),
-                ("atlas0_rock.webp", rock),
-                ("atlas0_green.webp", green),
-            ],
-        ),
-    ];
-
-    textures
-        .into_par_iter()
-        .try_for_each(|(source, outputs)| -> anyhow::Result<()> {
-            let image_path = format!("map/{source}");
-            let data = fs.read_file(&image_path)?;
-            if mode == CompileMode::Trace {
-                return Ok(());
-            }
-            let texture = crate::images::decode(&data, &image_path)?;
-            drop(data);
-
-            outputs
-                .into_par_iter()
-                .try_for_each(|(file_name, operation)| {
-                    imaging
-                        .convert(crate::images::ConvertRequest {
-                            image: &texture,
-                            output_path: base_image_dir.join(file_name),
-                            format: crate::images::OutputFormat::Webp {
-                                quality: crate::images::WebpQuality::Lossless,
-                            },
-                            operation,
-                        })
-                        .with_context(|| format!("unable to convert {image_path} to {file_name}"))
-                })
-        })?;
-
-    Ok(())
-}
-
-/// Write the province colors, sorted by color and then id, and the tiles
+/// Write the color index of each province, by id, and the tiles
 fn generate_province_definition_binaries<P>(
     fs: &P,
     definitions: &[(Rgb, ProvinceId)],
@@ -475,14 +381,7 @@ where
     let map_dir = out_game_dir.join("map");
     std::fs::create_dir_all(&map_dir)?;
 
-    // These files don't compress that well (and are small), so we skip compression
-    let color_order_file = std::fs::File::create(map_dir.join("color-order.bin"))?;
-    let mut color_order_writer = BufWriter::new(color_order_file);
-    for (rgb, _prov_id) in definitions {
-        color_order_writer.write_all(&[rgb.r, rgb.g, rgb.b])?;
-    }
-    color_order_writer.flush()?;
-
+    // This file doesn't compress that well (and is small), so we skip compression
     let color_index_file = std::fs::File::create(map_dir.join("color-index.bin"))?;
     let mut color_index_writer = BufWriter::new(color_index_file);
     for (_prov_id, index) in &provs {
@@ -492,13 +391,13 @@ where
     }
     color_index_writer.flush()?;
 
-    generate_province_tiles(fs, definitions, &map_dir)?;
+    generate_province_map(fs, definitions, &map_dir)?;
 
     Ok(())
 }
 
-#[tracing::instrument(name = "eu4.generate_province_tiles", level = "debug", skip_all)]
-fn generate_province_tiles<P>(
+#[tracing::instrument(name = "eu4.generate_province_map", level = "debug", skip_all)]
+fn generate_province_map<P>(
     fs: &P,
     definitions: &[(Rgb, ProvinceId)],
     map_dir: &Path,
@@ -561,13 +460,9 @@ where
         }
     }
 
-    let rows = WorldRows::new(0, &west, &east, HemisphereLength::new(split_width as u32));
-    let bytes = WorldTiles::from_rows(rows).to_le_bytes();
-    let mut file = BufWriter::new(std::fs::File::create(map_dir.join("provinces.tiles.zst"))?);
-    let mut encoder = pdx_zstd::Encoder::new(&mut file, 7)?;
-    encoder.write_all(&bytes)?;
-    encoder.finish()?;
-    file.flush()?;
+    let hemisphere = |pixels| Hemisphere::new(pixels, HemisphereLength::new(split_width as u32));
+    let world = World::builder(hemisphere(west), hemisphere(east)).build();
+    write_zip(&map_dir.join("map.zip"), &map_entries(&world))?;
 
     Ok(())
 }

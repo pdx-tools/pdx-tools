@@ -11,9 +11,9 @@ eu4 = [
     "dep:eu4save",
     "dep:image",
     "dep:pdx-map",
-    "dep:pdx-zstd",
     "dep:pdx-tokens",
     "dep:webp",
+    "pdx-map?/bundle",
     "pdx-map?/render",
     "pdx-map?/date-layer",
     "pdx-map?/tracing",
@@ -23,7 +23,6 @@ eu5 = [
     "dep:eu5app",
     "dep:image",
     "dep:pdx-map",
-    "dep:pdx-zstd",
     "dep:pdx-tokens",
     "dep:webp",
     "pdx-map?/bundle",
@@ -41,7 +40,6 @@ eu5app = { workspace = true, optional = true }
 image = { workspace = true, optional = true, default-features = false }
 pdx-map = { workspace = true, optional = true }
 pdx-tokens = { workspace = true, optional = true, features = ["inline"] }
-pdx-zstd = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 webp = { workspace = true, optional = true }

@@ -132,12 +132,6 @@ env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_PDX_DB = """
 """
 run = ["pnpm exec react-router dev --port {{ get_env(name='PDX_DEV_APP_PORT', default='3001') }} --strictPort --mode {{ get_env(name='PDX_DEV_APP_MODE', default='development') }}"]
 
-[tasks."dev:map"]
-description = "Run the sample map demo without compiling Rust"
-depends = ["pnpm-install"]
-dir = "./src/map"
-run = "pnpm run dev"
-
 [tasks."dev:docs"]
 description = "Run the docs"
 depends = ["pnpm-install", "docs:setup:changelog"]

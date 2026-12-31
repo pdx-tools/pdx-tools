@@ -28,17 +28,7 @@ export function Eu4CursorTooltip() {
   const cursorRef = useCursorPosition(map.canvas);
   const mapTipKey = `${provinceId}:${mapMode}`;
 
-  useEffect(() => {
-    let isMounted = true;
-    map.register({
-      onProvinceHover(id) {
-        if (isMounted) setProvinceId(id);
-      },
-    });
-    return () => {
-      isMounted = false;
-    };
-  }, [map]);
+  useEffect(() => map.listen("hover", (id) => setProvinceId(id ?? 0)), [map]);
 
   useEffect(() => {
     if (provinceId === 0) return;

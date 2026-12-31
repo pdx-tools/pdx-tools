@@ -5,7 +5,6 @@ import { getEu4Worker } from "../../worker";
 import { selectMapPayload, useEu4Context } from "../../store";
 import { DropdownMenu } from "@/components/DropdownMenu";
 import { Button } from "@/components/Button";
-import { provinceIdToColorIndexInvert } from "@pdx.tools/map";
 
 export const ExportMenu = () => {
   const isDeveloper = useIsDeveloper();
@@ -19,7 +18,8 @@ export const ExportMenu = () => {
 
   const indicesCb = useCallback(async () => {
     const provinceIdToColorIndex = await getEu4Worker().eu4GetProvinceIdToColorIndex();
-    const colorIndexToProvinceId = provinceIdToColorIndexInvert(provinceIdToColorIndex);
+    const colorIndexToProvinceId = new Uint16Array(provinceIdToColorIndex.length);
+    provinceIdToColorIndex.forEach((color, id) => (colorIndexToProvinceId[color] = id));
     downloadData(colorIndexToProvinceId, "color-index.bin");
   }, []);
 

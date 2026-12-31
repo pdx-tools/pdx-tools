@@ -1,8 +1,0 @@
-{
-  "extends": "../../dev/tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["es2022", "dom", "dom.iterable"],
-  },
-  "include": ["**/*.ts", "**/*.tsx", "vite-env.d.ts"],
-  "exclude": ["node_modules"]
-}

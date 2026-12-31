@@ -5,7 +5,7 @@ mod viewport;
 
 use eu4game::game::{Game, LATEST_MINOR, Release, save_release};
 use eu4game_data::RELEASES;
-use pdx_map::{GpuContext, GpuWorldTiles, WorldTiles};
+use pdx_map::{GpuContext, GpuWorldTiles, MapBundle};
 use std::sync::OnceLock;
 
 #[derive(Debug, thiserror::Error)]
@@ -65,14 +65,13 @@ fn build_patch_assets(gpu: &GpuContext, release: &Release) -> PatchScreenshotAss
         .map(|x| x as usize + 1)
         .unwrap_or(0);
 
-    let bytes = pdx_zstd::decode_all(release.tiles_zst)
-        .unwrap_or_else(|e| panic!("failed to decode embedded EU4 map tiles: {e}"));
-    let tiles = WorldTiles::from_le_bytes(viewport::EU4_HEMISPHERE_SIZE, &bytes)
-        .unwrap_or_else(|e| panic!("embedded EU4 map tiles are invalid: {e}"));
+    let map = MapBundle::open(release.map, viewport::EU4_HEMISPHERE_SIZE)
+        .and_then(|bundle| bundle.load())
+        .unwrap_or_else(|e| panic!("embedded EU4 map is invalid: {e}"));
     PatchScreenshotAssets {
         color_index,
         color_count,
-        tiles: gpu.upload_world_tiles(&tiles),
+        tiles: gpu.upload_world_tiles(&map.tiles),
     }
 }
 

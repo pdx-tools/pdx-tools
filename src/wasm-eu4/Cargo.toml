@@ -15,6 +15,7 @@ eu4app = { workspace = true, features = ["tsify"] }
 eu4game = { default-features = false, features = ["tsify", "versions"], workspace = true }
 eu4save = { default-features = false, features = ["tsify"], workspace = true }
 js-sys = { workspace = true }
+pdx-map = { workspace = true }
 pdx-zstd = { workspace = true }
 serde = { features = ["derive"], workspace = true }
 serde-wasm-bindgen = { workspace = true }

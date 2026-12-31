@@ -84,7 +84,10 @@ fn religion_map_paints_provinces_of_unknown_owners() {
     let mut expected = unedited.map_colors(&payload);
     let offset = color_index(&unedited)[223] * 4;
     assert_ne!(expected[offset..offset + 4], [106, 108, 128, 255]);
-    expected[offset..offset + 4].copy_from_slice(&[106, 108, 128, 255]);
+    // The color of the state religion, and that of the country
+    for offset in [offset, expected.len() / 3 * 2 + offset] {
+        expected[offset..offset + 4].copy_from_slice(&[106, 108, 128, 255]);
+    }
     assert!(edited.map_colors(&payload) == expected);
 }
 

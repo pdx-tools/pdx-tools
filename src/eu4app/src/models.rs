@@ -1144,7 +1144,6 @@ pub enum MapPayloadKind {
     Development,
     Battles,
     Technology,
-    Terrain,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

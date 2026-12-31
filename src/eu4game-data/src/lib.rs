@@ -8,12 +8,13 @@ pub struct Release {
     /// The game data, as bitcode
     #[cfg(feature = "embedded")]
     pub game_data: &'static [u8],
-    /// The color index of each province in the map tiles, as little-endian
-    /// u16s. Like the tiles, it is empty after a minimal compile.
+    /// The color index of each province on the map, as little-endian
+    /// u16s. Like the map, it is empty after a minimal compile.
     #[cfg(feature = "embedded-screenshot")]
     pub color_index: &'static [u8],
+    /// The provinces, which `pdx_map::MapBundle` reads
     #[cfg(feature = "embedded-screenshot")]
-    pub tiles_zst: &'static [u8],
+    pub map: &'static [u8],
 }
 
 // The compiled releases, ascending by version

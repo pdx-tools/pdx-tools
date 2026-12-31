@@ -9,13 +9,12 @@ use libfuzzer_sys::{fuzz_mutator, fuzz_target, fuzzer_mutate};
 use pdx_tools_fuzz::text;
 use std::collections::HashMap;
 
-const MAP_KINDS: [MapPayloadKind; 6] = [
+const MAP_KINDS: [MapPayloadKind; 5] = [
     MapPayloadKind::Political,
     MapPayloadKind::Religion,
     MapPayloadKind::Development,
     MapPayloadKind::Battles,
     MapPayloadKind::Technology,
-    MapPayloadKind::Terrain,
 ];
 
 const TIMELINE_KINDS: [TimelineKind; 3] = [
@@ -65,7 +64,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = ws.alive_countries();
     let _ = ws.info();
     let _ = ws.mode();
-    let _ = ws.initial_map_position();
+    let _ = ws.capital_color_index(None);
     let _ = ws.countries();
     // What campaign analysis keeps of each save.
     let _ = eu4app::analysis::extract(ws.query(), String::from("fuzz")).map(|x| x.encode());
@@ -142,7 +141,7 @@ fuzz_target!(|data: &[u8]| {
         let _ = ws.country_casualties(tag);
         let _ = ws.country_institutions(country, 0.1, None, false, &HashMap::new());
         let _ = ws.country_institutions(country, -1.0, Some(-50), true, &overrides);
-        let _ = ws.map_position_of(tag);
+        let _ = ws.capital_color_index(Some(tag));
     }
 
     // Province pages and map tooltips.

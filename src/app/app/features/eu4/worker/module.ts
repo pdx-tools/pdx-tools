@@ -1,4 +1,3 @@
-import { transfer } from "comlink";
 import { reduceToTableExpenseLedger, reduceToTableLedger } from "../utils/budget";
 import type {
   CountryCulture,
@@ -18,11 +17,14 @@ import type { MapPayload, QuickTipPayload } from "../types/map";
 import { workLedgerData } from "../utils/ledger";
 import { expandLosses } from "../utils/losses";
 import { wasm } from "./common";
+import { splitMapColors } from "./timeline";
+import type { MapColors } from "./timeline";
 import type { ActiveWarParticipant, CountryStat, Wars } from "@/wasm/wasm_eu4";
 import { timeSync } from "@/lib/timeit";
 import { createBudget } from "../features/country-details/budget";
 export * from "./init";
 export * from "./timeline";
+export * from "./map";
 
 export const getRawData = () => wasm.viewData();
 export const melt = () => wasm.melt();
@@ -31,35 +33,8 @@ export function eu4GetProvinceIdToColorIndex() {
   return wasm.save.province_id_to_color_index();
 }
 
-export type MapColors = {
-  primary: Uint8Array<ArrayBuffer>;
-  secondary: Uint8Array<ArrayBuffer>;
-  country?: Uint8Array<ArrayBuffer>;
-};
-
 export function eu4MapColors(payload: MapPayload): MapColors {
-  // Wasm-bindgen does not return SharedArrayBuffers so this cast is safe
-  const arr = wasm.save.map_colors(payload) as Uint8Array<ArrayBuffer>;
-  if (payload.kind == "political") {
-    const primary = arr.subarray(0, arr.length / 2);
-    const secondary = arr.subarray(arr.length / 2);
-    const country = primary;
-    return transfer({ primary, secondary, country }, [arr.buffer]);
-  } else if (payload.kind == "battles") {
-    const primary = arr.subarray(0, arr.length / 3);
-    const secondary = arr.subarray(arr.length / 3, (arr.length * 2) / 3);
-    const country = arr.subarray((arr.length * 2) / 3);
-    return transfer({ primary, secondary, country }, [arr.buffer]);
-  } else if (payload.date != null && payload.kind == "religion") {
-    const primary = arr.subarray(0, arr.length / 3);
-    const secondary = arr.subarray(arr.length / 3, (arr.length * 2) / 3);
-    const country = arr.subarray((arr.length * 2) / 3);
-    return transfer({ primary, secondary, country }, [arr.buffer]);
-  } else {
-    const primary = arr.subarray(0, arr.length / 2);
-    const secondary = arr.subarray(arr.length / 2);
-    return transfer({ primary, secondary }, [arr.buffer]);
-  }
+  return splitMapColors(wasm.save.map_colors(payload), payload.kind === "political" ? 2 : 3);
 }
 
 export function eu4GetCountries(): EnhancedCountryInfo[] {
@@ -167,21 +142,6 @@ export function eu4GetCountryStates(tag: string): CountryStateDetails[] {
 
 export function eu4GetCountryEstates(tag: string) {
   return wasm.save.get_country_estates(tag);
-}
-
-export function eu4InitialMapPosition(): [number, number] {
-  const result = wasm.save.initial_map_position();
-  return [result[0], result[1]];
-}
-
-export function eu4MapPositionOf(tag: string): [number, number] {
-  const result = wasm.save.map_position_of_tag(tag);
-  return [result[0], result[1]];
-}
-
-export function eu4MapPositionOfProvince(id: number): [number, number] | null {
-  const result = wasm.save.map_position_of_province(id);
-  return result ? [result[0], result[1]] : null;
 }
 
 export function eu4GetPlayerHistories() {

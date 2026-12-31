@@ -21,11 +21,7 @@ fn main() {
         for (feature, field, file) in [
             ("EMBEDDED", "game_data", "data-raw.bin"),
             ("EMBEDDED_SCREENSHOT", "color_index", "map/color-index.bin"),
-            (
-                "EMBEDDED_SCREENSHOT",
-                "tiles_zst",
-                "map/provinces.tiles.zst",
-            ),
+            ("EMBEDDED_SCREENSHOT", "map", "map/map.zip"),
         ] {
             if env::var_os(format!("CARGO_FEATURE_{feature}")).is_none() {
                 continue;

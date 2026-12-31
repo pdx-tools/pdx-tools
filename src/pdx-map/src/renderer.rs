@@ -1705,6 +1705,12 @@ impl ScreenshotRenderer {
         self.renderer.set_location_borders(enabled);
     }
 
+    /// Draw dimmed locations dimmed. The renderer starts with every location
+    /// in full.
+    pub fn show_dimmed(&mut self) {
+        self.renderer.set_interaction_mask(LocationFlags::DIMMED);
+    }
+
     /// Upload the location data of a detached renderer.
     pub fn update_locations(&mut self, arrays: &LocationArrays) {
         self.renderer.update_locations(arrays);

@@ -3,29 +3,49 @@ use crate::{
     timeline::BattleTimelapse,
     workspace::Eu4Workspace,
 };
+use eu4game::ProvinceKind;
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Province};
+use pdx_map::LocationFlags;
 use std::collections::HashMap;
 
+// The alpha of a color says what the land is to the map: see `province_paint`.
 pub(crate) const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
+/// Land that no country owns
+pub(crate) const UNOWNED: [u8; 4] = [94, 94, 94, 128];
+
+/// Land with an owner whose color the map mode does not know
+const UNKNOWN: [u8; 4] = [106, 108, 128, 255];
+
+/// A color of land that the country filter leaves out has this alpha.
+pub(crate) const DIMMED_ALPHA: u8 = 64;
+
 impl Eu4Workspace<'_> {
-    pub fn initial_map_position(&self) -> (u16, u16) {
-        self.map_position_of(self.query.save().meta.player)
+    /// Which provinces are sea, lake or wasteland, in color index order
+    pub(crate) fn province_kinds(&self) -> Vec<LocationFlags> {
+        // A color that no province has is wasteland
+        let wasteland = LocationFlags::IMPASSABLE.union(LocationFlags::NO_LOCATION_BORDERS);
+        let mut result = vec![wasteland; self.color_index.len()];
+        for province in self.game.provinces() {
+            let index = self.color_index[usize::from(province.id.as_u16())];
+            result[usize::from(index)] = match province.kind {
+                ProvinceKind::Ocean => {
+                    LocationFlags::WATER.union(LocationFlags::NO_LOCATION_BORDERS)
+                }
+                ProvinceKind::Lake => LocationFlags::LAKE.union(LocationFlags::NO_LOCATION_BORDERS),
+                ProvinceKind::Land => LocationFlags::empty(),
+                ProvinceKind::Wasteland => wasteland,
+            };
+        }
+        result
     }
 
-    /// Where the map draws a province of the game data.
-    pub fn map_position_of_province(&self, id: ProvinceId) -> Option<(u16, u16)> {
-        self.game
-            .get_province(&id)
-            .map(|x| (x.center_x, x.center_y))
-    }
-
-    pub fn map_position_of(&self, tag: CountryTag) -> (u16, u16) {
-        self.query
-            .country(&tag)
-            .and_then(|x| self.game.get_province(&x.capital))
-            .map(|x| (x.center_x, x.center_y))
-            .unwrap_or((3000, 600))
+    /// The map's color index of the capital of a country, or of the player.
+    pub fn capital_color_index(&self, tag: Option<CountryTag>) -> Option<u16> {
+        let tag = tag.unwrap_or(self.meta().player);
+        let capital = self.query.country(&tag)?.capital;
+        self.game.get_province(&capital)?;
+        self.color_index.get(usize::from(capital.as_u16())).copied()
     }
 
     pub fn map_quick_tip(
@@ -284,10 +304,13 @@ impl Eu4Workspace<'_> {
                     losses,
                 })
             }
-            _ => None,
         }
     }
 
+    /// The colors of a map mode, with RGBA for each province in color index
+    /// order: the primary, the secondary and then the country colors. The
+    /// political mode has no third part, as its primary colors are those of
+    /// the countries.
     pub fn map_colors(&self, payload: &MapPayload) -> Vec<u8> {
         if matches!(
             payload.kind,
@@ -307,7 +330,6 @@ impl Eu4Workspace<'_> {
         let mut result: Vec<u8> = vec![0; result_len * 2];
         let (primary, secondary) = result.split_at_mut(result_len);
 
-        let excluded_color = [106, 108, 128, 255];
         let tags = self.matching_tags(&payload.tag_filter);
 
         let provs: Vec<(&ProvinceId, &Province, bool)> = self
@@ -348,7 +370,7 @@ impl Eu4Workspace<'_> {
                     }
                 }
 
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -357,12 +379,8 @@ impl Eu4Workspace<'_> {
                     secondary_color.copy_from_slice(&WASTELAND);
 
                     if let Some(controller_tag) = prov.controller.as_ref() {
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         if let Some(owner_tag) = prov.owner.as_ref() {
                             if let Some(known_color) = country_colors.get(owner_tag) {
@@ -377,14 +395,14 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
 
             MapPayloadKind::Religion => {
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -395,12 +413,8 @@ impl Eu4Workspace<'_> {
                     if let Some(owner_tag) = prov.owner.as_ref() {
                         let owner = self.query.country(owner_tag);
 
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         if let Some(prov_religion) = prov.religion.as_ref() {
                             if let Some(known_color) =
@@ -422,15 +436,15 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
 
             MapPayloadKind::Development => {
-                let min_color = [127., 0., 0.];
-                let diff_color = [0. - 127., 212. - 0., 144. - 0.];
+                let min_color = [152., 25., 25.];
+                let diff_color = [25. - 152., 237. - 25., 169. - 25.];
 
                 let max_dev = provs
                     .iter()
@@ -440,7 +454,7 @@ impl Eu4Workspace<'_> {
                     .unwrap_or(0.0);
                 let max_dev = max_dev.clamp(10.0, 50.0);
 
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -449,12 +463,8 @@ impl Eu4Workspace<'_> {
                     secondary_color.copy_from_slice(&WASTELAND);
 
                     if prov.owner.is_some() {
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         let prov_dev = prov.base_tax + prov.base_manpower + prov.base_production;
                         let ratio = prov_dev.min(max_dev) / max_dev;
@@ -469,8 +479,8 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
@@ -486,8 +496,8 @@ impl Eu4Workspace<'_> {
             }
 
             MapPayloadKind::Technology => {
-                let min_color = [127., 0., 0.];
-                let diff_color = [0. - 127., 212. - 0., 144. - 0.];
+                let min_color = [152., 25., 25.];
+                let diff_color = [25. - 152., 237. - 25., 169. - 25.];
 
                 let max_tech = self
                     .query
@@ -504,7 +514,7 @@ impl Eu4Workspace<'_> {
 
                 let min_tech = max_tech - 15;
 
-                for (&id, prov, include) in provs {
+                for &(&id, prov, _) in &provs {
                     let offset = color_index[usize::from(id.as_u16())] as usize * 4;
                     let primary_color = &mut primary[offset..offset + 4];
                     let secondary_color = &mut secondary[offset..offset + 4];
@@ -513,12 +523,8 @@ impl Eu4Workspace<'_> {
                     secondary_color.copy_from_slice(&WASTELAND);
 
                     if let Some(owner) = prov.owner.as_ref() {
-                        primary_color.copy_from_slice(&excluded_color);
-                        secondary_color.copy_from_slice(&excluded_color);
-
-                        if !include {
-                            continue;
-                        }
+                        primary_color.copy_from_slice(&UNKNOWN);
+                        secondary_color.copy_from_slice(&UNKNOWN);
 
                         let owner = if let Some(c) = self.query.country(owner) {
                             c
@@ -542,13 +548,42 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
+        }
 
-            MapPayloadKind::Terrain => {}
+        let left_out = provs
+            .iter()
+            .filter(|(_, prov, include)| !include && prov.owner.is_some());
+        for (id, _, _) in left_out {
+            let alpha = usize::from(color_index[usize::from(id.as_u16())]) * 4 + 3;
+            primary[alpha] = DIMMED_ALPHA;
+            secondary[alpha] = DIMMED_ALPHA;
+        }
+
+        if !matches!(payload.kind, MapPayloadKind::Political) {
+            result.resize(result_len * 3, 0);
+            let country = &mut result[result_len * 2..];
+            for &(&id, prov, _) in &provs {
+                let is_habitable = || {
+                    self.game
+                        .get_province(&id)
+                        .is_some_and(|x| x.is_habitable())
+                };
+                let color = match prov.owner.as_ref() {
+                    Some(owner) => self.query.country(owner).map_or(UNKNOWN, |x| {
+                        let c = &x.colors.map_color;
+                        [c[0], c[1], c[2], 255]
+                    }),
+                    None if is_habitable() => UNOWNED,
+                    None => WASTELAND,
+                };
+                let offset = usize::from(color_index[usize::from(id.as_u16())]) * 4;
+                country[offset..offset + 4].copy_from_slice(&color);
+            }
         }
 
         result

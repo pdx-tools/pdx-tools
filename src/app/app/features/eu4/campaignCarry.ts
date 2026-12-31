@@ -1,4 +1,4 @@
-import type { MapCamera } from "@pdx.tools/map";
+import type { MapViewport } from "@pdx.tools/timelapse";
 import type { Eu4Store } from "./store/eu4Store";
 
 type Eu4State = ReturnType<Eu4Store["getState"]>;
@@ -14,7 +14,8 @@ export type Eu4Carry = {
   campaignSheet: Eu4State["campaignSheet"];
   /** The overview's lens and reference, its pinned nation too */
   health: Eu4State["health"];
-  camera: MapCamera | null;
+  /** The part of the world in view */
+  viewport: MapViewport["viewport"] | null;
 };
 
 export async function captureEu4Carry(store: Eu4Store): Promise<Eu4Carry> {
@@ -28,6 +29,6 @@ export async function captureEu4Carry(store: Eu4Store): Promise<Eu4Carry> {
     charts: state.charts,
     campaignSheet: state.campaignSheet,
     health: state.health,
-    camera: await state.map.getCamera(),
+    viewport: state.map.viewport?.viewport ?? null,
   };
 }

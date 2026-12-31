@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
-import { IMG_HEIGHT, IMG_WIDTH } from "@pdx.tools/map";
 import type { MapViewport } from "@pdx.tools/timelapse";
 import { TimelapseExport as TimelapseExportPanel } from "@/features/timeline/TimelapseExport";
 import type { TimelineController } from "@/features/timeline/controller";
+import { EU4_WORLD } from "../../map/world";
 import { useEu4Actions, useEu4Map, useEu4Timelapse, useSaveFilenameWith } from "../../store";
 import type { WorldSilhouette } from "@/features/timeline/worldSilhouette";
 
@@ -15,7 +15,7 @@ import type { WorldSilhouette } from "@/features/timeline/worldSilhouette";
  * over a window that cuts a continent.
  */
 const WORLD: WorldSilhouette = {
-  aspect: IMG_WIDTH / IMG_HEIGHT,
+  aspect: EU4_WORLD.width / EU4_WORLD.height,
   window: { top: 12, bottom: 146 },
 };
 
@@ -26,12 +26,11 @@ export function TimelapseExport({ controller }: { controller: TimelineController
   const timelapse = useEu4Timelapse();
   const fileName = useSaveFilenameWith("-timelapse");
 
-  // The EU4 map worker does not report its viewport as it moves, so the
-  // view thumbnail is read each time the panel opens.
+  // The view that the film can show, as the panel opened
   const [mapViewport, setMapViewport] = useState<MapViewport | null>(null);
   const onOpenChange = useCallback(
     (open: boolean) => {
-      if (open) map.getViewport().then(setMapViewport);
+      if (open) setMapViewport(map.viewport);
     },
     [map],
   );

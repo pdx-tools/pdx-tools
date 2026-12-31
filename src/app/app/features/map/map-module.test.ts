@@ -145,7 +145,7 @@ async function openMap() {
       inputConfig: config,
       theme: THEME,
     },
-    { mapBundle: { fetch: async () => new Uint8Array() } },
+    { mapBundle: { fetch: async () => new Uint8Array() }, onProgress() {} },
   );
   await endpoint.syncSave({ locations: new Uint32Array([1]), groupingTable: new Uint32Array([1]) });
   await nextFrame();
@@ -181,7 +181,7 @@ it("draws the world that the game describes, even after the map starts to load",
       inputConfig: { buffer: new SharedArrayBuffer(64 + 32 * 32), capacity: 32 },
       theme: THEME,
     },
-    { mapBundle: { fetch: async () => bundle } },
+    { mapBundle: { fetch: async () => bundle }, onProgress() {} },
   );
   const zooms = { borders: 1.5, jumpBelow: 0.7, jump: 2 };
   await endpoint.describeWorld({ width: 5632, height: 2048, zooms });
@@ -192,7 +192,8 @@ it("draws the world that the game describes, even after the map starts to load",
 
 describe("map input lifecycle", () => {
   it("releases held keys and cancels a box selection on blur", async () => {
-    const { writer, engine } = await openMap();
+    const { writer, engine, endpoint } = await openMap();
+    endpoint.onBoxSelectCommit(() => {});
     const overlay = vi.fn();
     const cursor = vi.fn();
     engine.onBoxSelectRectUpdate(overlay);
@@ -215,6 +216,22 @@ describe("map input lifecycle", () => {
     await nextFrame();
     expect(mocks.app.on_key_up).toHaveBeenCalledTimes(2);
     expect(mocks.app.clear_box_highlight).toHaveBeenCalledOnce();
+  });
+
+  it("clicks with a modifier held in a game without area selection", async () => {
+    const { writer, engine, endpoint } = await openMap();
+    const [overlay, click] = [vi.fn(), vi.fn()];
+    engine.onBoxSelectRectUpdate(overlay);
+    engine.startHoverTracking();
+    endpoint.onLocationClickUpdate(click);
+    writer.enqueuePointer(pointer(true), SharedCanvasEventAction.Down);
+    writer.enqueuePointer(pointer(true), SharedCanvasEventAction.Up);
+    await nextFrame();
+    expect(overlay).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledWith(expect.objectContaining({ locationIdx: 1 }), {
+      x: 10,
+      y: 20,
+    });
   });
 
   it("ends a map drag and pauses rendering until the surface is visible", async () => {
@@ -243,6 +260,8 @@ describe("map input lifecycle", () => {
     expect(mocks.app.tick).toHaveBeenCalledTimes(ticks + 1);
     expect(mocks.app.render).toHaveBeenCalledTimes(renders + 1);
     writer.enqueueKeyboard(key("KeyW"));
+    // Steps the date, and leaves the map where it is.
+    writer.enqueueKeyboard(key("ArrowRight"));
     await nextFrame();
     expect(mocks.app.on_key_down.mock.calls).toEqual([["KeyW"], ["KeyW"]]);
   });

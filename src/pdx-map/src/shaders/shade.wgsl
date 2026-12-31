@@ -381,14 +381,12 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let pick_r = pick_ink_r + uniforms.pick_paper_radius;
     let pick_edge = select(select(FAR, edges.pick, is_picked), edges.location, is_focused);
 
-    var fill_rgb = unpack_color(primary_color);
-    if (has_stripes) {
-        fill_rgb = create_stripe_pattern(primary_color, secondary_color, stripe_blend).rgb;
-    }
     let is_sea_or_lake = center_terrain == TERRAIN_WATER || center_terrain == TERRAIN_LAKE;
     let is_plain_water = is_sea_or_lake && primary_color == uniforms.water_color;
-    if (is_plain_water && uniforms.sea_color != 0u) {
-        fill_rgb = unpack_color(uniforms.sea_color);
+    let base_color = select(primary_color, uniforms.sea_color, is_plain_water && uniforms.sea_color != 0u);
+    var fill_rgb = unpack_color(base_color);
+    if (has_stripes) {
+        fill_rgb = create_stripe_pattern(base_color, secondary_color, stripe_blend).rgb;
     }
 
     // Edge treatment, outermost first. An owner border is a dark line on
@@ -457,7 +455,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // the value.
     var rgb = select(fill_rgb, unpack_color(primary_color), owner_line);
     if (is_dimmed) {
-        rgb = oklab_to_srgb(dim_lab(srgb_to_oklab(rgb), is_water));
+        rgb = oklab_to_srgb(dim_lab(srgb_to_oklab(rgb), is_sea_or_lake));
     }
     if (is_highlighted && !owner_line) {
         rgb = highlight(rgb);

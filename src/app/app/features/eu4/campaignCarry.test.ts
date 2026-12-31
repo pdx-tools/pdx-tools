@@ -10,7 +10,6 @@ vi.mock("./worker/getEu4Worker", () => ({
   }),
 }));
 vi.mock("@/services/appApi", () => ({ pdxApi: {} }));
-vi.mock("./features/map/resources", () => ({ webgl2Capabilities: () => null }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 import { captureEu4Carry } from "./campaignCarry";
 import { createEu4Store, initialEu4CountryFilter } from "./store/eu4Store";
@@ -22,10 +21,9 @@ it("carries the chart drawer, the country filter and the map mode to the next sa
     defaultSelectedCountry: "FRA",
   } as unknown as Parameters<typeof createEu4Store>[0]["save"];
   const map = {
-    getCamera: async () => null,
-    update: () => {},
+    viewport: null,
+    setBorders: () => {},
     updateProvinceColors: () => {},
-    redrawMap: () => {},
   } as unknown as Parameters<typeof createEu4Store>[0]["map"];
   const settings = {} as Parameters<typeof createEu4Store>[0]["settings"];
   const first = await createEu4Store({ store: null, save, map, settings });

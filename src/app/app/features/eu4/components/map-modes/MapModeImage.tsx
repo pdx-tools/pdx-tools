@@ -4,10 +4,9 @@ import religion from "./images/mapmode_religion.png";
 import development from "./images/mapmode_development.png";
 import battles from "./images/mapmode_battles.png";
 import technology from "./images/mapmode_tech.png";
-import terrain from "./images/mapmode_terrain.png";
-import type { MapControls } from "../../types/map";
+import type { MapMode } from "../../types/map";
 
-function modeLookup(mode: MapControls["mode"]) {
+function modeLookup(mode: MapMode) {
   switch (mode) {
     case "political":
       return political;
@@ -19,8 +18,6 @@ function modeLookup(mode: MapControls["mode"]) {
       return battles;
     case "technology":
       return technology;
-    case "terrain":
-      return terrain;
   }
 }
 
@@ -28,7 +25,7 @@ export const MapModeImage = ({
   mode,
   ...rest
 }: {
-  mode: MapControls["mode"];
+  mode: MapMode;
 } & Partial<React.ImgHTMLAttributes<HTMLImageElement>>) => (
   <img
     {...rest}

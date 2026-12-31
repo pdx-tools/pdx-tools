@@ -1,5 +1,6 @@
-import { UNSUPPORTED_ENVIRONMENT } from "@pdx.tools/map/errors";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+
+const UNSUPPORTED_ENVIRONMENT = "UnsupportedEnvironmentError";
 
 /**
  * The browser or device cannot run a feature. Show it to the user, but do not

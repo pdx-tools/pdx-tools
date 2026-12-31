@@ -7,9 +7,9 @@ use crate::models::{
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
     CountryLand, CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData,
-    LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails,
-    ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
-    TimelineKind, WarInfo,
+    LocalizedLedger, MapBorders, MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceColors,
+    ProvinceDetails, ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter,
+    TimelineData, TimelineKind, WarInfo,
 };
 use eu4game::{
     Eu4GameError,
@@ -21,6 +21,7 @@ use eu4save::{
     models::Meta, query::SaveCountry,
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
+use pdx_map::LocationArrays;
 use std::{collections::HashMap, io::Write};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -366,6 +367,34 @@ impl SaveFile {
         Ok(self.ws.map_colors(&payload.to_rust()?))
     }
 
+    /// The map with these colors, which have RGBA for each
+    /// province in color index order. `lit` are the provinces to outline.
+    /// None for the colors of a save of another patch.
+    pub fn paint_provinces(
+        &self,
+        primary: &[u8],
+        secondary: &[u8],
+        country: &[u8],
+        borders: Ts<MapBorders>,
+        lit: Vec<u16>,
+    ) -> Result<Option<PaintedProvinces>, JsError> {
+        let size = self.ws.color_index().len() * 4;
+        if [primary, secondary, country]
+            .iter()
+            .any(|x| x.len() != size)
+        {
+            return Ok(None);
+        }
+        let colors = ProvinceColors {
+            primary,
+            secondary,
+            country,
+        };
+        let lit: Vec<_> = lit.into_iter().map(ProvinceId::new).collect();
+        let arrays = self.ws.paint_provinces(colors, borders.to_rust()?, &lit);
+        Ok(Some(PaintedProvinces(arrays)))
+    }
+
     pub fn get_timeline(&self, kind: Ts<TimelineKind>) -> Result<Ts<TimelineData>, JsError> {
         into_ts(self.ws.timeline(kind.to_rust()?))
     }
@@ -390,23 +419,14 @@ impl SaveFile {
         option_into_ts(self.ws.map_quick_tip(id, payload.to_rust()?, days))
     }
 
-    pub fn initial_map_position(&self) -> js_sys::Uint16Array {
-        let (x, y) = self.ws.initial_map_position();
-        js_sys::Uint16Array::from(&[x, y][..])
-    }
-
-    pub fn map_position_of_tag(&self, tag: &str) -> Result<js_sys::Uint16Array, JsError> {
-        let (x, y) = self.ws.map_position_of(parse_tag(tag)?);
-        Ok(js_sys::Uint16Array::from(&[x, y][..]))
+    /// The map's color index of the capital of a country, or of the player.
+    pub fn capital_color_index(&self, tag: Option<String>) -> Result<Option<u16>, JsError> {
+        let tag = tag.as_deref().map(parse_tag).transpose()?;
+        Ok(self.ws.capital_color_index(tag))
     }
 
     pub fn province_id_to_color_index(&self) -> Vec<u16> {
         self.ws.color_index().to_vec()
-    }
-
-    pub fn map_position_of_province(&self, id: u16) -> Option<js_sys::Uint16Array> {
-        let (x, y) = self.ws.map_position_of_province(ProvinceId::new(id))?;
-        Some(js_sys::Uint16Array::from(&[x, y][..]))
     }
 
     pub fn matching_countries(&self, payload: Ts<TagFilter>) -> Result<Ts<LocalizedTags>, JsError> {
@@ -463,6 +483,32 @@ impl TimelapseItem {
 
     pub fn data(self) -> Vec<u8> {
         self.0.data
+    }
+}
+
+/// The map's data of each location, in the parts that the map takes
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct PaintedProvinces(LocationArrays);
+
+#[wasm_bindgen]
+impl PaintedProvinces {
+    /// Everything, for a map that has no locations yet
+    pub fn locations(&self) -> Vec<u32> {
+        self.0.as_data().to_vec()
+    }
+
+    pub fn colors(&self) -> Vec<u32> {
+        self.0.color_data().to_vec()
+    }
+
+    pub fn flags(&self) -> Vec<u32> {
+        self.0
+            .buffers()
+            .state_flags()
+            .iter()
+            .map(|x| x.bits())
+            .collect()
     }
 }
 

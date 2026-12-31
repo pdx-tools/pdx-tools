@@ -1,10 +1,9 @@
-import { useEffect, useState, forwardRef, memo } from "react";
+import { useState, memo } from "react";
 import type { CSSProperties } from "react";
 import { Eu4CanvasOverlay } from "./Eu4CanvasOverlay";
 import { AppLoading } from "@/components/AppLoading";
 import { ProgressBar } from "@/components/ProgressBar";
 import { SavePreviewUnderlay } from "@/components/SavePreviewUnderlay";
-import { developerLog } from "@/lib/log";
 import { useLoadEu4, Eu4StoreProvider } from "./store";
 import type { Eu4SaveInput } from "./store";
 import { Alert } from "@/components/Alert";
@@ -23,22 +22,8 @@ type Eu4UiProps = {
   save: Eu4SaveInput;
 };
 
-const TrackingCanvas = memo(
-  forwardRef<HTMLCanvasElement>(function TrackingCanvas(_, ref) {
-    useEffect(() => {
-      return () => {
-        developerLog("tracking canvas unmounted");
-      };
-    });
-
-    // Need touch-none for pointermove events to work
-    // ref: https://stackoverflow.com/a/48254578/433785
-    return <canvas className="touch-none" ref={ref} />;
-  }),
-);
-
 export const Eu4Ui = ({ save }: Eu4UiProps) => {
-  const { loading, data, error, mapCanvas, mapContainer } = useLoadEu4(save);
+  const { loading, data, error, mapContainer } = useLoadEu4(save);
   useWatchLifetime();
   // The sidebar keeps its zoom and map modes above the timeline bar.
   const [timelineClearance, setTimelineClearance] = useState<number | null>(null);
@@ -68,9 +53,10 @@ export const Eu4Ui = ({ save }: Eu4UiProps) => {
 
       {data !== null ? <div className="absolute inset-0 bg-slate-900"></div> : null}
 
-      <div className="absolute inset-0 right-14 overflow-hidden rounded-tr-3xl" ref={mapContainer}>
-        <TrackingCanvas ref={mapCanvas} />
-      </div>
+      <div
+        className="absolute inset-0 right-14 overflow-hidden rounded-tr-3xl"
+        ref={mapContainer}
+      />
 
       {data !== null ? (
         <Eu4StoreProvider store={data}>
@@ -103,9 +89,9 @@ export const Eu4Ui = ({ save }: Eu4UiProps) => {
             <Alert.Title>This browser can&apos;t draw the map</Alert.Title>
             <Alert.Description>
               <p>
-                The EU4 map is drawn with WebGL2 in a background worker, and this browser could not
-                start it. Turn on hardware acceleration in your browser settings, or update or
-                switch your browser.
+                The EU4 map is drawn with WebGPU or WebGL2 in a background worker, and this browser
+                could not start it. Turn on hardware acceleration in your browser settings, or
+                update or switch your browser.
               </p>
               <p className="mt-2 opacity-75">{getErrorMessage(error)}</p>
             </Alert.Description>
