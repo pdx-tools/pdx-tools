@@ -10,74 +10,14 @@ import { toast } from "@/lib/toast";
 
 type AnalyzeInput = FileKind;
 
-async function inputSaveGame(input: AnalyzeInput): Promise<SaveGameInput> {
-  const game = extensionType(input.file.name);
-  switch (game) {
-    case "vic3":
-    case "eu4": {
-      if (input.kind === "handle") {
-        const name = (await input.file.getFile()).name;
-        return {
-          kind: game,
-          data: {
-            kind: "handle",
-            file: input.file,
-            name,
-          },
-        };
-      } else {
-        return {
-          kind: game,
-          data: input,
-        };
-      }
-    }
-    case "eu5": {
-      if (input.kind === "handle") {
-        const name = (await input.file.getFile()).name;
-        return {
-          kind: "eu5",
-          data: {
-            kind: "handle",
-            file: input.file,
-            name,
-          },
-        };
-      } else {
-        return {
-          kind: "eu5",
-          data: input,
-        };
-      }
-    }
-    case "ck3":
-    case "hoi4":
-    case "imperator": {
-      const file = input.kind === "handle" ? await input.file.getFile() : input.file;
-      return {
-        kind: game,
-        file,
-      };
-    }
-    default: {
-      const file = input.kind === "handle" ? await input.file.getFile() : input.file;
-      return {
-        kind: game,
-        file,
-      };
-    }
-  }
-}
-
-type ResolvedFile = { input: AnalyzeInput; ref: LocalSaveRef; lastModified: number };
+type ResolvedFile = { file: File; ref: LocalSaveRef };
 
 async function resolveFile(input: AnalyzeInput): Promise<ResolvedFile> {
   if (input.kind === "file") {
-    return { input, ref: input, lastModified: input.file.lastModified };
+    return { file: input.file, ref: input };
   }
   const file = await input.file.getFile();
-  const ref: LocalSaveRef = { kind: "handle", file: input.file, name: file.name };
-  return { input, ref, lastModified: file.lastModified };
+  return { file, ref: { kind: "handle", file: input.file, name: file.name } };
 }
 
 /**
@@ -102,15 +42,15 @@ async function publishFiles(
     open === "first"
       ? (files[0] ?? null)
       : files.reduce<ResolvedFile | null>(
-          (best, file) => (best === null || file.lastModified > best.lastModified ? file : best),
+          (best, next) =>
+            best === null || next.file.lastModified > best.file.lastModified ? next : best,
           null,
         );
   if (latest === null) return null;
 
   const game = extensionType(localSaveName(latest.ref));
-  if (game !== "eu4" && game !== "eu5") {
-    return inputSaveGame(latest.input);
-  }
+  if (game === "ck3" || game === "imperator") return { kind: game, file: latest.file };
+  if (game === "vic3") return { kind: game, data: latest.ref };
 
   const ofGame = files.filter((file) => extensionType(localSaveName(file.ref)) === game);
   const entries = await registerLocalSaves(

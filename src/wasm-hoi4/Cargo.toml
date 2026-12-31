@@ -9,7 +9,11 @@ doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bytemuck = { workspace = true }
+hoi4app = { workspace = true, features = ["tsify"] }
 hoi4save = { workspace = true }
+js-sys = { workspace = true }
+rawzip = { workspace = true }
 serde = { features = ["derive"], workspace = true }
 tsify = { default-features = false, features = ["js"], workspace = true }
 wasm-bindgen = { workspace = true }

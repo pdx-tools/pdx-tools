@@ -63,12 +63,12 @@ export function parseOffer(data: Record<string, unknown>): OfferedSave[] | strin
     }
     offer.push({ name, size });
   }
-  // The viewer opens one save, and only EU4 and EU5 group several into a campaign.
+  // The viewer opens one save, and only these games group several into a campaign.
   const games = new Set(offer.map((save) => extensionType(save.name)));
   if (games.size > 1) return "Offer saves of one game";
   const [game] = games;
-  if (offer.length > 1 && game !== "eu4" && game !== "eu5") {
-    return "Only EU4 and EU5 saves can be offered together";
+  if (offer.length > 1 && game !== "eu4" && game !== "eu5" && game !== "hoi4") {
+    return "Only EU4, EU5 and HOI4 saves can be offered together";
   }
   return offer;
 }
