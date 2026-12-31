@@ -20,5 +20,5 @@ const bundles = discoverBundles({
 });
 
 export const eu5Bundle = (version: string) =>
-  check(resolveBundle(bundles, version), "No complete EU5 optimized bundles found");
+  check(resolveBundle(bundles, version, "latest"), "No complete EU5 optimized bundles found");
 export type BundleUrls = ReturnType<typeof eu5Bundle>["urls"];

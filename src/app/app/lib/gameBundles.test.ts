@@ -15,9 +15,13 @@ it("finds the versions with every part, in the order of the versions", () => {
 });
 
 it.each([
-  ["1.17.4", "1.17"],
-  ["1.18", "1.20"],
-])("gives a save of %s the files of %s", (version, expected) => {
+  ["1.17.4", "nearest", "1.17"],
+  ["1.18.0", "nearest", "1.17"],
+  ["1.19.3", "nearest", "1.20"],
+  ["1.13", "nearest", "1.9"],
+  ["2.0", "nearest", "1.20"],
+  ["1.18", "latest", "1.20"],
+] as const)("gives a save of %s by the %s rule the files of %s", (version, rule, expected) => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(resolveBundle(bundles, version)?.version).toBe(expected);
+  expect(resolveBundle(bundles, version, rule)?.version).toBe(expected);
 });

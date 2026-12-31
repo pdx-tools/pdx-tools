@@ -12,22 +12,28 @@ export function ExportActions({
   screenshot,
   melt,
 }: {
-  screenshot: Screenshot;
-  melt: Melt & { unavailable?: string | false };
+  /** Null on a plate without a map */
+  screenshot: Screenshot | null;
+  /** Null for a save that is plain text already */
+  melt: (Melt & { unavailable?: string | false }) | null;
 }) {
   return (
     <MenuGroup label="Export">
-      <MenuAction disabled={screenshot.busy} onClick={() => screenshot.take(true)}>
-        Screenshot at full resolution
-      </MenuAction>
-      <MenuAction
-        disabled={melt.isLoading || !!melt.unavailable}
-        title={melt.unavailable || undefined}
-        meta={melt.isLoading ? <LoadingIcon className="size-4" /> : undefined}
-        onClick={() => melt.run()}
-      >
-        Melt to plaintext
-      </MenuAction>
+      {screenshot && (
+        <MenuAction disabled={screenshot.busy} onClick={() => screenshot.take(true)}>
+          Screenshot at full resolution
+        </MenuAction>
+      )}
+      {melt && (
+        <MenuAction
+          disabled={melt.isLoading || !!melt.unavailable}
+          title={melt.unavailable || undefined}
+          meta={melt.isLoading ? <LoadingIcon className="size-4" /> : undefined}
+          onClick={() => melt.run()}
+        >
+          Melt to plaintext
+        </MenuAction>
+      )}
     </MenuGroup>
   );
 }
@@ -78,7 +84,13 @@ export function useScreenshot({
 type Melt = ReturnType<typeof useMelt>;
 
 /** Melt the save and download it under its name, which keeps its extension. */
-export function useMelt({ melt, filename }: { melt: () => Promise<Blob>; filename: string }) {
+export function useMelt({
+  melt,
+  filename,
+}: {
+  melt: () => Promise<Blob | Uint8Array<ArrayBuffer>>;
+  filename: string;
+}) {
   return useTriggeredAction({
     action: async () => {
       const melted = await melt();

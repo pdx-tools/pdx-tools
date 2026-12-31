@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { check } from "@/lib/isPresent";
 import type { DateComponents } from "@/lib/gameDate";
 import type { WasmCameraView } from "@/wasm/wasm_pdx_map";
+import type { Page } from "./nav";
 import type { SubjectKind, SubjectRow } from "./set";
 
 /**
@@ -16,6 +17,8 @@ export interface PanelHost {
    * anew. Those of a kind, such as a map mode, share the tab last chosen.
    */
   root: { kind: string; key?: string };
+  /** The pages that a save opens with, over the root */
+  opening?: readonly Page[];
   /** Absent where a press on the map selects nothing for the panels to follow */
   selection?: PanelSelection;
   /** The date of the save, which all figures are of. The panels print it, so set it only while the map shows another. */

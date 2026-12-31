@@ -54,8 +54,8 @@ export function UndoProvider<View extends UndoView>({
   view: View;
   /** Something else moves the view, such as a recording. What it leaves is seen at its end. */
   disabled?: boolean;
-  /** The map whose camera comes back too */
-  map: UndoMap;
+  /** The map whose camera comes back too, or null on a plate without one */
+  map: UndoMap | null;
   /**
    * Shows a view again. It is done once the view is that, so state of React is
    * set in a `flushSync`: what renders later would be a new step.
@@ -65,7 +65,7 @@ export function UndoProvider<View extends UndoView>({
 }) {
   const begin = () => ({
     save,
-    steps: new UndoHistory<View, Promise<WasmCameraView>>(view),
+    steps: new UndoHistory<View, Promise<WasmCameraView> | null>(view),
   });
   const [history, setHistory] = useState(begin);
   if (history.save !== save) setHistory(begin());
@@ -73,7 +73,7 @@ export function UndoProvider<View extends UndoView>({
   const canUndo = useSyncExternalStore(steps.subscribe, steps.hasSteps, () => false);
 
   // A press is heard before what it changes can move the map.
-  const onPress = () => steps.pressed(map.mapView());
+  const onPress = () => steps.pressed(map?.mapView() ?? null);
   useWindowListener("pointerdown", onPress, { capture: true });
   useWindowListener("keydown", onPress, { capture: true });
 
@@ -97,8 +97,8 @@ export function UndoProvider<View extends UndoView>({
           flushSync(() => {});
           steps.restored();
         }
-        if (!step.camera) return;
         const { map } = shown.current;
+        if (!step.camera || !map) return;
         const camera = await step.camera;
         // A search frames its find, which counts as a move of the reader's, and goes back too.
         const { moves } = await map.mapView();

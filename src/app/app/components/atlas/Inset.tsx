@@ -56,6 +56,8 @@ export function Inset({
   onBack,
   onEscape,
   onSheetHeight,
+  title,
+  fills = false,
   children,
 }: {
   open: boolean;
@@ -74,6 +76,10 @@ export function Inset({
   onEscape: () => boolean;
   /** A phone's sheet reports how much of the plate it covers. */
   onSheetHeight: (height: number) => void;
+  /** The name of a page that has no path, in the place of one */
+  title?: string;
+  /** Takes the whole plate, which has no map. Such an inset is always open. */
+  fills?: boolean;
   children: React.ReactNode;
 }) {
   const phone = usePlateLayout() === "phone";
@@ -99,7 +105,7 @@ export function Inset({
     if (onEscape()) {
       // What is in the inset took it.
     } else if (onBack) onBack();
-    else if (open) {
+    else if (open && !fills) {
       // Focus on a control outside the inset stays there.
       const focus = document.activeElement;
       if (focus === document.body || ref.current?.contains(focus)) focusNext.current = "open";
@@ -167,7 +173,8 @@ export function Inset({
   // The neat line is drawn over the plate's last 2px, which hold no content.
   const panel = cx(
     "pointer-events-auto absolute right-0 z-30 border-identity bg-paper-2",
-    phone ? "bottom-0 left-0 border-t-2 px-0.5 pb-0.5" : "top-0 border-l-2 pt-0.5 pr-0.5",
+    phone ? "bottom-0 left-0 border-t-2 px-0.5 pb-0.5" : "top-0 pt-0.5 pr-0.5",
+    fills ? "left-0 *:mx-auto *:w-full *:max-w-280" : !phone && "border-l-2",
   );
 
   if (!open) {
@@ -201,16 +208,20 @@ export function Inset({
       ref={ref}
       aria-label="Inset"
       className={cx(panel, "flex flex-col", !phone && "bottom-0 pb-0.5")}
-      style={phone ? { height: dragHeight ?? detentCss(detent) } : { width }}
+      style={
+        phone
+          ? { height: fills ? detentCss("full") : (dragHeight ?? detentCss(detent)) }
+          : { width: fills ? undefined : width }
+      }
     >
-      {!phone && <InsetEdge width={width} onDraw={drawWidth} />}
+      {!phone && !fills && <InsetEdge width={width} onDraw={drawWidth} />}
       <div
         data-inset-head
         className="relative flex min-h-10 shrink-0 items-center gap-x-1 pr-2 pl-3.5 pointer-coarse:min-h-11"
       >
         {/* A phone's grabber lies across the sheet's edge, so that the names
             under it keep most of their height for a finger. */}
-        {phone && (
+        {phone && !fills && (
           <button
             type="button"
             aria-label={`Sheet height: ${detent}. Change it`}
@@ -225,6 +236,11 @@ export function Inset({
           </button>
         )}
         {filter && <div className="flex min-w-0 pl-0.5 text-[13px] text-ink-2">{filter}</div>}
+        {title && (
+          <h1 className="truncate pl-0.5 text-[22px] leading-[26px] font-semibold tracking-[-0.01em] text-ink">
+            {title}
+          </h1>
+        )}
         <div className="flex min-w-0 items-center gap-0.5 text-[13px] text-ink-2">
           {path.map(({ label, onOpen }, i) => (
             <Fragment key={i}>
@@ -252,22 +268,24 @@ export function Inset({
           ))}
         </div>
         <span className="flex-1" />
-        <button
-          ref={collapseButton}
-          type="button"
-          data-collapse
-          className={cx(
-            atlasIconButton,
-            "mt-1.5 self-start pointer-coarse:mt-0 pointer-coarse:size-11",
-          )}
-          aria-label="Collapse the inset"
-          onClick={() => {
-            focusNext.current = "open";
-            onOpenChange(false);
-          }}
-        >
-          {phone ? <Chevron /> : <PanelGlyph />}
-        </button>
+        {!fills && (
+          <button
+            ref={collapseButton}
+            type="button"
+            data-collapse
+            className={cx(
+              atlasIconButton,
+              "mt-1.5 self-start pointer-coarse:mt-0 pointer-coarse:size-11",
+            )}
+            aria-label="Collapse the inset"
+            onClick={() => {
+              focusNext.current = "open";
+              onOpenChange(false);
+            }}
+          >
+            {phone ? <Chevron /> : <PanelGlyph />}
+          </button>
+        )}
       </div>
       <div ref={body} className="@container/inset relative flex min-h-0 flex-1 flex-col">
         {children}

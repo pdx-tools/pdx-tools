@@ -68,9 +68,16 @@ export function TopLine({
             "absolute top-(--plate-mt) right-(--plate-m) flex border-b border-l border-identity bg-paper-2 pt-0.5 pr-0.5",
             // With a key beside the tools, the strip spans the plate.
             "has-[[data-legend]:not(:empty)]:left-(--plate-m)",
+            // An inset over a whole plate leaves this height to the strip.
+            "has-[[data-legend]:not(:empty)]:min-h-12",
+            // The words of a key have no room beside the tools, so they go under them.
+            "has-data-key-legend:flex-col-reverse has-data-key-legend:items-end",
           )}
         >
-          <div data-legend className="min-w-0 flex-1 self-center px-3 empty:hidden">
+          <div
+            data-legend
+            className="min-w-0 flex-1 self-center px-3 py-1 empty:hidden has-data-key-legend:flex-none has-data-key-legend:self-stretch has-data-key-legend:border-t has-data-key-legend:border-rule"
+          >
             {legend}
           </div>
           {tools}
@@ -91,7 +98,8 @@ export function TopLine({
             hangs from it, in the plate's corner. */}
         <div
           className={cx(
-            "shrink-0 empty:hidden",
+            // The words of a key wrap to a second line, and a ramp keeps its width.
+            "shrink-0 empty:hidden has-data-key-legend:shrink",
             "pointer-coarse:@max-[960px]/top:absolute pointer-coarse:@max-[960px]/top:top-(--plate-mt) pointer-coarse:@max-[960px]/top:left-(--plate-m) pointer-coarse:@max-[960px]/top:w-56",
             "pointer-coarse:@max-[960px]/top:border-r pointer-coarse:@max-[960px]/top:border-b pointer-coarse:@max-[960px]/top:border-identity pointer-coarse:@max-[960px]/top:bg-paper-2 pointer-coarse:@max-[960px]/top:p-2",
           )}
@@ -100,7 +108,7 @@ export function TopLine({
         </div>
         <span className="flex-1" />
         {tools}
-        <Divider />
+        {actions && <Divider />}
         {actions}
       </div>
     </div>

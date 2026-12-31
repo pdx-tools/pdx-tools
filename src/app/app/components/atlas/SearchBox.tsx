@@ -15,6 +15,8 @@ export type SearchHit = {
   name: string;
   /** Before the name: a tag, a flag */
   mark?: ReactNode;
+  /** Quiet, at the right: what tells it from others of its name, or why it was found */
+  note?: string;
 };
 
 /** The hits of one kind, under its heading */
@@ -222,6 +224,11 @@ export function SearchBox<Hit extends SearchHit>({
                             >
                               {hit.mark}
                               <span className="truncate">{hit.name}</span>
+                              {hit.note && (
+                                <span className="ml-auto truncate pl-2 text-[13px] text-ink-2">
+                                  {hit.note}
+                                </span>
+                              )}
                             </CommandPrimitive.Item>
                           ))}
                         </CommandPrimitive.Group>

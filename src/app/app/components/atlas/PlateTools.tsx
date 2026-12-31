@@ -19,15 +19,19 @@ export interface MapCamera {
 /**
  * Undo, zoom, frame the selection, show the whole map, and the layers over the
  * paint. A phone has no room for the frame. Its zoom stays, because not
- * everybody can pinch.
+ * everybody can pinch. A plate without a map has only Undo.
  */
-export function PlateTools({ map, layers }: { map: MapCamera; layers: Layer[] }) {
+export function PlateTools({ map, layers }: { map: MapCamera | null; layers: Layer[] }) {
   const phone = usePlateLayout() === "phone";
   return (
     <MapTools>
       <UndoButton />
-      <CameraTools map={map} layers={layers} phone={phone} />
-      <LayersMenu layers={layers} />
+      {map && (
+        <>
+          <CameraTools map={map} layers={layers} phone={phone} />
+          <LayersMenu layers={layers} />
+        </>
+      )}
     </MapTools>
   );
 }

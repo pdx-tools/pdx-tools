@@ -1,5 +1,5 @@
 import type React from "react";
-import { addDays, formatIsoDate } from "@/lib/gameDate";
+import { addDays, formatIsoDate, formatPlateDate } from "@/lib/gameDate";
 import type { DateComponents, TimelineController } from "@/features/timeline/controller";
 import { TimelineReadout } from "@/features/timeline/TimelineReadout";
 import { TimelineScrubber } from "@/features/timeline/TimelineScrubber";
@@ -24,12 +24,14 @@ import { usePlateLayout } from "./plateLayout";
  *
  * A phone has one row: the year, play, the stepper and the rule. It leaves out
  * the day and the month, the steps of the transport, the campaign's saves on
- * the rule, the playback's controls and the status.
+ * the rule, the playback's controls and the status. Without a rule, or with one that only has the campaign's saves, it shows the
+ * whole date in its place.
  */
 export function DateRule({
   saveDate,
   controller,
-  inert,
+  inert = false,
+  isSaves = false,
   campaign,
   stepper,
   controls,
@@ -40,7 +42,9 @@ export function DateRule({
   /** The timeline, or null when the save holds no history. */
   controller: TimelineController | null;
   /** The reading cannot move from the save date: the rule is read-only. */
-  inert: boolean;
+  inert?: boolean;
+  /** The rule has the dates of the campaign's saves and nothing between them, so nothing plays. */
+  isSaves?: boolean;
   campaign?: TimelineCampaign;
   /** "+ Add saves" in one save, the stepper in a campaign. A phone shows it in the rule's row. */
   stepper?: React.ReactNode;
@@ -50,13 +54,26 @@ export function DateRule({
   status?: React.ReactNode;
 }) {
   const layout = usePlateLayout();
-  const shown = controller && inert ? { ...controller, locked: true } : controller;
+  const shown = controller && (inert || isSaves) ? { ...controller, locked: true } : controller;
   const heading =
     !controller || inert
       ? saveDate
       : controller.scrubbing
         ? controller.date
         : addDays(controller.timeline.start, controller.mapDayOffset);
+
+  if (layout === "phone" && (!shown || isSaves))
+    return (
+      <div role="group" aria-label="Date" className="flex h-full items-center justify-between px-1">
+        <time
+          dateTime={formatIsoDate(heading)}
+          className="font-game-num text-[16px] font-semibold text-ink tabular-nums"
+        >
+          {formatPlateDate(heading)}
+        </time>
+        {stepper}
+      </div>
+    );
 
   if (layout === "phone") {
     return (
@@ -86,14 +103,14 @@ export function DateRule({
           dayClass="text-sm leading-none text-ink-2"
         />
         <div className="-ml-1.5 flex h-7 min-w-0 items-center gap-1 *:shrink-0">
-          {shown && (
+          {shown && !isSaves && (
             <div role="group" aria-label="Playback" aria-disabled={inert || undefined}>
               <TimelineTransport controller={shown} plain />
             </div>
           )}
           {stepper && (
             <>
-              {shown && <span aria-hidden className="mx-1 h-4 w-px bg-rule" />}
+              {shown && !isSaves && <span aria-hidden className="mx-1 h-4 w-px bg-rule" />}
               {stepper}
             </>
           )}

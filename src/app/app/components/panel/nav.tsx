@@ -40,6 +40,8 @@ const step = (opened: Page | null, kept?: Record<string, unknown>): Step => ({
   kept: new Map(Object.entries(kept ?? {})),
 });
 
+const stepsOf = (opening: readonly Page[] = []) => [null, ...opening].map((page) => step(page));
+
 /** A page that a row or a mark opened, and the name that it goes by on the path */
 export interface Page {
   subject: SubjectRow;
@@ -69,8 +71,12 @@ interface PanelNav {
   path: Page[];
   /** Changes with the page that shows, for its React key */
   pageKey: number;
-  /** `kept` is the state in which the page opens: that of `useKept`, and the focus. */
-  push: (opened: Page, kept: Record<string, unknown>) => void;
+  /**
+   * `kept` is the state in which the page opens: that of `useKept`, and the focus. The page stands
+   * on the first `holders` opened pages and takes the place of the others; without a number it
+   * stands on all of them.
+   */
+  push: (opened: Page, kept: Record<string, unknown>, holders?: number) => void;
   /** The next selection is one to compare: a single country in it is not `picked`. */
   compare: () => void;
   /** The subject whose page the selection opens, if that is not one to compare */
@@ -97,7 +103,7 @@ export const usePanelNav = () => check(useContext(NavContext), "Missing PanelPro
  * change of the map mode alone, it gets the set of the panel before it.
  */
 export function PathProvider({ children }: { children: ReactNode }) {
-  const { save, selection, root: base, camera } = usePanelHost();
+  const { save, opening, selection, root: base, camera } = usePanelHost();
   const revision = selection?.revision ?? 0;
   // The selections that a panel made in a row, up to the one that the worker still owes. Each save
   // counts its revisions from 0.
@@ -112,11 +118,14 @@ export function PathProvider({ children }: { children: ReactNode }) {
   const { kind, key } = picked ?? base;
   const root = `${kind} ${key}`;
   const [tabs] = useState(() => new Map<string, string>());
-  const [state, setState] = useState(() => ({ save, revision, root, steps: [step(null)] }));
+  const [state, setState] = useState(() => ({ save, revision, root, steps: stepsOf(opening) }));
   let { steps } = state;
-  if (state.save !== save || state.revision !== revision || state.root !== root) {
-    const hasRoot = state.save === save && state.root === root;
-    const isSameLand = state.save === save && state.revision === revision;
+  if (state.save !== save) {
+    steps = stepsOf(opening);
+    setState({ save, revision, root, steps });
+  } else if (state.revision !== revision || state.root !== root) {
+    const hasRoot = state.root === root;
+    const isSameLand = state.revision === revision;
     const { kept } = steps[0];
     // A root under an opened page can go before it shows, and then hands on what it got.
     const before = isSameLand && (kept.get(LAST_SET) ?? kept.get(SET_BEFORE));
@@ -128,9 +137,14 @@ export function PathProvider({ children }: { children: ReactNode }) {
   }
 
   const push = useCallback(
-    (opened: Page, kept: Record<string, unknown>) => {
+    (opened: Page, kept: Record<string, unknown>, holders?: number) => {
       const view = camera?.mapView();
-      setState((s) => ({ ...s, steps: [...s.steps, { ...step(opened, kept), view }] }));
+      setState((s) => {
+        const under = holders === undefined ? s.steps : s.steps.slice(0, holders + 1);
+        // Back from a page that took the place of another goes to where that one was opened.
+        const from = s.steps[under.length]?.view ?? view;
+        return { ...s, steps: [...under, { ...step(opened, kept), view: from }] };
+      });
     },
     [camera],
   );
@@ -242,16 +256,17 @@ const describe = (part: Element): Omit<Opener, "at"> => ({
 });
 
 /**
- * The ref of a page's head, which takes the focus of the key that opened the
+ * The ref of a page, whose heading takes the focus of the key that opened the
  * page. A page that comes back gives it to the link or the chart it left from.
  */
 export function useArrival<T extends HTMLElement>() {
-  const head = useRef<T>(null);
+  const ref = useRef<T>(null);
   const kept = useContext(StepContext)?.kept;
   useLayoutEffect(() => {
     const from = kept?.get(FOCUS) as Opener | undefined;
-    const page = head.current?.closest("article");
-    const isFree = () => [document.body, head.current].some((e) => e === document.activeElement);
+    const page = ref.current;
+    const head = page?.querySelector("h1");
+    const isFree = () => [document.body, head].some((e) => e === document.activeElement);
     if (!from || !page || !isFree()) return;
     const focusOpener = () => {
       const parts = partsOf(page);
@@ -265,7 +280,7 @@ export function useArrival<T extends HTMLElement>() {
       return !!opener;
     };
     if (focusOpener()) return;
-    head.current?.focus({ preventScroll: true });
+    head?.focus({ preventScroll: true });
     if (from === HEAD) return;
     // A long table draws the row once the page is back at its scroll place.
     const observer = new MutationObserver(() => {
@@ -274,26 +289,26 @@ export function useArrival<T extends HTMLElement>() {
     observer.observe(page, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [kept]);
-  return head;
+  return ref;
 }
 
 /**
  * Opens a page over the one that shows. A game that then moves the map does so after it, as Back
  * returns to where the map is now. `state` is what the
- * page's `useKept` finds, for a row that is about one part of it.
+ * page's `useKept` finds, for a row that is about one part of it. For `holders`, see `push`.
  */
 export function useOpenPage() {
   const { push } = usePanelNav();
   const kept = useContext(StepContext)?.kept;
   return useCallback(
-    (page: Page, state?: Record<string, unknown>) => {
+    (page: Page, state?: Record<string, unknown>, holders?: number) => {
       const from = document.activeElement;
       const byKey = from?.matches(":focus-visible") ?? false;
       if (from && byKey) {
         const at = partsOf(from.closest("article")).indexOf(from as HTMLElement);
         kept?.set(FOCUS, { at, ...describe(from) } satisfies Opener);
       } else kept?.delete(FOCUS);
-      push(page, { ...state, ...(byKey && { [FOCUS]: HEAD }) });
+      push(page, { ...state, ...(byKey && { [FOCUS]: HEAD }) }, holders);
     },
     [push, kept],
   );

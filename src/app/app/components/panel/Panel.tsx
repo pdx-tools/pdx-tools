@@ -85,80 +85,92 @@ export function Panel({
   count,
   emblem,
   scope,
+  about,
   totals = [],
   tabs,
   help,
   children,
 }: {
-  name: ReactNode;
+  /** Absent where the inset has it in place of a path */
+  name?: ReactNode;
   /** How many the panel is of, in a few words beside its name */
   count?: string;
   emblem?: ReactNode;
   /** A part of it can lead to a tab. */
   scope?: ReactNode | ((openTab: (id: string) => void) => ReactNode);
+  /** Under its head: the one thing in it that was searched for */
+  about?: ReactNode;
   totals?: Total[];
   tabs?: { id: string; label: string; body: ReactNode }[];
   help?: ReactNode;
   children?: ReactNode;
 }) {
-  const head = useArrival<HTMLHeadingElement>();
+  const page = useArrival<HTMLElement>();
   // The first rank names its whole, and the next ones only another.
   const ranked = totals.find(({ rank }) => rank)?.rank;
   const [tab, setTab] = useTab(tabs?.map(({ id }) => id) ?? []);
   return (
-    <article className="@container/panel text-[13px] leading-[18px] text-ink">
-      <header className="px-4 pb-2.5">
-        <div className="flex items-center gap-3">
-          {emblem}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center">
-              <h1
-                ref={head}
-                tabIndex={-1}
-                className={cx(
-                  "min-w-0 truncate text-[22px] leading-[26px] font-semibold tracking-[-0.01em]",
-                  focusRing,
-                )}
-              >
-                {name}
-              </h1>
-              {help && <Help of={typeof name === "string" ? name : "this panel"}>{help}</Help>}
-              {count && <span className="ml-2 shrink-0 self-end pb-0.5 text-ink-2">{count}</span>}
-              <Stamp />
+    <article ref={page} className="@container/panel text-[13px] leading-[18px] text-ink">
+      {name && (
+        <header className="px-4 pb-2.5">
+          <div className="flex items-center gap-3">
+            {emblem}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center">
+                <h1
+                  tabIndex={-1}
+                  className={cx(
+                    "min-w-0 truncate text-[22px] leading-[26px] font-semibold tracking-[-0.01em]",
+                    focusRing,
+                  )}
+                >
+                  {name}
+                </h1>
+                {help && <Help of={typeof name === "string" ? name : "this panel"}>{help}</Help>}
+                {count && <span className="ml-2 shrink-0 self-end pb-0.5 text-ink-2">{count}</span>}
+                <Stamp />
+              </div>
+              {scope && (
+                <p className="min-h-[18px] text-balance text-ink-2 pointer-coarse:has-[button]:leading-7">
+                  {typeof scope === "function" ? scope(setTab) : scope}
+                </p>
+              )}
             </div>
-            {scope && (
-              <p className="min-h-[18px] text-balance text-ink-2 pointer-coarse:has-[button]:leading-7">
-                {typeof scope === "function" ? scope(setTab) : scope}
-              </p>
-            )}
           </div>
-        </div>
-        {totals.length > 0 && (
-          <ul className="mt-1.5 flex flex-wrap gap-x-4 leading-[22px] text-ink-2 @max-[420px]/panel:gap-x-3.5 @max-[420px]/panel:font-game-num">
-            {totals.map(({ label, value, form, signed, rank }) => (
-              <li key={label}>
-                <b className="mr-px font-game-num text-[16px] font-semibold text-ink tabular-nums">
-                  <Value value={value} form={form} signed={signed} />
-                </b>{" "}
-                {label}
-                {rank && (
-                  <>
-                    , rank{" "}
-                    <span className="font-game-num tabular-nums">{figure(rank.rank, "rank")}</span>
-                    <span
-                      className={rank !== ranked && rank.of === ranked?.of ? "sr-only" : undefined}
-                    >
-                      {" "}
-                      of{" "}
-                      <span className="font-game-num tabular-nums">{figure(rank.of, "rank")}</span>
-                    </span>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </header>
+          {about && <p className="mt-2 text-ink-2">{about}</p>}
+          {totals.length > 0 && (
+            <ul className="mt-1.5 flex flex-wrap gap-x-4 leading-[22px] text-ink-2 @max-[420px]/panel:gap-x-3.5 @max-[420px]/panel:font-game-num">
+              {totals.map(({ label, value, form, signed, rank }) => (
+                <li key={label}>
+                  <b className="mr-px font-game-num text-[16px] font-semibold text-ink tabular-nums">
+                    <Value value={value} form={form} signed={signed} />
+                  </b>{" "}
+                  {label}
+                  {rank && (
+                    <>
+                      , rank{" "}
+                      <span className="font-game-num tabular-nums">
+                        {figure(rank.rank, "rank")}
+                      </span>
+                      <span
+                        className={
+                          rank !== ranked && rank.of === ranked?.of ? "sr-only" : undefined
+                        }
+                      >
+                        {" "}
+                        of{" "}
+                        <span className="font-game-num tabular-nums">
+                          {figure(rank.of, "rank")}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </header>
+      )}
       {tabs ? (
         <PanelTabs tabs={tabs} value={tab} onChange={setTab} />
       ) : (

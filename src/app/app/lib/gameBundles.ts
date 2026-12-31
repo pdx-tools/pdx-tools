@@ -24,20 +24,40 @@ export function discoverBundles<Part extends string>(
     .sort((a, b) => ordinal(a.version) - ordinal(b.version));
 }
 
-/** A version as a number, in the order of the versions */
+/**
+ * A version as a number, to sort versions and to measure how far apart they are. Two major
+ * versions are further apart than any two minor versions of one.
+ */
 function ordinal(version: string) {
   const [major, minor] = version.split(".").map(Number);
   return major * 1000 + minor;
 }
 
-/** The bundle for a save of `version`, such as "1.19.3": its own, or the newest. Null without any */
+/**
+ * What a save takes whose own version has no bundle:
+ * - `nearest`: the closest version, and the older of two that are as close. The newest for
+ *   a save whose version is unknown.
+ * - `latest`: the newest.
+ */
+type BundleRule = "nearest" | "latest";
+
+/**
+ * The bundle for a save of `version`, such as "1.19.3": that of its own minor version, else the
+ * one that `rule` picks. Null only when there are no bundles.
+ */
 export function resolveBundle<Part extends string>(
   bundles: readonly Bundle<Part>[],
   version: string,
+  rule: BundleRule,
 ): Bundle<Part> | null {
-  const own = bundles.find((bundle) => ordinal(bundle.version) === ordinal(version));
-  const latest = bundles.at(-1);
-  if (own || !latest) return own ?? null;
-  console.warn(`No game files of version ${version}, so those of ${latest.version} are used`);
-  return latest;
+  const wanted = ordinal(version);
+  const away = (bundle: Bundle<Part>) => Math.abs(ordinal(bundle.version) - wanted);
+  const exact = bundles.find((bundle) => away(bundle) === 0);
+  if (exact || bundles.length === 0) return exact ?? null;
+  const other =
+    rule === "latest" || Number.isNaN(wanted)
+      ? bundles[bundles.length - 1]
+      : bundles.reduce((near, bundle) => (away(bundle) < away(near) ? bundle : near));
+  console.warn(`No game files of version ${version}, so those of ${other.version} are used`);
+  return other;
 }
