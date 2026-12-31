@@ -8,19 +8,23 @@ import { getCloudflare } from "@/server-lib/cloudflare-context";
 import { z } from "zod";
 import type { Route } from "./+types/api.admin.og";
 
-const saveSchema = z.object({ saveId: z.string() });
+const saveSchema = z.object({
+  saveId: z.string(),
+  game: z.enum(["eu4", "eu5"]).default("eu4"),
+});
 export const action = withCore(async ({ request, context }: Route.ActionArgs) => {
   const session = await getAuth({ request, context });
   ensurePermissions(session, "savefile:og-request");
   const body = await request.json();
-  const save = saveSchema.parse(body);
-  const storage = pdxStorage({ context });
-  const task = pdxOg({ storage, context })
-    .generateOgIntoStorage(save.saveId)
+  const { saveId, game } = saveSchema.parse(body);
+  const storage = pdxStorage({ context, game });
+  const task = pdxOg({ storage, context, game })
+    .generateOgIntoStorage(saveId)
     .catch((err) => {
       log.exception(err, {
         msg: "unable to generate og image",
-        saveId: save.saveId,
+        saveId,
+        game,
       });
     });
   getCloudflare(context).ctx.waitUntil(task);

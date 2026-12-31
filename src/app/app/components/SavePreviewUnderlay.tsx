@@ -9,6 +9,7 @@ type SavePreviewUnderlayProps = {
    * `text-game-page`). The wash and the scrim behind the readout use it.
    */
   groundClassName: string;
+  imageClassName?: string;
 };
 
 /**
@@ -30,7 +31,7 @@ export function SavePreviewUnderlay(props: SavePreviewUnderlayProps) {
   return <PreviewImage key={props.src} {...props} />;
 }
 
-function PreviewImage({ src, groundClassName }: SavePreviewUnderlayProps) {
+function PreviewImage({ src, groundClassName, imageClassName }: SavePreviewUnderlayProps) {
   const ref = useRef<HTMLImageElement>(null);
   const [status, setStatus] = useState<"pending" | "loaded" | "failed">("pending");
 
@@ -58,6 +59,7 @@ function PreviewImage({ src, groundClassName }: SavePreviewUnderlayProps) {
           "h-full w-full scale-110 object-cover blur-xl",
           "transition-opacity duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           status === "loaded" ? "opacity-100" : "opacity-0",
+          imageClassName,
         )}
       />
       {/* A uniform wash keeps the map a tint; the scrim holds the readout's contrast. */}

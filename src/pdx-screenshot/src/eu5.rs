@@ -5,12 +5,21 @@ use eu5app::{
 };
 use pdx_map::layers::DateLayer;
 use pdx_map::{
-    BundleMap, GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, MapBundle,
-    PhysicalSize, WorldPoint, WorldRect, WorldSize,
+    BundleMap, GpuColor, GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, MapBundle,
+    MapTheme, PhysicalSize, WorldPoint, WorldRect, WorldSize,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 
 const OUTPUT_SIZE: PhysicalSize<u32> = PhysicalSize::new(1200, 630);
+
+/// The light theme's `--paper`, `--ink` and `--sea` from the app's
+/// `atlas.css`. Every viewer gets the same picture, because a link embed
+/// takes one image and does not tell the viewer's theme.
+const THEME: MapTheme = MapTheme {
+    paper: GpuColor::from_rgb(0xf2, 0xf3, 0xf0),
+    ink: GpuColor::from_rgb(0x16, 0x19, 0x1d),
+    sea: GpuColor::from_rgb(0xd6, 0xde, 0xe3),
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScreenshotError {
@@ -168,7 +177,8 @@ fn world_viewport() -> WorldRect<u32> {
 fn draw(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, ScreenshotError> {
     let mut renderer = HeadlessMapRenderer::new(gpu.clone(), save.tiles);
     renderer.update_locations(&save.locations);
-    renderer.add_layer(DateLayer::new(save.date, 2));
+    renderer.set_theme(THEME);
+    renderer.add_layer(DateLayer::new(save.date, 2, THEME));
 
     let viewport = save
         .capital

@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-use crate::{PhysicalSize, RenderLayer, ViewportBounds};
+use crate::{GpuColor, MapTheme, PhysicalSize, RenderLayer, ViewportBounds};
 
 const GLYPH_PATTERN_WIDTH: usize = 5;
 const GLYPH_PATTERN_HEIGHT: usize = 7;
@@ -12,8 +12,30 @@ const PADDING_X: u32 = 14;
 const PADDING_Y: u32 = 10;
 const CORNER_OFFSET_X: f32 = 0.0;
 const CORNER_OFFSET_Y: f32 = 0.0;
-const BG_COLOR: [u8; 4] = [0, 0, 0, 220];
-const TEXT_COLOR: [u8; 4] = [255, 255, 255, 255];
+
+/// The RGBA colors of the date and the box behind it.
+#[derive(Debug, Clone, Copy)]
+struct DateColors {
+    background: [u8; 4],
+    text: [u8; 4],
+}
+
+impl DateColors {
+    const UNTHEMED: Self = Self {
+        background: [0, 0, 0, 220],
+        text: [255, 255, 255, 255],
+    };
+}
+
+impl From<MapTheme> for DateColors {
+    fn from(theme: MapTheme) -> Self {
+        let opaque = |color: GpuColor| [color.r(), color.g(), color.b(), 255];
+        Self {
+            background: opaque(theme.paper),
+            text: opaque(theme.ink),
+        }
+    }
+}
 
 const OVERLAY_QUAD_SHADER: &str = include_str!("./shaders/overlay_quad.wgsl");
 
@@ -51,6 +73,7 @@ struct PendingUpload {
 pub struct DateLayer {
     text: String,
     glyph_scale: u32,
+    colors: DateColors,
     pipeline: Option<DatePipeline>,
     texture: Option<OverlayTexture>,
     geometry: Option<OverlayGeometry>,
@@ -58,11 +81,13 @@ pub struct DateLayer {
 }
 
 impl DateLayer {
-    pub fn new(text: String, glyph_scale: u32) -> Self {
+    /// A date in the theme's ink on its paper.
+    pub fn new(text: String, glyph_scale: u32, theme: MapTheme) -> Self {
         assert!(glyph_scale > 0, "glyph scale must be at least 1");
         Self {
             text,
             glyph_scale,
+            colors: theme.into(),
             pipeline: None,
             texture: None,
             geometry: None,
@@ -70,17 +95,13 @@ impl DateLayer {
         }
     }
 
-    /// Rasterize a date overlay for composition outside a render target.
-    pub fn rasterize(text: &str, glyph_scale: u32) -> (Vec<u8>, PhysicalSize<u32>) {
-        assert!(glyph_scale > 0, "glyph scale must be at least 1");
-        rasterize_text_overlay(text, glyph_scale)
-    }
-
-    /// Write a date over the bottom left corner of an RGBA image, where the
-    /// layer draws it on a render target. A date larger than the image is
-    /// squeezed to fit, as the layer squeezes it.
+    /// Write a date, white on black, over the bottom left corner of an RGBA
+    /// image, where the layer draws it on a render target. A date larger than
+    /// the image is squeezed to fit, as the layer squeezes it.
     pub fn write_over(text: &str, glyph_scale: u32, image: &mut [u8], size: PhysicalSize<u32>) {
-        let (overlay, overlay_size) = Self::rasterize(text, glyph_scale);
+        assert!(glyph_scale > 0, "glyph scale must be at least 1");
+        let (overlay, overlay_size) =
+            rasterize_text_overlay(text, glyph_scale, DateColors::UNTHEMED);
         let (ow, oh) = (overlay_size.width, overlay_size.height);
 
         // The same box as `quad_vertices`, in whole pixels
@@ -206,7 +227,8 @@ impl DateLayer {
     }
 
     fn rebuild_resources(&mut self, device: &wgpu::Device, target_width: u32, target_height: u32) {
-        let (pixels, overlay_size) = rasterize_text_overlay(&self.text, self.glyph_scale);
+        let (pixels, overlay_size) =
+            rasterize_text_overlay(&self.text, self.glyph_scale, self.colors);
 
         self.pending_upload = Some(PendingUpload {
             pixels,
@@ -340,7 +362,11 @@ struct OverlayVertex {
     uv: [f32; 2],
 }
 
-fn rasterize_text_overlay(text: &str, glyph_scale: u32) -> (Vec<u8>, PhysicalSize<u32>) {
+fn rasterize_text_overlay(
+    text: &str,
+    glyph_scale: u32,
+    colors: DateColors,
+) -> (Vec<u8>, PhysicalSize<u32>) {
     let glyphs: Vec<char> = text.chars().collect();
     let glyph_count = glyphs.len() as u32;
     let glyph_width = GLYPH_PATTERN_WIDTH as u32 * glyph_scale;
@@ -360,7 +386,7 @@ fn rasterize_text_overlay(text: &str, glyph_scale: u32) -> (Vec<u8>, PhysicalSiz
 
     let mut pixels = vec![0u8; (overlay_width * overlay_height * 4) as usize];
     for chunk in pixels.chunks_mut(4) {
-        chunk.copy_from_slice(&BG_COLOR);
+        chunk.copy_from_slice(&colors.background);
     }
 
     let mut cursor_x = padding_x;
@@ -378,6 +404,7 @@ fn rasterize_text_overlay(text: &str, glyph_scale: u32) -> (Vec<u8>, PhysicalSiz
                         base_x,
                         base_y,
                         glyph_scale,
+                        colors.text,
                     );
                 }
             }
@@ -395,6 +422,7 @@ fn fill_glyph_block(
     base_x: u32,
     base_y: u32,
     glyph_scale: u32,
+    color: [u8; 4],
 ) {
     for dy in 0..glyph_scale {
         for dx in 0..glyph_scale {
@@ -402,7 +430,7 @@ fn fill_glyph_block(
             let y = base_y + dy;
             if x < overlay_width && y < overlay_height {
                 let idx = ((y * overlay_width + x) * 4) as usize;
-                pixels[idx..idx + 4].copy_from_slice(&TEXT_COLOR);
+                pixels[idx..idx + 4].copy_from_slice(&color);
             }
         }
     }

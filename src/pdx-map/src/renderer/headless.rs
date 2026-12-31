@@ -1,4 +1,6 @@
-use super::{GpuContext, GpuWorldTiles, LayerId, MapRenderer, MapResources, MapScene, RenderLayer};
+use super::{
+    GpuContext, GpuWorldTiles, LayerId, MapRenderer, MapResources, MapScene, MapTheme, RenderLayer,
+};
 use crate::error::{RenderError, RenderErrorKind};
 use crate::image::{Strip, StripPlan};
 use crate::{
@@ -304,6 +306,10 @@ impl HeadlessMapRenderer {
 
     pub fn set_owner_borders(&mut self, enabled: bool) {
         self.scene.config_mut().enable_owner_borders = enabled;
+    }
+
+    pub fn set_theme(&mut self, theme: MapTheme) {
+        self.scene.config_mut().theme = Some(theme);
     }
 
     pub fn add_layer(&mut self, layer: impl RenderLayer + 'static) -> LayerId {
