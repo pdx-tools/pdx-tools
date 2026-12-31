@@ -12,12 +12,18 @@ async function newPlayerPage(browser: Browser) {
   return { context, page, errors: watchErrors(page) };
 }
 
-/** Collect page and worker errors; worker failures appear in the browser console. */
+/**
+ * Collect page and worker errors; worker failures appear in the browser console.
+ * The map catches some of its own errors and only logs them, so look for those too.
+ */
 function watchErrors(page: Page) {
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => errors.push(error.stack ?? error.message));
   page.on("console", (msg) => {
-    if (msg.type() === "error" && msg.text().startsWith("Uncaught")) {
+    if (
+      msg.type() === "error" &&
+      /^Uncaught|^Map frame failed|hover lookup|panicked at/.test(msg.text())
+    ) {
       errors.push(msg.text());
     }
   });
