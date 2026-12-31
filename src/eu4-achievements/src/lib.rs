@@ -577,6 +577,12 @@ pub fn achievements() -> Vec<Achievement> {
             difficulty: Difficulty::VeryHard,
         },
         Achievement {
+            id: 318,
+            name: String::from("Quizquiz Pro Quo"),
+            description: String::from("As Quizquiz, have your capital in the Anjou province"),
+            difficulty: Difficulty::VeryHard,
+        },
+        Achievement {
             id: 10000,
             name: String::from("Form the Roman Empire"),
             description: String::from(

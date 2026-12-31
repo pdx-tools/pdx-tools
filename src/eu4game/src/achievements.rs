@@ -409,6 +409,10 @@ impl<'a> AchievementHunter<'a> {
         prov.owner.is_none()
     }
 
+    fn capital_is_province(&self, id: ProvinceId) -> bool {
+        self.country.capital == id
+    }
+
     pub fn achievements(&self) -> Vec<AchievementResult> {
         vec![
             self.sun_never_sets_on_the_indian_empire(),
@@ -3031,6 +3035,29 @@ impl<'a> AchievementHunter<'a> {
         let desc = "owns the Coromandel region and the Malabar, Mysore, and Rayalaseema areas";
         result.and(AchievementCondition::new(has_all_provinces, desc));
         result
+    }
+
+    pub fn quizquiz_pro_quo(&self) -> AchievementResult {
+        let mut result = AchievementResult::new(318);
+        result.and(self.no_custom_nations());
+        result.and(self.normal_start_date());
+
+        let starter = self.starting_country == "QUI";
+        let desc = "started as Quizquiz";
+
+        result.and(AchievementCondition::new(starter, desc));
+
+        let correct_tag = self.tag == "QUI";
+        let desc = "currently Quizquiz";
+        
+        result.and(AchievementCondition::new(correct_tag, desc));
+
+        let capital_is_in_anjou = self.capital_is_province(ProvinceId::from(178));
+        let desc = "capital is Anjoui (178)";
+
+        result.and(AchievementCondition::new(capital_is_in_anjou, desc));
+
+        return result;
     }
 
     pub fn the_third_way(&self) -> AchievementResult {
