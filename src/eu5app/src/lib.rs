@@ -37,10 +37,7 @@ pub use session::{
 };
 
 pub use color::Srgb;
-pub use map::{
-    CanvasDimensions, JUMP_BELOW_ZOOM, JUMP_ZOOM, LOCATION_BORDER_ZOOM, MapMode, hemisphere_size,
-    should_highlight_individual_locations,
-};
+pub use map::{CanvasDimensions, MapMode, hemisphere_size, should_highlight_individual_locations};
 pub use models::{ColorIdx, GameLocation, RawGameLocationData, Terrain};
 pub(crate) use overlay::OverlayBodyConfigSource;
 pub use overlay::{OverlayBodyConfig, OverlayTable, TableCell};

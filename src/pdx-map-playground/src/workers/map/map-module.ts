@@ -61,12 +61,8 @@ export const createMapEngine = async ({
 
   try {
     console.log("Creating map renderer...");
-    const app = PdxMapRenderer.create(canvasInit, world, {
-      // Location borders show at every zoom.
-      borders: 0,
-      jumpBelow: 0.4,
-      jump: 1,
-    });
+    const app = PdxMapRenderer.create(canvasInit, world);
+    app.show_all_location_borders();
     console.log("Map renderer created");
 
     appResolve(app);

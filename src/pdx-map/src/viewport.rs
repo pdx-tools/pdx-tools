@@ -1,6 +1,8 @@
+#[cfg(feature = "render")]
+use crate::PhysicalSize;
 use crate::{
     Aabb, LogicalPoint, LogicalRect, LogicalSize, Rect, WorldRect, WorldSize,
-    units::{Length, Logical, WorldPoint},
+    units::{Length, Logical, WorldLength, WorldPoint},
 };
 use std::fmt;
 
@@ -56,6 +58,36 @@ impl JumpZoom {
     }
 }
 
+/// The zooms at which a map changes how it looks and moves
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ZoomLevels {
+    /// Borders between locations show from this zoom on.
+    pub location_borders: f32,
+    pub jump: JumpZoom,
+    /// The zoom of a close view. Further out, borders get thinner and weaker.
+    /// Closer, stripes get wider.
+    pub close: f32,
+    /// The closest zoom
+    pub closest: f32,
+}
+
+impl ZoomLevels {
+    /// The levels for a world of this width. They are at the same share of the
+    /// world on the screen for every game, because the pixels of a larger
+    /// picture show less of the world, not more detail of a place.
+    pub const fn for_world(width: WorldLength<u32>) -> Self {
+        // In a world 16384 pixels wide, a close view has a pixel for each
+        // pixel of the map.
+        let close = 16384.0 / width.value as f32;
+        Self {
+            location_borders: 0.85 * close,
+            jump: JumpZoom::new(0.4 * close, close),
+            close,
+            closest: MapViewport::MAX_ZOOM * close,
+        }
+    }
+}
+
 /// Represents the bounds of the current viewport in world coordinates
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ViewportBounds {
@@ -68,6 +100,25 @@ impl ViewportBounds {
         Self {
             rect: rect.as_f32(),
             zoom_level: 1.0,
+        }
+    }
+
+    /// Whether a world pixel covers more than one pixel of a target of `size`
+    #[cfg(feature = "render")]
+    pub(crate) fn is_upscaled(&self, size: PhysicalSize<u32>) -> bool {
+        self.rect.size.width < size.width as f32
+    }
+
+    /// The view as the map is drawn on a target of `size`. Unless upscaled,
+    /// it is in whole world pixels.
+    #[cfg(feature = "render")]
+    pub(crate) fn drawn_on(&self, size: PhysicalSize<u32>) -> Self {
+        if self.is_upscaled(size) {
+            return *self;
+        }
+        Self {
+            rect: self.snapped().as_f32(),
+            ..*self
         }
     }
 
@@ -106,10 +157,12 @@ pub struct MapViewport {
 
     /// These represent the full logical game world size
     map_size: WorldSize<u32>,
+
+    closest_zoom: f32,
 }
 
 impl MapViewport {
-    /// The closest zoom. Past one world pixel per screen pixel, the
+    /// The closest zoom until another is set. Past one world pixel per screen pixel, the
     /// renderer smooths the outlines, so the map stays sharp this close.
     const MAX_ZOOM: f32 = 6.0;
 
@@ -128,6 +181,7 @@ impl MapViewport {
             canvas_size,
             zoom_level: min_zoom,
             map_size,
+            closest_zoom: Self::MAX_ZOOM,
         };
 
         // Center viewport on map initially
@@ -139,6 +193,12 @@ impl MapViewport {
         result.set_world_point_under_cursor(world, canvas);
 
         result
+    }
+
+    /// Set how close the map zooms.
+    pub fn set_closest_zoom(&mut self, zoom: f32) {
+        self.closest_zoom = zoom;
+        self.zoom_level = self.clamp_zoom(self.zoom_level);
     }
 
     /// Zoom at a specific point (Google Maps style cursor-centric zoom)
@@ -465,7 +525,7 @@ impl MapViewport {
     /// The nearest zoom in the limits. A canvas larger than the map at its
     /// closest zoom is filled all the same.
     fn clamp_zoom(&self, zoom: f32) -> f32 {
-        zoom.min(Self::MAX_ZOOM)
+        zoom.min(self.closest_zoom)
             .max(Self::min_zoom_for_canvas(self.canvas_size, self.map_size))
     }
 
@@ -510,6 +570,10 @@ mod tests {
         // Zoom out
         controller.zoom_at_point(LogicalPoint::new(512.0, 384.0), 0.5);
         assert!(controller.zoom_level() < initial_zoom * 2.0);
+
+        controller.set_closest_zoom(3.0);
+        controller.zoom_at_point(LogicalPoint::new(512.0, 384.0), 100.0);
+        assert_eq!(controller.zoom_level(), 3.0);
     }
 
     #[test]

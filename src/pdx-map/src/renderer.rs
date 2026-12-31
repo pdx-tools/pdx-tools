@@ -160,6 +160,9 @@ pub(crate) struct RenderConfig {
 
     pub enable_location_borders: bool,
     pub enable_owner_borders: bool,
+    pub enable_region_borders: bool,
+    /// The zoom from which borders have their full strength
+    pub close_zoom: f32,
     pub interaction_mask: LocationFlags,
     pub theme: Option<MapTheme>,
 }
@@ -187,6 +190,8 @@ impl RenderConfig {
             hemisphere,
             enable_location_borders: true,
             enable_owner_borders: true,
+            enable_region_borders: true,
+            close_zoom: 1.0,
             interaction_mask: LocationFlags::INTERACTION,
             theme: None,
         }
@@ -279,11 +284,11 @@ struct ShadeUniforms {
     pick_ink_radius: u32,
     // Width in physical pixels of the paper stroke inside the ink
     pick_paper_radius: u32,
+    enable_region_borders: u32,
     _pad0: u32,
-    _pad1: u32,
 }
 
-/// Border widths in logical pixels at zoom 1. The owner border is a thin
+/// Border widths in logical pixels, at the zoom of a close view. The owner border is a thin
 /// line: at two pixels a side, small countries were mostly border. The
 /// wider light band inside it carries the weight of the frontier.
 const LOCATION_BORDER_WIDTH: f32 = 1.0;
@@ -298,34 +303,35 @@ const MAX_EDGE_REACH: u32 = 15;
 /// inside it, so the pick reads on any fill and any neighbor
 const PICK_INK_WIDTH: f32 = 1.5;
 const PICK_PAPER_WIDTH: f32 = 1.5;
-/// Logical width of a stripe and its gap, at zoom 1 and below
+/// Logical width of a stripe and its gap, in a close view and further out
 const STRIPE_WIDTH: f32 = 8.0;
 
-/// Strength of the border darkening for a zoom level.
+/// Strength of the border darkening. `closeness` is the zoom divided by that
+/// of a close view, see [`ZoomLevels::close`](crate::ZoomLevels::close).
 ///
 /// Zoomed out, borders are one pixel wide and dense, so full-strength
-/// lines darken the whole map. The strength eases from 1 at zoom 1 to 0.6
+/// lines darken the whole map. The strength eases from 1 in a close view to 0.6
 /// at the smallest zoom, in the same spirit as the border radius.
-fn edge_strength(zoom_level: f32) -> f32 {
-    0.6 + 0.4 * zoom_level.clamp(0.0, 1.0)
+fn edge_strength(closeness: f32) -> f32 {
+    0.6 + 0.4 * closeness.clamp(0.0, 1.0)
 }
 
-/// Strength of the location border darkening for a zoom level.
+/// Strength of the location border darkening.
 ///
 /// Zoomed out, the location grid is texture, not information, so it fades
-/// faster than the political borders: from 1 at zoom 1 to 0.3 at the
-/// smallest zoom.
-fn location_edge_strength(zoom_level: f32) -> f32 {
-    0.3 + 0.7 * zoom_level.clamp(0.0, 1.0)
+/// faster than the political borders: from 1 in a close view to 0.3
+/// at the smallest zoom.
+fn location_edge_strength(closeness: f32) -> f32 {
+    0.3 + 0.7 * closeness.clamp(0.0, 1.0)
 }
 
 /// Physical pixel radius of a border.
 ///
-/// At zoom 1 and above the border keeps its logical width. When zoomed out
+/// In a close view and closer the border keeps its logical width. When zoomed out
 /// it shrinks with the map so thick borders do not dominate the view, but
 /// never below one logical pixel.
-fn border_radius(logical_width: f32, zoom_level: f32, scale_factor: f32) -> u32 {
-    let logical = (logical_width * zoom_level.min(1.0)).max(1.0);
+fn border_radius(logical_width: f32, closeness: f32, scale_factor: f32) -> u32 {
+    let logical = (logical_width * closeness.min(1.0)).max(1.0);
     ((logical * scale_factor).round() as u32).max(1)
 }
 
@@ -335,6 +341,7 @@ impl ShadeUniforms {
         bounds: ViewportBounds,
         size: PhysicalSize<u32>,
         band: GuardBand,
+        edge_data: &EdgeData,
     ) -> Self {
         // Physical pixels per world pixel on each axis
         let px_scale_x = size.width as f32 / bounds.rect.size.width.max(1.0);
@@ -350,24 +357,29 @@ impl ShadeUniforms {
             1.0
         };
 
-        let radius = |width| border_radius(width, bounds.zoom_level, scale_factor);
+        let closeness = bounds.zoom_level / config.close_zoom;
+        let radius = |width| border_radius(width, closeness, scale_factor);
         let location_border_radius = radius(LOCATION_BORDER_WIDTH);
         let owner_border_radius = radius(OWNER_BORDER_WIDTH);
         let owner_glow_radius = radius(OWNER_GLOW_WIDTH);
         let pick_ink_radius = radius(PICK_INK_WIDTH);
         let pick_paper_radius = radius(PICK_PAPER_WIDTH);
+        let enable_region_borders = config.enable_region_borders && edge_data.has_regions;
         let reach = |enabled, radius| if enabled { radius } else { 0 };
         let stroked = LocationFlags::PICKED.union(LocationFlags::FOCUSED);
-        let edge_reach = reach(config.enable_location_borders, location_border_radius)
-            .max(reach(
-                config.enable_owner_borders,
-                owner_border_radius + owner_glow_radius,
-            ))
-            .max(reach(
-                config.interaction_mask.intersection(stroked) != LocationFlags::empty(),
-                pick_ink_radius + pick_paper_radius,
-            ))
-            .min(MAX_EDGE_REACH);
+        let edge_reach = reach(
+            config.enable_location_borders || enable_region_borders,
+            location_border_radius,
+        )
+        .max(reach(
+            config.enable_owner_borders,
+            owner_border_radius + owner_glow_radius,
+        ))
+        .max(reach(
+            config.interaction_mask.intersection(stroked) != LocationFlags::empty(),
+            pick_ink_radius + pick_paper_radius,
+        ))
+        .min(MAX_EDGE_REACH);
         // A packed color has its alpha byte set, so zero is free to mean no
         // theme
         let [paper_color, ink_color, sea_color] = config.theme.map_or([0; 3], |theme| {
@@ -383,14 +395,14 @@ impl ShadeUniforms {
             // Closer, stripes grow with the square root of the zoom: enough
             // to stay a pattern on the land and not a fine hatch, not so much
             // that a small location shows a band or two
-            stripe_width: STRIPE_WIDTH * bounds.zoom_level.max(1.0).sqrt() * scale_factor,
+            stripe_width: STRIPE_WIDTH * closeness.max(1.0).sqrt() * scale_factor,
             stripe_phase_x: bounds.rect.origin.x * px_scale_x,
             stripe_phase_y: bounds.rect.origin.y * px_scale_y,
             location_border_radius,
             owner_border_radius,
             owner_glow_radius,
-            edge_strength: edge_strength(bounds.zoom_level),
-            location_edge_strength: location_edge_strength(bounds.zoom_level),
+            edge_strength: edge_strength(closeness),
+            location_edge_strength: location_edge_strength(closeness),
             guard_band_x: band.x,
             guard_band_y: band.y,
             edge_reach,
@@ -400,8 +412,8 @@ impl ShadeUniforms {
             ink_color,
             pick_ink_radius,
             pick_paper_radius,
+            enable_region_borders: enable_region_borders as u32,
             _pad0: 0,
-            _pad1: 0,
         }
     }
 }
@@ -635,26 +647,36 @@ pub(crate) struct MapResources {
     // the state flags
     locations: wgpu::Texture,
 
-    // What the edge passes read of `locations`. A clone shares the texture,
-    // so it must also see what was last written there.
-    edge_columns: Arc<Mutex<EdgeColumns>>,
+    // What `locations` says of edges. A clone shares the texture, so it must
+    // also see what was last written there.
+    edge_data: Arc<Mutex<Arc<EdgeData>>>,
 
     // Incremented when the texture is reallocated so renderers rebuild their
     // bind groups
     generation: u64,
 }
 
-/// The border color of each location, and its flags for terrain and the pick:
-/// all that `fs_edges` reads of a location. The rest of the location data only
-/// changes the shade pass.
-type EdgeColumns = Arc<Vec<(crate::GpuColor, LocationFlags)>>;
+/// What the location data says of edges
+#[derive(Debug, Default)]
+struct EdgeData {
+    /// The border color of each location, and its flags for terrain and the
+    /// pick: all that `fs_edges` reads of a location. The rest of the location
+    /// data only changes the shade pass.
+    columns: Vec<(crate::GpuColor, LocationFlags)>,
+    has_regions: bool,
+}
 
-fn edge_columns(arrays: &LocationArrays) -> EdgeColumns {
-    let buffers = arrays.buffers();
-    let flags = buffers.state_flags().iter();
-    let read = LocationFlags::TERRAIN.union(LocationFlags::PICKED);
-    let edge_flags = flags.map(|flags| flags.intersection(read));
-    Arc::new(iter::zip(buffers.border_colors().iter().copied(), edge_flags).collect())
+impl EdgeData {
+    fn new(arrays: &LocationArrays) -> Self {
+        let buffers = arrays.buffers();
+        let flags = buffers.state_flags();
+        let read = LocationFlags::TERRAIN.union(LocationFlags::PICKED);
+        let edge_flags = flags.iter().map(|flags| flags.intersection(read));
+        Self {
+            columns: iter::zip(buffers.border_colors().iter().copied(), edge_flags).collect(),
+            has_regions: flags.iter().any(|flags| flags.region() != 0),
+        }
+    }
 }
 
 impl MapResources {
@@ -663,7 +685,7 @@ impl MapResources {
         Self {
             world,
             locations: Self::location_texture(&ctx.gpu.device, 1),
-            edge_columns: Arc::default(),
+            edge_data: Arc::default(),
             generation: 0,
         }
     }
@@ -674,8 +696,8 @@ impl MapResources {
         let size = self.locations.size();
         if locations > (size.width * size.height) as usize {
             self.locations = Self::location_texture(device, locations);
-            // Clones keep the old texture, and so the old columns
-            self.edge_columns = Arc::default();
+            // Clones keep the old texture, and so the old edges
+            self.edge_data = Arc::default();
             self.generation += 1;
         }
 
@@ -690,7 +712,7 @@ impl MapResources {
             texels.extend_from_slice(&[primary[i], border[i], secondary[i], states[i]]);
         }
         write_data_texture::<4>(queue, &self.locations, &texels);
-        *self.edge_columns.lock().unwrap() = edge_columns(arrays);
+        *self.edge_data.lock().unwrap() = Arc::new(EdgeData::new(arrays));
     }
 
     fn location_texture(device: &wgpu::Device, locations: usize) -> wgpu::Texture {
@@ -881,11 +903,19 @@ fn fullscreen_pipeline(
 /// does what they write. The world is not here, as a renderer only ever draws
 /// one. Nor is the choice of resolve pipeline, as it follows from the view and
 /// surface widths in `resolve`.
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 struct OffscreenInputs {
     resolve: ResolveUniforms,
     edge_reach: u32,
-    locations: EdgeColumns,
+    edge_data: Arc<EdgeData>,
+}
+
+impl PartialEq for OffscreenInputs {
+    fn eq(&self, other: &Self) -> bool {
+        self.resolve == other.resolve
+            && self.edge_reach == other.edge_reach
+            && self.edge_data.columns == other.edge_data.columns
+    }
 }
 
 /// The targets that the passes before the shade pass write. Sized to the
@@ -1069,15 +1099,8 @@ impl MapRenderer {
     ) -> MapFrame {
         let hemisphere = self.config.hemisphere_size();
         let band = GuardBand::around(size, self.device.limits().max_texture_dimension_2d);
-        let upscale = bounds.rect.size.width < size.width as f32;
-        let bounds = if upscale {
-            bounds
-        } else {
-            ViewportBounds {
-                rect: bounds.snapped().as_f32(),
-                ..bounds
-            }
-        };
+        let upscale = bounds.is_upscaled(size);
+        let bounds = bounds.drawn_on(size);
         let resolve_uniforms = ResolveUniforms {
             tile_width: hemisphere.width,
             tile_height: hemisphere.height,
@@ -1098,7 +1121,8 @@ impl MapRenderer {
             bytemuck::cast_slice(&[resolve_uniforms]),
         );
 
-        let shade_uniforms = ShadeUniforms::new(&self.config, bounds, size, band);
+        let edge_data = resources.edge_data.lock().unwrap().clone();
+        let shade_uniforms = ShadeUniforms::new(&self.config, bounds, size, band, &edge_data);
         queue.write_buffer(
             &self.shade_uniforms,
             0,
@@ -1127,7 +1151,7 @@ impl MapRenderer {
         let inputs = OffscreenInputs {
             resolve: resolve_uniforms,
             edge_reach: shade_uniforms.edge_reach,
-            locations: resources.edge_columns.lock().unwrap().clone(),
+            edge_data,
         };
         let mut offscreen = Vec::new();
         if resolved.drawn.as_ref() != Some(&inputs) {
@@ -1610,6 +1634,16 @@ impl SurfaceMapRenderer {
         self.change_config(|config| config.enable_owner_borders = enabled);
     }
 
+    /// Show or hide the borders where a region ends inside an owner's land
+    pub fn set_region_borders(&mut self, enabled: bool) {
+        self.change_config(|config| config.enable_region_borders = enabled);
+    }
+
+    /// Set the zoom of a close view, see [`ZoomLevels::close`](crate::ZoomLevels::close).
+    pub fn set_close_zoom(&mut self, zoom: f32) {
+        self.change_config(|config| config.close_zoom = zoom);
+    }
+
     pub fn set_interaction_mask(&mut self, mask: LocationFlags) {
         self.change_config(|config| config.set_interaction_mask(mask));
     }
@@ -1703,6 +1737,12 @@ impl ScreenshotRenderer {
     /// the settings of the one that made it.
     pub fn set_location_borders(&mut self, enabled: bool) {
         self.renderer.set_location_borders(enabled);
+    }
+
+    /// Draw a layer over the map. The layers of the renderer that made this
+    /// one are not part of it.
+    pub fn add_layer(&mut self, layer: impl RenderLayer + 'static) -> LayerId {
+        self.renderer.add_layer(layer)
     }
 
     /// Upload the location data of a detached renderer.
@@ -1825,16 +1865,23 @@ mod tests {
 
     #[test]
     fn shade_uniforms_follow_the_display_and_the_zoom() {
-        let config = RenderConfig::new(HemisphereSize::new(32, 24));
-        let shade =
-            |bounds, size| ShadeUniforms::new(&config, bounds, size, GuardBand::around(size, 4096));
+        let mut config = RenderConfig::new(HemisphereSize::new(32, 24));
+        let shade = |config: &RenderConfig, bounds, size| {
+            ShadeUniforms::new(
+                config,
+                bounds,
+                size,
+                GuardBand::around(size, 4096),
+                &EdgeData::default(),
+            )
+        };
 
         // Logical 64x24 at zoom 1 on a 2x display is a 128x48 surface
         let bounds = ViewportBounds::new(WorldRect::new(
             WorldPoint::new(16, 0),
             WorldSize::new(64, 24),
         ));
-        let hidpi = shade(bounds, PhysicalSize::new(128, 48));
+        let hidpi = shade(&config, bounds, PhysicalSize::new(128, 48));
         assert_eq!(hidpi.owner_border_radius, 2);
         assert_eq!(hidpi.stripe_width, 2.0 * STRIPE_WIDTH);
         assert_eq!(hidpi.stripe_phase_x, 32.0);
@@ -1851,10 +1898,21 @@ mod tests {
                 ),
                 zoom_level: zoom,
             };
-            let uniforms = shade(bounds, PhysicalSize::new(64, 24));
+            let uniforms = shade(&config, bounds, PhysicalSize::new(64, 24));
             assert_eq!(uniforms.owner_border_radius, owner_border);
             assert_eq!(uniforms.stripe_width, stripe * STRIPE_WIDTH);
         }
+
+        // A smaller world is as close at a larger zoom.
+        config.close_zoom = 4.0;
+        let close = ViewportBounds {
+            rect: WorldRect::new(WorldPoint::new(0.0, 0.0), WorldSize::new(16.0, 6.0)),
+            zoom_level: 4.0,
+        };
+        let uniforms = shade(&config, close, PhysicalSize::new(64, 24));
+        assert_eq!(uniforms.edge_strength, 1.0);
+        assert_eq!(uniforms.location_edge_strength, 1.0);
+        assert_eq!(uniforms.stripe_width, STRIPE_WIDTH);
     }
 
     #[test]

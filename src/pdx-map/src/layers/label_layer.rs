@@ -1,3 +1,4 @@
+use super::vertex_buffer;
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -297,15 +298,7 @@ impl Gpu {
                 *count = instances.len() as u32;
             }
             _ => {
-                // A browser throws when it has to map a new buffer of a GPU that it lost, and that
-                // would end the map. So the queue fills this one.
-                let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Label Instance Buffer"),
-                    size: contents.len() as u64,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                queue.write_buffer(&buffer, 0, contents);
+                let buffer = vertex_buffer(&self.device, queue, "Label Instance Buffer", contents);
                 self.instances = Some((buffer, instances.len() as u32));
             }
         }

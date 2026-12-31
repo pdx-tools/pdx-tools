@@ -58,6 +58,8 @@ impl LocationFlags {
     /// edge: the theme's ink, then its paper. Without a theme it is white,
     /// then black.
     pub const PICKED: Self = Self(1 << 9);
+    /// Bits 16 to 31: the number that [`with_region`](Self::with_region) sets
+    const REGION_SHIFT: u32 = 16;
     pub const INTERACTION: Self = Self(
         Self::HIGHLIGHTED.0 | Self::FOCUSED.0 | Self::DIMMED.0 | Self::PREVIEW.0 | Self::PICKED.0,
     );
@@ -89,6 +91,21 @@ impl LocationFlags {
     #[inline]
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    /// These flags with a region: locations of one owner that belong together,
+    /// such as those of a state. Land has a border where its region ends
+    /// inside an owner's land. Neighbors are in different regions when their
+    /// numbers differ, and 0 is no region.
+    #[inline]
+    pub const fn with_region(self, region: u16) -> Self {
+        let flags = self.0 & ((1 << Self::REGION_SHIFT) - 1);
+        Self(flags | (region as u32) << Self::REGION_SHIFT)
+    }
+
+    #[inline]
+    pub const fn region(self) -> u16 {
+        (self.0 >> Self::REGION_SHIFT) as u16
     }
 
     /// The union of two flag sets

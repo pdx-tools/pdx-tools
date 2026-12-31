@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => {
       sync_grouping_table: vi.fn(),
       sync_color_array: vi.fn(change),
       sync_flag_array: vi.fn(change),
+      show_border_lines: vi.fn((_sides: Uint16Array) => change()),
       on_key_down: vi.fn(),
       on_key_up: vi.fn(),
       on_cursor_move: vi.fn(),
@@ -128,7 +129,7 @@ async function nextFrame() {
 }
 
 const THEME = { paper: 0x101317, sea: 0x16212b, ink: 0xe6e8e4 };
-const WORLD = { width: 1000, height: 500, zooms: { borders: 0.8, jumpBelow: 0.4, jump: 1 } };
+const WORLD = { width: 1000, height: 500 };
 
 async function openMap() {
   const module = await import("./map-module");
@@ -183,11 +184,9 @@ it("draws the world that the game describes, even after the map starts to load",
     },
     { mapBundle: { fetch: async () => bundle } },
   );
-  const zooms = { borders: 1.5, jumpBelow: 0.7, jump: 2 };
-  await endpoint.describeWorld({ width: 5632, height: 2048, zooms });
+  await endpoint.describeWorld({ width: 5632, height: 2048 });
   await engine;
   expect(mocks.fromBundle).toHaveBeenCalledWith(bundle, 5632, 2048);
-  expect(mocks.createRenderer.mock.lastCall?.[2]).toEqual(zooms);
 });
 
 describe("map input lifecycle", () => {
@@ -388,6 +387,33 @@ describe("map overlay", () => {
     expect(mocks.app.sync_color_array).toHaveBeenCalledTimes(2);
     expect(mocks.names.setNames).toHaveBeenLastCalledWith(later);
   });
+});
+
+it("hides the lines of the save under an overlay, and shows them again after it", async () => {
+  const { engine, endpoint } = await openMap();
+  const style = {
+    color: 0,
+    width: 4,
+    casingColor: 0xffffff,
+    casingWidth: 1,
+    minOpen: 20,
+    minClosed: 100,
+  };
+  const empty = { colors: new Uint32Array(), flags: new Uint32Array(), groups: new Uint32Array() };
+  await endpoint.syncMapData({
+    lines: { sides: new Uint16Array([1]), facing: new Uint16Array([1, 2]), style },
+  });
+  await nextFrame();
+  await endpoint.presentOverlay({ token: 1, ...empty });
+  await nextFrame();
+  await engine.clearOverlay(2);
+  await nextFrame();
+  await nextFrame();
+  expect(mocks.app.show_border_lines.mock.calls.map(([sides]) => Array.from(sides))).toEqual([
+    [1],
+    [],
+    [1],
+  ]);
 });
 
 describe("map box selection", () => {

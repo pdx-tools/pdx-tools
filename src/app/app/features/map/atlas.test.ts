@@ -261,3 +261,24 @@ describe("placeNames", () => {
     expect(Math.abs(placed.angle)).toBeLessThanOrEqual(Math.PI / 5);
   });
 });
+
+describe("placeNames, by the kind of name", () => {
+  it("keeps a place in one size at each zoom, and other names clear of it", () => {
+    const land = realm("Russia", box(100, 100, 600, 300));
+    const { center } = land.shape;
+    const city = { ...realm("Stalingrad", box(center.x - 6, center.y - 6, 12, 12)), isPlace: true };
+    for (const scale of [1, 4]) {
+      const [placed, name] = place([city, land], scale);
+      expect(placed.size * scale).toBe(14);
+      expect(name.realm.text).toBe("Russia");
+      expect(Math.abs(name.y - placed.y) * scale).toBeGreaterThan(20);
+    }
+  });
+
+  it("sets the name of land that is not the subject small", () => {
+    const land = realm("Sweden", box(100, 100, 600, 300));
+    const [loud] = place([land]);
+    const [quiet] = place([{ ...land, isQuiet: true }]);
+    expect(quiet.size).toBeLessThan(loud.size * 0.6);
+  });
+});
