@@ -179,11 +179,14 @@ codegen-units = 16
 
 # The crates that take the most time to read a save in the local API server.
 # The test profile inherits these, so they are as optimized as the rest of it.
-# Workspace crates are left out: CI does not cache them, so each run would pay.
+# Other workspace crates are left out: CI does not cache them, so each run would
+# pay. pdx-map is cheap to compile, and decodes the EU5 map about 10 times faster.
 [profile.dev.package]
 eu4save = { opt-level = 3 }
+eu5save = { opt-level = 3 }
 highway = { opt-level = 3 }
 jomini = { opt-level = 3 }
+pdx-map = { opt-level = 3 }
 serde_core = { opt-level = 3 }
 zlib-rs = { opt-level = 3 }
 
