@@ -1,11 +1,12 @@
 use crate::FileProvider;
+use crate::app_bundle::{map_entries, write_zip};
 use crate::asset_compilers::{CompileMode, load_images};
 use crate::eu4::achievements;
 use anyhow::Context;
 use eu4game::game_data::game_install::{GameFileSource, RawGameData, sprites};
 use eu4save::ProvinceId;
 use eu5save::hash::FnvBuildHasher;
-use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
+use pdx_map::{Hemisphere, HemisphereLength, R16, World};
 use rawbmp::Rgb;
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -492,13 +493,13 @@ where
     }
     color_index_writer.flush()?;
 
-    generate_province_tiles(fs, definitions, &map_dir)?;
+    generate_province_map(fs, definitions, &map_dir)?;
 
     Ok(())
 }
 
-#[tracing::instrument(name = "eu4.generate_province_tiles", level = "debug", skip_all)]
-fn generate_province_tiles<P>(
+#[tracing::instrument(name = "eu4.generate_province_map", level = "debug", skip_all)]
+fn generate_province_map<P>(
     fs: &P,
     definitions: &[(Rgb, ProvinceId)],
     map_dir: &Path,
@@ -561,13 +562,9 @@ where
         }
     }
 
-    let rows = WorldRows::new(0, &west, &east, HemisphereLength::new(split_width as u32));
-    let bytes = WorldTiles::from_rows(rows).to_le_bytes();
-    let mut file = BufWriter::new(std::fs::File::create(map_dir.join("provinces.tiles.zst"))?);
-    let mut encoder = pdx_zstd::Encoder::new(&mut file, 7)?;
-    encoder.write_all(&bytes)?;
-    encoder.finish()?;
-    file.flush()?;
+    let hemisphere = |pixels| Hemisphere::new(pixels, HemisphereLength::new(split_width as u32));
+    let world = World::builder(hemisphere(west), hemisphere(east)).build();
+    write_zip(&map_dir.join("map.zip"), &map_entries(&world))?;
 
     Ok(())
 }
