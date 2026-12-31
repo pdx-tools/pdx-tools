@@ -146,6 +146,13 @@ impl PdxScreenshotRenderer {
         self.renderer.set_location_borders(enabled);
     }
 
+    /// Draw dimmed locations dimmed. The renderer starts with every location
+    /// in full.
+    #[wasm_bindgen]
+    pub fn show_dimmed(&mut self) {
+        self.renderer.show_dimmed();
+    }
+
     /// Render a rectangle of the world to the screenshot surface, scaled to
     /// fill it.
     ///

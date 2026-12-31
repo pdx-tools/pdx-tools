@@ -865,6 +865,8 @@ export const createMapEngine = async (
       /** Pixels of the picture for each world unit */
       scale: 0.5 | 1 | 2,
       caption?: ScreenshotCaption,
+      /** Dim what the live map dims, in place of all land in full */
+      keepDimmed = false,
     ): Promise<Blob> => {
       applyPendingSync();
 
@@ -874,6 +876,7 @@ export const createMapEngine = async (
       const shot = app.plan_world_screenshot(drawScale);
       const target = await openExport(shot.stripWidth, shot.height);
       target.renderer.set_location_borders(app.location_borders_at_zoom(scale));
+      if (keepDimmed) target.renderer.show_dimmed();
       try {
         const shrink = scale / drawScale;
         const output = { width: shot.width * shrink, height: shot.height * shrink };

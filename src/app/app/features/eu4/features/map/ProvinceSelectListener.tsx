@@ -49,6 +49,11 @@ export const ProvinceSelectListener = () => {
             map.revealPress(pressedAt.current, sheet.offsetWidth).catch(captureException);
           }
         }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          // The close button had the focus, and is gone.
+          if (document.activeElement === document.body) map.focus();
+        }}
       >
         <SideBarContainerProvider>
           {data ? (

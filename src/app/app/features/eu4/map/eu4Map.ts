@@ -120,6 +120,11 @@ export class Eu4Map {
     return this.host.canvas;
   }
 
+  /** Give the map the keys. */
+  focus() {
+    this.canvas?.focus({ preventScroll: true, focusVisible: false });
+  }
+
   /** Call `listener` as the pointer rests on, or presses, another province. Returns how to stop. */
   listen<K extends keyof MapEvents>(event: K, listener: MapEvents[K]): () => void {
     this.#listeners[event].add(listener);
@@ -189,7 +194,7 @@ export class Eu4Map {
     const caption = transfer({ image, margin: 0 }, [image]);
     return kind === "view"
       ? this.engine.generateViewScreenshot(caption)
-      : this.engine.generateWorldScreenshot(kind, caption);
+      : this.engine.generateWorldScreenshot(kind, caption, true);
   }
 
   beginRecording(options: Parameters<MapEngine["beginTimelapseRecording"]>[0]) {
