@@ -139,6 +139,7 @@ impl From<Eu5MapMode> for MapMode {
 mod analysis;
 mod tables;
 use wasm_pdx_core::blob::{BlobReader, BlobWriter, read_blob_start};
+use wasm_pdx_core::buffer::BufferParts;
 
 #[derive(Debug, Clone, Deserialize, Serialize, tsify::Tsify)]
 #[serde(tag = "type", content = "value")]
@@ -713,10 +714,7 @@ impl Eu5WasmWorkspace {
     #[wasm_bindgen]
     pub fn location_arrays(&self) -> BufferParts {
         let data = self.app.location_arrays().as_data();
-        BufferParts {
-            ptr: data.as_ptr() as *const u8,
-            len: data.len(),
-        }
+        BufferParts::new(data)
     }
 
     /// Initial grouping table for the default map mode.
@@ -837,28 +835,19 @@ impl Eu5App {
     #[wasm_bindgen]
     pub fn location_arrays(&self) -> BufferParts {
         let data = self.app().location_arrays().as_data();
-        BufferParts {
-            ptr: data.as_ptr() as *const u8,
-            len: data.len(),
-        }
+        BufferParts::new(data)
     }
 
     #[wasm_bindgen]
     pub fn location_color_data(&self) -> BufferParts {
         let data = self.app().location_arrays().color_data();
-        BufferParts {
-            ptr: data.as_ptr() as *const u8,
-            len: data.len(),
-        }
+        BufferParts::new(data)
     }
 
     #[wasm_bindgen]
     pub fn location_flag_data(&self) -> BufferParts {
         let data = self.app().location_arrays().buffers().state_flags();
-        BufferParts {
-            ptr: data.as_ptr() as *const u8,
-            len: data.len(),
-        }
+        BufferParts::new(data)
     }
 
     /// Switch map mode to the specified mode. A mode without a history pulls
@@ -1227,15 +1216,6 @@ impl Eu5App {
 pub struct Eu5MapSettings {
     pub width: u32,
     pub height: u32,
-    pub zooms: Eu5MapZooms,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, tsify::Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct Eu5MapZooms {
-    pub borders: f32,
-    pub jump_below: f32,
-    pub jump: f32,
 }
 
 #[wasm_bindgen]
@@ -1244,11 +1224,6 @@ pub fn map_settings() -> Result<Ts<Eu5MapSettings>, JsError> {
     into_ts(Eu5MapSettings {
         width: world.width,
         height: world.height,
-        zooms: Eu5MapZooms {
-            borders: eu5app::LOCATION_BORDER_ZOOM,
-            jump_below: eu5app::JUMP_BELOW_ZOOM,
-            jump: eu5app::JUMP_ZOOM,
-        },
     })
 }
 
@@ -1315,30 +1290,6 @@ impl Eu5MapNames {
             .iter()
             .map(|color| color.value())
             .collect()
-    }
-}
-
-#[wasm_bindgen]
-#[derive(Debug)]
-pub struct BufferParts {
-    ptr: *const u8,
-    len: usize,
-}
-
-#[wasm_bindgen]
-impl BufferParts {
-    #[wasm_bindgen]
-    pub fn ptr(&self) -> *const u8 {
-        self.ptr
-    }
-
-    #[wasm_bindgen]
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
     }
 }
 
