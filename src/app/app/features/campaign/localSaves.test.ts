@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createLocalSaveRegistry } from "./localSaves";
 import { toPlaythroughId } from "./types";
+import type { KeptSave } from "./keptSaves";
 import type { LocalSaveRef, SaveIdentity } from "./types";
 
 const identity = (year = 1400): SaveIdentity => ({
@@ -213,4 +214,30 @@ it("keeps a later read of the file over the parse that the viewer shows", async 
   // A parse of a later version is the latest read.
   registry.observeOpen(opened(new File(["later save"], file.name, { lastModified: 3 })));
   expect(registry.get(entry.id)?.version).toEqual({ size: 10, lastModified: 3 });
+});
+
+it("keeps copies apart from the files that the player gives, and forgets them by campaign", async () => {
+  const registry = createLocalSaveRegistry(async () => identity());
+  const copy = (campaign: string): KeptSave => ({
+    id: `${campaign}/copy`,
+    file: new File(["save"], "autosave.eu4", { lastModified: 1 }),
+    identity: { ...identity(), playthroughId: toPlaythroughId(campaign)! },
+    country: "Italy",
+  });
+  const first = copy("campaign");
+  const [entry] = registry.addKept([first]);
+  // A later listing makes new files of the same copies.
+  expect(registry.addKept([copy("other"), copy("campaign")])[1]).toBe(entry);
+  expect(registry.sourceFor("eu4", entry.ref).entryId).toBe(first.id);
+
+  const [given] = await registry.register("eu4", [{ kind: "file", file: copy("campaign").file }]);
+  expect(given.kept).toBeUndefined();
+  await registry.readIdentity(given.id);
+
+  registry.removeKept(first.identity.playthroughId);
+  expect([first.id, given.id, "other/copy"].map((id) => registry.get(id)?.id)).toEqual([
+    undefined,
+    given.id,
+    "other/copy",
+  ]);
 });

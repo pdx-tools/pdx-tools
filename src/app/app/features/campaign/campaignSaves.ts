@@ -24,12 +24,13 @@ type CampaignSaveInputs = {
 };
 
 /** A save of the campaign that the list left out, because another save has its date. */
-export type LeftOutSave = Readonly<{ save: CampaignSave; kept: CampaignSave }>;
+export type LeftOutSave = Readonly<{ save: CampaignSave; shown: CampaignSave }>;
 
 /**
  * Build one timeline point per date. Prefer the open save, then usable local files.
  * Keep files selected with a campaign save visible while their membership is unknown.
  * The saves of the campaign that share a date with a point are left out.
+ * A copy that this browser keeps only fills a date that no other save of the campaign opens.
  */
 export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSaveInputs): {
   saves: CampaignSave[];
@@ -69,7 +70,8 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
     byDay.set(day, upload);
   }
 
-  const ofGame = entries.flatMap((entry) => {
+  const keptLast = entries.toSorted((a, b) => Number(!!a.kept) - Number(!!b.kept));
+  const ofGame = keptLast.flatMap((entry) => {
     const { identity } = entry;
     if (entry.game !== game || identity === null) return [];
     const membership = entry === openEntry ? "same" : campaignMembership(identity, open);
@@ -80,11 +82,14 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
   );
   if (openEntry !== undefined) campaignBatches.add(openEntry.batch);
   for (const { entry, identity, membership } of ofGame) {
-    if (membership !== "same" && !campaignBatches.has(entry.batch)) continue;
+    if (membership !== "same" && (entry.kept || !campaignBatches.has(entry.batch))) continue;
     const isOpen = entry === openEntry;
     const date = isOpen ? open.date : identity.date;
     const day = dayNumber(date);
     const current = byDay.get(day);
+    // Usually the same save as the one that it yields to, so it is not named as left out.
+    if (entry.kept && !isOpen && current && current.membership !== "different" && canOpen(current))
+      continue;
     const local: CampaignSave = {
       key: `local:${entry.id}`,
       date,
@@ -112,7 +117,7 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
         continue;
       }
     }
-    if (current) dropped.push(current);
+    if (current && !entry.kept) dropped.push(current);
     byDay.set(day, local);
   }
 
@@ -144,10 +149,10 @@ export function mergeCampaign({ open, uploads, entries, openEntry }: CampaignSav
   // An upload beside a local file of its date is usually the same save, so
   // only saves of one kind that share a date are left out by name.
   const leftOut = dropped.flatMap((save) => {
-    const keptSave = byDay.get(dayNumber(save.date))!;
-    return save.membership === "different" || save.source.kind !== keptSave.source.kind
+    const shown = byDay.get(dayNumber(save.date))!;
+    return save.membership === "different" || save.source.kind !== shown.source.kind
       ? []
-      : [{ save, kept: keptSave }];
+      : [{ save, shown }];
   });
   return { saves, leftOut };
 }

@@ -75,7 +75,7 @@ describe("mergeCampaign", () => {
     });
     expect(saves.map((x) => x.key)).toEqual(["local:manual", "upload:c", "local:x"]);
     // An upload beside a local file of its date is not named.
-    expect(leftOut.map((x) => [x.save.key, x.kept.key])).toEqual([["local:auto", "local:manual"]]);
+    expect(leftOut.map((x) => [x.save.key, x.shown.key])).toEqual([["local:auto", "local:manual"]]);
   });
 
   it("orders saves by date and marks the open upload", () => {
@@ -188,6 +188,41 @@ describe("mergeCampaign", () => {
       openEntry: local,
     });
     expect(saves.map((x) => x.key)).toEqual(["local:open", "upload:b"]);
+  });
+
+  it("lets a kept copy fill only a date that no other save of the campaign opens", () => {
+    const kept = (...args: Parameters<typeof entry>): LocalSaveEntry => ({
+      ...entry(...args),
+      batch: 0,
+      kept: true,
+    });
+    const { saves, leftOut } = mergeCampaign({
+      open: openUpload("open", "1350-01-01"),
+      uploads: [upload("open", "1350-01-01"), upload("upload", "1410-01-01")],
+      entries: [
+        // First, so that the order of the entries does not decide.
+        kept("copy-open", "1350-01-01"),
+        kept("copy-file", "1400-01-01"),
+        kept("copy-upload", "1410-01-01"),
+        kept("copy-missing", "1420-01-01"),
+        kept("copy-alone", "1430-01-01"),
+        kept("copy-beside-other", "1435-01-01"),
+        kept("copy-elsewhere", "1440-01-01", { playthroughId: "else" as PlaythroughId }),
+        entry("file", "1400-01-01", { batch: 0 }),
+        entry("other", "1435-01-01", { playthroughId: "else" as PlaythroughId, batch: 0 }),
+        { ...entry("missing", "1420-01-01"), problem: { kind: "missing" } },
+      ],
+      openEntry: undefined,
+    });
+    expect(saves.map((x) => x.key)).toEqual([
+      "upload:open",
+      "local:file",
+      "upload:upload",
+      "local:copy-missing",
+      "local:copy-alone",
+      "local:copy-beside-other",
+    ]);
+    expect(leftOut).toEqual([]);
   });
 
   it("adds the open save when no list has it", () => {

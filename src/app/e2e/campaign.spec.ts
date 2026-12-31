@@ -152,6 +152,47 @@ test("EU4 local campaign saves keep the country and map mode, and each timeline 
   await expectSaveIndex(page, 2, 3);
 });
 
+test("EU4 saves that were opened come back on the front page until they are forgotten", async ({
+  page,
+}) => {
+  await openFiles(page, await Promise.all(EU4_SAVES.map((name) => saveFixture("eu4", name))));
+  await expectSaveIndex(page, 1, 3);
+  await page.keyboard.press("]");
+  await expectSaveIndex(page, 2, 3);
+  await clickSideBar(page, "Close Save");
+
+  // The save that the game wrote last, by its file time, not by its date.
+  const forget = page.getByRole("button", { name: "Forget Italy 1528 Jul 1" });
+  const dialog = page.getByRole("dialog", { name: "Forget Italy 1528 Jul 1?" });
+  await forget.click();
+  // The third save was given but not opened.
+  await expect(dialog).toContainText("This deletes 2 saves from this browser.");
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await expect(forget).toBeFocused();
+
+  const kept: unknown[] = [];
+  page.on("console", async (message) => {
+    for (const arg of message.args()) {
+      const event = await arg.jsonValue().catch(() => null);
+      if (event?.kind === "Save parsed") kept.push(event.kept);
+    }
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Italy 1528 Jul 1", exact: true }).click();
+  await expectSaveIndex(page, 1, 2);
+  await page.keyboard.press("]");
+  await expectSaveIndex(page, 2, 2);
+  await expect.poll(() => kept).toEqual([true, true]);
+
+  await page.goto("/");
+  await forget.click();
+  await dialog.getByRole("button", { name: "Forget" }).click();
+  // The dialog goes with its row, once the files are listed again.
+  await expect(dialog).toBeHidden();
+  await expect(forget).toHaveCount(0);
+});
+
 /** Write a save to the folder that the folder picker of the page gives. */
 /** Write a save to the watched folder, as the file `as`. */
 async function writeToFolder(page: Page, name: string, as = name) {
@@ -237,6 +278,10 @@ test("EU4 folder watch follows a later save of the campaign", async ({ page }) =
     "aria-label",
     opened!,
   );
+
+  // The front page keeps the save that the player opened, and not the later writes.
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Forget Italy 1528 Jul 1" })).toBeVisible();
 });
 
 test("EU5 campaign steps keep the view and recover from an invalid save", async ({

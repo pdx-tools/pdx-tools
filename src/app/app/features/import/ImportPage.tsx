@@ -62,7 +62,7 @@ function Body({ state, open }: { state: ImportState; open: () => void }) {
           <h1 className="text-xl font-semibold">Accept local saves</h1>
           <p>
             A program on this computer wants to send saves. A small window opens briefly to send
-            them, and PDX Tools keeps a temporary copy in this browser while you analyze them.
+            them, and PDX Tools keeps a copy in this browser.
           </p>
           <div className="flex justify-end">
             <Button variant="primary" onClick={open}>

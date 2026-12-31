@@ -16,6 +16,7 @@ import { pdxAbortController } from "@/lib/abortController";
 import { check } from "@/lib/isPresent";
 import { captureException } from "@/lib/captureException";
 import { UnsupportedEnvironmentError } from "@/lib/unsupportedEnvironment";
+import { isFromEarlierPage } from "@/features/campaign/keptSaves";
 import { campaignTransitions } from "@/features/campaign/transitions";
 import type { LocalSaveRef } from "@/features/campaign/types";
 
@@ -187,6 +188,7 @@ async function loadEu4Save(
     kind: "Save parsed",
     game: "eu4",
     source: save.kind === "server" ? "remote" : "local",
+    kept: save.kind === "file" && isFromEarlierPage(save.file),
     step: campaignTransitions.opening() !== null,
   });
 

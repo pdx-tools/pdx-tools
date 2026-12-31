@@ -881,13 +881,13 @@ function Foot({
   const dropsSaves = useDropsSaves();
   const unreadable = saves.filter((x) => x.status === "failed" && !x.retry);
   // Saves of a date that the chart already shows: in multiplayer, often each player's copy.
-  const sameDate = new Map<string, { kept: string; others: string[] }>();
+  const sameDate = new Map<string, { shown: string; others: string[] }>();
   const leftOut = [...(nav?.leftOut ?? [])].sort(
     (a, b) => dayNumber(a.save.date) - dayNumber(b.save.date),
   );
-  for (const { save, kept } of leftOut) {
+  for (const { save, shown } of leftOut) {
     const date = formatLongDate(save.date);
-    const entry = sameDate.get(date) ?? { kept: kept.name, others: [] };
+    const entry = sameDate.get(date) ?? { shown: shown.name, others: [] };
     entry.others.push(save.name);
     sameDate.set(date, entry);
   }
@@ -901,7 +901,7 @@ function Foot({
       : issues.filter((issue) => !unreadable.some((x) => issue.startsWith(`${x.save.name}:`)))),
   ];
   const dateEntries = [...sameDate].map(
-    ([date, { kept, others }]) => `${date}: ${others.join(", ")} (shows ${kept})`,
+    ([date, { shown, others }]) => `${date}: ${others.join(", ")} (shows ${shown})`,
   );
   const tags = chart?.leftOut ?? [];
   const entries = [

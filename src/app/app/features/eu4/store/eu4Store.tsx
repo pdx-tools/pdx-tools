@@ -441,11 +441,13 @@ export const createEu4Store = async ({
       openChart: (chart) =>
         get().actions.setCharts({ open: true, chart, linked: get().charts.linked + 1 }),
       setHealth: (view) => set({ health: { ...get().health, ...view } }),
-      setCampaignSheet: (sheet) =>
+      setCampaignSheet: (sheet) => {
+        if (sheet.open && !get().campaignSheet.open) emitEvent({ kind: "Campaign sheet opened" });
         set({
           campaignSheet: { ...get().campaignSheet, ...sheet },
           ...(sheet.open === false && { campaignWar: null }),
-        }),
+        });
+      },
       setCampaignWar: (war) => set({ campaignWar: war }),
       panToTag: async (tag, offset?: number) => {
         panTo(await getEu4Worker().eu4MapPositionOf(tag), offset);

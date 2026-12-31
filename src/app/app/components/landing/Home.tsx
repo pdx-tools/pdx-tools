@@ -12,6 +12,7 @@ import {
 } from "@/components/icons";
 import classes from "./Home.module.css";
 import { ImageGallery } from "./ImageGallery";
+import { KeptCampaigns } from "./KeptCampaigns";
 import { CreatorReel } from "./CreatorReel";
 import { HomeLeaderboard } from "./HomeLeaderboard";
 import { AchievementMarquee } from "./AchievementMarquee";
@@ -65,7 +66,7 @@ export const Home = ({ subtitle }: HomeProps) => {
   return (
     <div className={`w-full ${classes.main}`}>
       <div className={cx("bg-teal-900 px-5 py-12 text-lg text-white md:px-9", classes.row)}>
-        <div className="mx-auto grid max-w-7xl justify-center gap-8 lg:grid-cols-2 xl:gap-16 2xl:gap-24">
+        <div className="mx-auto grid max-w-7xl justify-center gap-8 lg:grid-cols-2 xl:gap-x-16 2xl:gap-x-24">
           <div className="flex flex-col gap-y-4 justify-self-end lg:max-w-lg">
             <h1 className="text-4xl font-extrabold tracking-tight text-balance text-white sm:mt-0 lg:mt-6 lg:text-5xl xl:text-6xl">
               Explore the world{" "}
@@ -94,6 +95,7 @@ export const Home = ({ subtitle }: HomeProps) => {
               {subtitle}
             </div>
           </section>
+          <KeptCampaigns />
         </div>
       </div>
       <Lip />
