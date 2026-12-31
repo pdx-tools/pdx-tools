@@ -72,6 +72,23 @@ fn development_costs_are_what_countries_paid() {
     }
 }
 
+/// The tooltip of the game lists the `development_cost` of a province's
+/// modifier like any other source, though provinces have a key of their own
+#[test]
+fn development_cost_of_a_province_modifier() {
+    let ws = edited("Lippe.eu4", |game| {
+        let capital = game.provinces.get_mut(&ProvinceId::new(4775)).unwrap();
+        capital.modifiers.push(Modifier {
+            modifier: String::from("cairo_slums"),
+            date: Some(Eu4Date::from_ymd(1821, 1, 1)),
+        });
+    });
+    let capital = breakdown(&ws, 4775);
+    let slums = ("Renovation of the Slums of Cairo", -0.15);
+    assert!(lines(&capital, 1).contains(&slums));
+    assert_eq!((capital.total, capital.range), (72.0, None));
+}
+
 /// Provinces whose lines come from as many kinds of sources as possible
 #[test]
 fn sources_of_development_cost() {
@@ -1066,16 +1083,17 @@ fn late_institutions() {
 /// where one of its country does not
 #[test]
 fn province_adjustment_settles_uncertainty() {
+    // The moods of estates are uncertain in 1.29
     let ws = workspace("ita1.eu4");
-    let tondo = ws.query().save_country(&CountryTag::new(*b"TDO")).unwrap();
+    let ormuz = ws.query().save_country(&CountryTag::new(*b"ORM")).unwrap();
     let cost = |country_adjustment, adjustment: Option<f64>| {
-        let id = ProvinceId::from(2697);
+        let id = ProvinceId::from(431);
         let adjustments = HashMap::from_iter(adjustment.map(|x| (id, x)));
         let push =
-            ws.country_institutions(tondo, country_adjustment, Some(50), false, &adjustments);
+            ws.country_institutions(ormuz, country_adjustment, Some(50), false, &adjustments);
         let mut rows = push.dev_push.iter();
         let row = rows.find(|x| x.province_id == id).unwrap();
-        let breakdown = adjusted_breakdown(&ws, 2697, country_adjustment, adjustment);
+        let breakdown = adjusted_breakdown(&ws, 431, country_adjustment, adjustment);
         let range = breakdown.range.map(|(lo, hi)| (lo as i32, hi as i32));
         assert_eq!((breakdown.total as i32, range), (row.total, row.range));
         let mut lines = breakdown.groups.iter().flat_map(|x| &x.lines);

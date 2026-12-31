@@ -1136,12 +1136,6 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             }
         }
 
-        // The game has a `local_development_cost` for provinces, and some
-        // events give them the key of countries: no price tells if it works
-        let key = catalog.key("development_cost");
-        for x in sink.out.iter_mut().filter(|x| Some(x.key) == key) {
-            x.certainty = Certainty::Uncertain;
-        }
         sink.out
     }
 
