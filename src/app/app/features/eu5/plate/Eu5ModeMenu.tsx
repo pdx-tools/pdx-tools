@@ -8,6 +8,7 @@ import {
   useEu5TimelineLive,
 } from "../store";
 import type { MapMode } from "@/wasm/wasm_eu5";
+import { useLandMap } from "../features/country/landMap";
 import { usePricedGood } from "../features/trade/priceMap";
 import { MAP_MODE_GROUPS, MAP_MODES } from "./modeConfig";
 
@@ -16,8 +17,8 @@ const GROUPS = MAP_MODE_GROUPS.map((group) =>
 );
 
 /**
- * The current mode leads back from a good whose price the plate paints. A
- * recording drives the date from the campaign start to the save, so the modes
+ * The current mode leads back from the price of a good and from the past of a
+ * country's land. A recording drives the date from the campaign start to the save, so the modes
  * stand down until it is done.
  */
 export function Eu5ModeMenu() {
@@ -25,11 +26,13 @@ export function Eu5ModeMenu() {
   const mode = useEu5MapMode();
   const live = useEu5TimelineLive();
   const history = useMapHistory();
-  const good = usePricedGood();
+  const price = usePricedGood();
+  const land = useLandMap();
+  const shown = price ?? land;
   const store = useEu5Context();
   const select = (value: MapMode) => {
     if (value !== mode) void engine.trigger.selectMapMode(value);
-    else if (good) good.leave();
+    else if (shown) shown.leave();
     else return;
     // A phone's full sheet hides the map that this paints. A collapsed inset stays so.
     const { insetOpen, showPick } = store.getState();

@@ -8,11 +8,13 @@ import { DiplomacyTab } from "./DiplomacyTab";
 import { isAtWar, warsOf } from "./figures";
 import { GoodsTab } from "./GoodsTab";
 import { History } from "./History";
-import { LocationsTab, Moves } from "./LocationsTab";
+import { useLandToggle } from "./landMap";
+import { LocationsTab } from "./LocationsTab";
 import { CountryText, Dotted, useCountryDetail, useLandMoves, usePlayer, useWorld } from "./parts";
 import type { World } from "./parts";
 import { PeopleTab } from "./PeopleTab";
 import { SummaryTab } from "./SummaryTab";
+import { hasTerritory, Territory, TerritoryTab } from "./TerritoryTab";
 
 /** One country: how strong it is, and what it lives on. `row` is its country row. */
 export function CountryPanel({ row }: { row: number }) {
@@ -34,12 +36,13 @@ export type DetailTab = CountryTab & { detail: CountryDetail | undefined };
 /** A country that is gone has a past alone: the save's other figures of it are 0, or of its last month. */
 function Gone({ world, row }: CountryTab) {
   const { countries } = world;
-  useSet(null, row);
+  useSet("location", row);
   const country = countries.refs[row];
   const player = usePlayer(countries, row);
   const detail = useCountryDetail(row);
   const records = useTables("records")?.records;
   const moves = useLandMoves(world, row);
+  const map = useLandToggle(world, row, moves?.history);
   const last = records && recordedYears(records, [row]).at(-1);
   return (
     <Panel
@@ -50,7 +53,11 @@ function Gone({ world, row }: CountryTab) {
       {detail && records && moves ? (
         <Columns>
           <History world={world} row={row} detail={detail} />
-          <Moves world={world} row={row} moves={moves} />
+          {hasTerritory(moves) && (
+            <div className="grid gap-y-[22px]">
+              <Territory world={world} moves={moves} map={map} />
+            </div>
+          )}
         </Columns>
       ) : (
         <Waiting title="History" rows={5} />
@@ -72,7 +79,7 @@ function Country({ world, row }: CountryTab) {
   const buildings = useTables("buildings")?.buildings;
   const moves = useLandMoves(world, row);
   const hasGoods = hasLand || !!buildings?.owner.includes(row);
-  const hasPlaces = hasLand || (!!moves && moves.lost.length + moves.given.length > 0);
+  const map = useLandToggle(world, row, moves?.history);
   const union = detail?.relations.find(({ kind }) => kind === "unionLeader");
   const tab = { world, row };
   return (
@@ -122,8 +129,17 @@ function Country({ world, row }: CountryTab) {
         { id: "summary", label: "Summary", body: <SummaryTab {...tab} detail={detail} /> },
         ...(hasGoods ? [{ id: "goods", label: "Goods", body: <GoodsTab {...tab} /> }] : []),
         ...(hasLand ? [{ id: "people", label: "People", body: <PeopleTab {...tab} /> }] : []),
-        ...(hasPlaces
-          ? [{ id: "locations", label: "Locations", body: <LocationsTab {...tab} /> }]
+        ...(hasLand
+          ? [{ id: "locations", label: "Locations", body: <LocationsTab {...tab} moves={moves} /> }]
+          : []),
+        ...(moves && hasTerritory(moves)
+          ? [
+              {
+                id: "territory",
+                label: "Territory",
+                body: <TerritoryTab {...tab} moves={moves} map={map} />,
+              },
+            ]
           : []),
         { id: "diplomacy", label: "Diplomacy", body: <DiplomacyTab {...tab} detail={detail} /> },
       ]}

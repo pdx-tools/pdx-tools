@@ -175,7 +175,8 @@ impl<'bump> Eu5Workspace<'bump> {
         let was_live = self.is_timeline_live();
         let was_political = self.current_map_mode == MapMode::Political;
         let was_narrowed = self.narrowed.is_some();
-        let (touched, stepped) = self.step_timeline_to(date);
+        let from = self.timeline.date;
+        let (mut touched, stepped) = self.step_timeline_to(date);
 
         // A step between two past dates in the political mode repaints only
         // the locations that changed hands. Playback steps one day at a time,
@@ -183,6 +184,7 @@ impl<'bump> Eu5Workspace<'bump> {
         // leaving the save date repaints everything, because the live map
         // also carries controller stripes.
         if was_political && !was_live && !self.is_timeline_live() {
+            touched.extend(self.retoned_since(from));
             let mut change = self.repaint_locations(&touched);
             change.dirty = change.dirty | stepped;
             let widened = was_narrowed && self.narrowed.is_none();

@@ -82,6 +82,7 @@ beforeEach(() => {
     location_color_data: buffer,
     location_flag_data: buffer,
     grouping_table: () => new Uint32Array(),
+    has_land_tones: () => false,
     map_names: vi.fn((all: boolean) => ({
       names: () => [{ text: all ? "all" : "selected", locationCount: 0, pieceCount: 0 }],
       locations: () => new Uint16Array(),
@@ -102,6 +103,7 @@ beforeEach(() => {
     is_map_scoped: () => false,
     clear_focus_or_selection: vi.fn(change),
     change_area: vi.fn(change),
+    tone_land: vi.fn(change),
   };
   mocks.map.syncSave.mockResolvedValue(undefined);
   mocks.map.syncMapData.mockResolvedValue(undefined);
@@ -205,4 +207,13 @@ it("names the whole map for a recording, whatever the player filters meanwhile",
   expect(shown()).toBe("all");
   await save.setRecording(false);
   expect(shown()).toBe("selected");
+});
+
+it("films to the end in the colors of a page that closes meanwhile", async () => {
+  const { save } = await open();
+  await save.setRecording(true);
+  await save.toneLand(null);
+  expect(mocks.app.tone_land).not.toHaveBeenCalled();
+  await save.setRecording(false);
+  expect(mocks.app.tone_land).toHaveBeenCalledOnce();
 });

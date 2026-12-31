@@ -214,6 +214,7 @@ impl Eu5Workspace<'_> {
             mode,
             scope: None,
             market_tones: None,
+            land_tones: None,
         };
         let painted = map_painter::paint(&values, &layout, &request);
         let mut arrays = self.location_arrays.clone();

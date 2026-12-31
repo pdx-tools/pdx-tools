@@ -17,7 +17,8 @@ import {
   realmSpots,
 } from "./atlas";
 import type { MeasureText, NamedMap, PlacedName, RealmName, RealmShape, WorldPoint } from "./atlas";
-import { inkOn, meanColor } from "./ink";
+import { groundOf, inkOn, ON_MIXED_LAND } from "./ink";
+import type { Ground } from "./ink";
 
 const LATIN_EXT =
   "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF";
@@ -60,7 +61,7 @@ export type PlacedNames = ReadonlyMap<string, PlacedName>;
 /** A realm's land and its shape */
 type Shaped = { land: Uint16Array; shape: RealmShape | null; spots: WorldPoint[] };
 
-const GRAY: [number, number, number] = [128, 128, 128];
+const GRAY: Ground = { mean: [128, 128, 128], isMixed: false };
 
 /** How long a name takes to come, go or change size, in milliseconds */
 const CHANGE = 180;
@@ -150,6 +151,7 @@ export class MapNameLayer {
   private shapes = new Map<string, Shaped>();
   /** Names that have come but have no shapes yet */
   private pending: MapNames | null = null;
+  private edgeOnMixedLand = false;
   /** The scale that the names are placed at */
   private band = 1;
   /** The names are to be placed again, also when the scale is the same */
@@ -184,6 +186,7 @@ export class MapNameLayer {
   /** Take the names for the map. They get their shapes when they show. */
   setNames(names: MapNames): void {
     this.pending = names;
+    this.edgeOnMixedLand = names.edgeOnMixedLand ?? false;
     this.dirty = true;
   }
 
@@ -203,8 +206,9 @@ export class MapNameLayer {
    * is the low end, so that the ink is the same wherever in the band the name shows.
    */
   private inkOf(name: PlacedName, scale: number) {
-    const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
-    return inkOn(land, name.size * scale);
+    const land = this.colors ? groundOf(this.colors, name.realm.land) : GRAY;
+    if (this.edgeOnMixedLand && land.isMixed) return ON_MIXED_LAND;
+    return inkOn(land.mean, name.size * scale);
   }
 
   /** Give the names their shapes, only when they are about to show. */

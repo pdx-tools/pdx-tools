@@ -67,12 +67,20 @@ pub struct Eu5Workspace<'bump> {
     /// The part of the map that a panel looks at, inside the selection or
     /// not. The rest is washed out until the selection changes.
     narrowed: Option<FnvHashSet<LocationIdx>>,
+    /// See [`Self::narrow_map`].
+    narrowed_is_listed: bool,
     /// The subject that a panel opened, which has the stroke in place of the
     /// selection until the selection changes.
     outlined: Option<MapSubject>,
     /// The color of each market while a panel shows a figure of the markets,
     /// until the map mode changes.
     market_tones: Option<FxHashMap<MarketId, GpuColor>>,
+    /// The colors of the land while a panel shows when a country took and lost
+    /// it, until the map mode changes.
+    land_tones: Option<map_painter::LandTones>,
+    /// The land under the pointer while `land_tones` paint the map. It takes
+    /// a stroke, because a lighter color would be that of another year.
+    stroked: FxHashSet<LocationIdx>,
 
     // Campaign timeline: the date the map shows and the owners on that date
     timeline: timeline::TimelineState<'bump>,
@@ -219,8 +227,11 @@ impl<'bump> Eu5Workspace<'bump> {
                 players: FxHashSet::default(),
             },
             narrowed: None,
+            narrowed_is_listed: false,
             outlined: None,
             market_tones: None,
+            land_tones: None,
+            stroked: FxHashSet::default(),
             timeline,
         };
 

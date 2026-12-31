@@ -27,12 +27,10 @@ export function ownersOf(
   const add = (country: number, day: number | null) => {
     if (owners.at(0)?.country !== country) owners.unshift({ row: owners.length, country, day });
   };
-  const { location, day, owner } = ownership;
+  const { location, day, dayKnown, owner } = ownership;
   location.forEach((of, i) => {
     if (of !== row) return;
-    // The history lacks when an owner came that has the day of the next one.
-    const isNextToo = location[i + 1] === row && day[i + 1] === day[i];
-    const isDated = day[i] !== NONE && !isNextToo && (isWhole || day[i] > start);
+    const isDated = day[i] !== NONE && dayKnown[i] === 1 && (isWhole || day[i] > start);
     add(owner[i], isDated ? day[i] : null);
   });
   // Unowned land has no date.

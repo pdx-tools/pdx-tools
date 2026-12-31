@@ -319,10 +319,11 @@ impl Eu5Workspace<'_> {
                 .previous_owner(land)
                 .map_or(NONE, |id| self.owner_row(id));
             let taker = |id, date| self.owner_row(self.id_now(id, date));
-            for (day, owner) in owners_since(land, day(start), owner, previous, taker) {
+            for held in owners_since(land, day(start), owner, previous, taker) {
                 table.location.push(location as u32);
-                table.day.push(day);
-                table.owner.push(owner);
+                table.day.push(held.day);
+                table.day_known.push(u8::from(held.day_known));
+                table.owner.push(held.owner);
             }
         }
         table
@@ -571,6 +572,14 @@ fn hegemons(
     .filter_map(|(kind, hegemon)| Some((kind, hegemon?)))
 }
 
+/// An owner of a location, as [`OwnershipTable`] has it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Held {
+    day: u32,
+    day_known: bool,
+    owner: u32,
+}
+
 /// The owners of a location by [`OwnershipTable::day`], oldest first, from the day
 /// `start`. `owner` and `previous` are the rows of the present one and of the one
 /// before it, and `row` is that of a country that took the land on a date.
@@ -580,13 +589,18 @@ fn owners_since(
     owner: u32,
     previous: u32,
     row: impl Fn(CountryId, Option<Eu5Date>) -> u32,
-) -> Vec<(u32, u32)> {
+) -> Vec<Held> {
+    let known = |day, owner| Held {
+        day,
+        day_known: true,
+        owner,
+    };
     let day = |date| day(date).max(start);
     let history = land.ownership_history;
     // An entry without a date is who had the land when the campaign was updated.
     let mut owners: Vec<_> = history
         .iter()
-        .map(|owned| (owned.date.map_or(start, day), row(owned.owner, owned.date)))
+        .map(|owned| known(owned.date.map_or(start, day), row(owned.owner, owned.date)))
         .collect();
     let changed = land.last_owner_change.map_or(start, day);
 
@@ -594,19 +608,28 @@ fn owners_since(
     // land has the date of its last one, and who had it before.
     let is_known = owners
         .last()
-        .is_none_or(|&(day, last)| day <= changed || last == owner);
+        .is_none_or(|last| last.day <= changed || last.owner == owner);
     if owner != NONE && changed > start && is_known {
-        owners.retain(|&(day, _)| day < changed);
-        let before = owners.last().map_or(NONE, |&(_, before)| before);
+        // Land can pass through several hands on one day.
+        let passed_on = owners.contains(&known(changed, previous));
+        owners.retain(|held| held.day < changed);
+        let before = owners.last().map_or(NONE, |held| held.owner);
         if previous != NONE && previous != owner && previous != before {
-            // Without a history, that is who had it at the start.
-            owners.push((if history.is_empty() { start } else { changed }, previous));
+            owners.push(if history.is_empty() {
+                // Who had it at the start
+                known(start, previous)
+            } else {
+                Held {
+                    day_known: passed_on,
+                    ..known(changed, previous)
+                }
+            });
         }
     }
-    if owners.last().map_or(NONE, |&(_, last)| last) != owner {
+    if owners.last().map_or(NONE, |last| last.owner) != owner {
         // The campaign can be older than its history, and so is the last change.
         let is_dated = is_known && (changed > start || history.is_empty());
-        owners.push((if is_dated { changed } else { NONE }, owner));
+        owners.push(known(if is_dated { changed } else { NONE }, owner));
     }
     owners
 }
@@ -1009,6 +1032,9 @@ mod tests {
                     ownership_history={ { owner=4 tag=A } { date=1491.1.11 owner=5 tag=A } } }
                 4={ owner=5 previous_owner=4 last_owner_change=1491.1.11
                     ownership_history={ { owner=4 tag=A } { date=1491.1.21 owner=5 tag=A } } }
+                5={ owner=5 previous_owner=6 last_owner_change=1491.1.21
+                    ownership_history={ { owner=4 tag=A } { date=1491.1.21 owner=6 tag=A }
+                                        { date=1491.1.21 owner=5 tag=A } } }
             }"#,
             Utf8Encoding::new(),
         );
@@ -1021,21 +1047,21 @@ mod tests {
                 let land = entry.location();
                 let previous = land.previous_owner.map_or(NONE, row);
                 owners_since(land, START, row(land.owner), previous, |id, _| row(id))
+                    .into_iter()
+                    .map(|held| (held.day - START, held.day_known, held.owner))
+                    .collect::<Vec<_>>()
             })
             .collect();
-        let expected: [&[(u32, u32)]; 4] = [
+        let expected: [&[(u32, bool, u32)]; 5] = [
             // Taken, with an entry in the history and without one
-            &[(START, 4), (START + 10, 5)],
-            &[(START, 4), (START + 10, 5)],
+            &[(0, true, 4), (10, true, 5)],
+            &[(0, true, 4), (10, true, 5)],
             // Lost and won back, of which the history says nothing
-            &[
-                (START, 4),
-                (START + 10, 5),
-                (START + 20, 6),
-                (START + 20, 5),
-            ],
+            &[(0, true, 4), (10, true, 5), (20, false, 6), (20, true, 5)],
             // With an entry that is late
-            &[(START, 4), (START + 10, 5)],
+            &[(0, true, 4), (10, true, 5)],
+            // Passed on by 6 on the day that it came
+            &[(0, true, 4), (20, true, 6), (20, true, 5)],
         ];
         assert_eq!(owners, expected);
     }

@@ -1,20 +1,18 @@
 import { useMemo } from "react";
-import { yearOf } from "@/lib/gameDate";
 import type { MapMode } from "@/wasm/wasm_eu5";
 import { DataTable } from "@/components/panel/DataTable";
 import { Columns, Waiting } from "@/components/panel/Panel";
 import { useNarrowed, useSet } from "@/components/panel/set";
-import { CountryCell, ownerName } from "../../panel";
-import { useEu5MapMode, useEu5Timeline } from "../../store";
-import { NONE, UNKNOWN, useTables } from "../../tables";
+import { useEu5MapMode } from "../../store";
+import { NONE, useTables } from "../../tables";
 import type { TableName, Tables } from "../../tables";
 import { lost } from "../land/measures";
 import { RgoScatter } from "../trade/RgoScatter";
 import type { CountryTab } from "./CountryPanel";
 import { mainReligions, ownLevels, placesOf, provincesOf } from "./figures";
-import type { Move, Place } from "./figures";
+import type { LandHistory, Place } from "./figures";
 import { ControlScatter, fewLevels, LAYOUTS, placeColumns, provinceColumns } from "./land";
-import { RECENT_YEARS, useLandMoves } from "./parts";
+import { RECENT_YEARS } from "./parts";
 import type { LandMoves, World } from "./parts";
 
 /** The tables that the columns of a map need */
@@ -23,14 +21,20 @@ const NEEDS: Partial<Record<MapMode, TableName[]>> = {
   religion: ["pops"],
 };
 
-export function LocationsTab({ world, row }: CountryTab) {
+export function LocationsTab({ world, row, moves }: CountryTab & { moves: LandMoves | undefined }) {
   const mode = useEu5MapMode();
   useSet("location", `${row} ${mode}`);
   const tables: Partial<Tables> | undefined = useTables(...(NEEDS[mode] ?? []));
-  const moves = useLandMoves(world, row);
   return tables && moves ? (
     // Another map has another first order.
-    <Locations key={mode} world={world} row={row} mode={mode} tables={tables} moves={moves} />
+    <Locations
+      key={mode}
+      world={world}
+      row={row}
+      mode={mode}
+      tables={tables}
+      recent={moves.history?.recent ?? null}
+    />
   ) : (
     <Waiting title="Locations" />
   );
@@ -41,8 +45,12 @@ function Locations({
   row,
   mode,
   tables: { buildings, pops },
-  moves,
-}: CountryTab & { mode: MapMode; tables: Partial<Tables>; moves: LandMoves }) {
+  recent,
+}: CountryTab & {
+  mode: MapMode;
+  tables: Partial<Tables>;
+  recent: LandHistory["recent"];
+}) {
   const { locations, trade } = world;
   const places = useMemo(
     () => placesOf(locations, row, buildings && ownLevels({ buildings, locations })),
@@ -60,23 +68,12 @@ function Locations({
 
   return (
     <>
-      {places.length > 0 && (
-        <Columns>
-          {chart === "rgo" && <RgoChart locations={locations} places={places} />}
-          {chart === "control" && <ControlChart places={places} recent={moves.recent} />}
-          <DataTable
-            rows={places}
-            subject="location"
-            columns={columns}
-            sort={{ key: lead }}
-            other
-          />
-        </Columns>
-      )}
       <Columns>
-        <Provinces places={places} mode={mode} />
-        <Moves world={world} row={row} moves={moves} />
+        {chart === "rgo" && <RgoChart locations={locations} places={places} />}
+        {chart === "control" && <ControlChart places={places} recent={recent} />}
+        <DataTable rows={places} subject="location" columns={columns} sort={{ key: lead }} other />
       </Columns>
+      <Provinces places={places} mode={mode} />
     </>
   );
 }
@@ -97,7 +94,7 @@ function ControlChart({
   recent,
 }: {
   places: readonly Place[];
-  recent: LandMoves["recent"];
+  recent: LandHistory["recent"];
 }) {
   const keys = useMemo(() => {
     // A place without a ring would pass for one that was held longer.
@@ -144,79 +141,5 @@ function Provinces({ places, mode }: { places: readonly Place[]; mode: MapMode }
       first={6}
       other
     />
-  );
-}
-
-const yearsOf = ({ days }: Move) => {
-  const dated = days.filter((day) => day !== NONE);
-  const years = [...new Set(dated.map(yearOf))].sort((a, b) => a - b);
-  const text = years.length < 3 ? years : [`${years[0]} to ${years[years.length - 1]}`];
-  return [...text, ...(dated.length < days.length ? ["undated"] : [])].join(", ");
-};
-
-export function Moves({
-  world: { countries },
-  row,
-  moves: { isDated, gained, lost, given },
-}: CountryTab & { moves: LandMoves }) {
-  const { start } = useEu5Timeline();
-  const nameOf = (row: number, unowned: string) =>
-    row === NONE ? unowned : ownerName(countries, row);
-  const tables = [
-    {
-      title: isDated ? `Gained since ${start.year}` : "Last taken from",
-      moves: gained,
-      unowned: "Settled",
-    },
-    {
-      title: isDated ? `Lost since ${start.year}` : "Last lost to",
-      moves: lost,
-      unowned: "Unowned",
-    },
-    { title: "Now held by subjects", moves: given, unowned: "Unowned" },
-  ].filter(({ moves }) => moves.length > 0);
-  if (tables.length === 0) return null;
-  return (
-    <div className="grid gap-y-[22px]">
-      {tables.map(({ title, moves, unowned }) => (
-        <DataTable
-          key={`${row} ${title}`}
-          rows={moves}
-          columns={[
-            {
-              key: "name",
-              head: title,
-              form: "text",
-              w: 1,
-              value: ({ row }) => nameOf(row, unowned),
-              cell: ({ row }) =>
-                row === NONE ? unowned : <CountryCell countries={countries} row={row} />,
-            },
-            {
-              key: "years",
-              head: "Year",
-              form: "text",
-              w: 2,
-              value: yearsOf,
-            },
-            {
-              key: "locations",
-              head: "Locations",
-              form: "count",
-              w: 1,
-              value: ({ locations }) => locations,
-              sum: "add",
-              bar: false,
-            },
-          ]}
-          sort={{ key: "locations" }}
-          first={5}
-          tail={({ row }) => row === UNKNOWN}
-          // The last change of each location says nothing of all that came or went.
-          total={isDated}
-          other
-        />
-      ))}
-    </div>
   );
 }

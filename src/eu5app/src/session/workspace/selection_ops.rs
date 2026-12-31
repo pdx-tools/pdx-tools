@@ -436,6 +436,7 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     pub fn clear_highlights(&mut self) {
+        self.stroke(None);
         let mut iter = self.location_arrays.iter_mut();
         while let Some(mut location) = iter.next_location() {
             location.flags_mut().clear(LocationFlags::HIGHLIGHTED);
@@ -459,17 +460,36 @@ impl<'bump> Eu5Workspace<'bump> {
             }
         };
         let locations = self.gamestate.locations.iter().map(|entry| entry.idx());
-        let lit: Vec<_> = locations
-            .filter(|&idx| is_lit(idx))
-            .filter_map(|idx| self.gpu_indices[idx])
-            .collect();
-        for gpu_index in lit {
+        let lit: Vec<_> = locations.filter(|&idx| is_lit(idx)).collect();
+        // Lighter land would have the tone of another day.
+        if self.land_tones.is_some() {
+            self.stroke(lit);
+            return;
+        }
+        for idx in lit {
+            let Some(gpu_index) = self.gpu_indices[idx] else {
+                continue;
+            };
             let mut state = self.location_arrays.get_mut(gpu_index);
             state.flags_mut().set(LocationFlags::HIGHLIGHTED);
         }
     }
 
+    /// The land that gives a location its tone: itself, or for filled terrain,
+    /// its donor on the timeline date. The sea and other wasteland have none.
+    pub(super) fn toned_source(&self, location_idx: LocationIdx) -> Option<LocationIdx> {
+        let source = self.political_fill_source(location_idx);
+        self.location_terrain(source)
+            .is_passable()
+            .then_some(source)
+    }
+
     pub fn handle_location_hover(&mut self, location_idx: eu5save::models::LocationIdx) {
+        if self.land_tones.is_some() {
+            self.stroke(self.toned_source(location_idx));
+            return;
+        }
+
         // On a past date, hover shows the whole country that held the land
         // then, also inside the selection.
         if !self.is_timeline_live() {

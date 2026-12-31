@@ -3,6 +3,7 @@ use super::*;
 use crate::Srgb;
 use crate::gradient;
 use crate::map_projection::{Fraction, Metric};
+use eu5save::Eu5Date;
 use eu5save::models::Color;
 use std::cell::RefCell;
 
@@ -394,9 +395,15 @@ impl<'bump> Eu5Workspace<'bump> {
 
     /// Wash out all but `locations`, or with `None`, show the whole map again.
     /// The selection stays as it is, and its next change ends this. Another map
-    /// mode does not, because the panel can keep it.
-    pub fn narrow_map(&mut self, locations: Option<FnvHashSet<LocationIdx>>) -> MapChange {
+    /// mode does not, because the panel can keep it. The filter still washes out
+    /// the land outside it, unless the panel has each of these locations `listed`.
+    pub fn narrow_map(
+        &mut self,
+        locations: Option<FnvHashSet<LocationIdx>>,
+        listed: bool,
+    ) -> MapChange {
         self.narrowed = locations;
+        self.narrowed_is_listed = listed;
         self.reflag()
     }
 
@@ -413,6 +420,48 @@ impl<'bump> Eu5Workspace<'bump> {
         MapChange {
             dirty: MapDirty::COLORS,
             legend: self.paint_live(MapMode::Markets),
+        }
+    }
+
+    /// Paint land in the political mode in these packed colors, each from its day
+    /// on, and all other land as unowned. With `None`, paint the owners again.
+    /// Another map mode ends this.
+    pub fn tone_land(&mut self, tones: Option<Vec<(LocationIdx, u32, u32)>>) -> MapChange {
+        if self.current_map_mode != MapMode::Political {
+            return self.no_map_change();
+        }
+        self.clear_highlights();
+        self.land_tones = tones.map(|tones| {
+            let packed = |(idx, day, color)| (idx, day, GpuColor::from_packed(color));
+            map_painter::LandTones::new(tones.into_iter().map(packed))
+        });
+        self.apply_interaction_flags();
+        MapChange {
+            dirty: MapDirty::COLORS | MapDirty::FLAGS,
+            legend: self.paint_live(MapMode::Political),
+        }
+    }
+
+    pub fn has_land_tones(&self) -> bool {
+        self.land_tones.is_some()
+    }
+
+    /// Move the stroke of the pointer, while land has tones.
+    pub(super) fn stroke(&mut self, land: impl IntoIterator<Item = LocationIdx>) {
+        let land = land.into_iter().collect();
+        let before = std::mem::replace(&mut self.stroked, land);
+        if before.len() > 1 || self.stroked.len() > 1 {
+            // The selection loses its stroke to a country, or gets it back.
+            self.apply_interaction_flags();
+            return;
+        }
+        for idx in before.into_iter().chain(self.stroked.clone()) {
+            let look = self.selection_look(idx);
+            if let Some(gpu_index) = self.gpu_indices[idx] {
+                let mut gpu_location = self.location_arrays.get_mut(gpu_index);
+                gpu_location.flags_mut().clear(SELECTION_LOOK);
+                gpu_location.flags_mut().set(look);
+            }
         }
     }
 
@@ -478,6 +527,8 @@ impl<'bump> Eu5Workspace<'bump> {
     pub(super) fn apply_map_mode(&mut self, mode: MapMode) -> MapChange {
         if self.current_map_mode != mode {
             self.market_tones = None;
+            self.land_tones = None;
+            self.stroked.clear();
         }
         self.current_map_mode = mode;
 
@@ -507,7 +558,11 @@ impl<'bump> Eu5Workspace<'bump> {
             locations
                 .iter()
                 .map(|&idx| {
-                    map_painter::political_color(&values, &layout, self.political_fill_source(idx))
+                    let source = self.political_fill_source(idx);
+                    match self.dated_land_tones() {
+                        Some((tones, day)) => tones.color(&layout, source, day),
+                        None => map_painter::political_color(&values, &layout, source),
+                    }
                 })
                 .collect()
         };
@@ -578,20 +633,36 @@ impl<'bump> Eu5Workspace<'bump> {
             LocationFlags::PICKED.union(LocationFlags::FOCUSED)
         } else if selected {
             LocationFlags::PICKED
-        } else if selection.map_scope().is_some() {
+        } else if selection.map_scope().is_some() && self.land_tones.is_none() {
+            // The tones reach past the selection: to all that a country had.
             LocationFlags::DIMMED
         } else {
             LocationFlags::empty()
         };
-        if let Some(subject) = self.outlined {
+        if self.stroked.contains(&idx) {
+            // The land of a country has one stroke around it.
+            look = match self.stroked.len() {
+                1 => LocationFlags::PICKED.union(LocationFlags::FOCUSED),
+                _ => LocationFlags::PICKED,
+            };
+        } else if self.stroked.len() > 1 {
+            // Two picks that touch would have one stroke around both.
+            look.clear(LocationFlags::PICKED.union(LocationFlags::FOCUSED));
+        } else if let Some(subject) = self.outlined {
             look.clear(LocationFlags::PICKED.union(LocationFlags::FOCUSED));
             look.set(self.outline_look(subject, idx));
         }
         match &self.narrowed {
-            Some(narrowed) if !narrowed.contains(&self.fill_source(idx)) => {
-                look.union(LocationFlags::DIMMED)
+            Some(narrowed) => {
+                if self.narrowed_is_listed {
+                    look.clear(LocationFlags::DIMMED);
+                }
+                if !narrowed.contains(&self.fill_source(idx)) {
+                    look.set(LocationFlags::DIMMED);
+                }
+                look
             }
-            _ => look,
+            None => look,
         }
     }
 
@@ -608,10 +679,32 @@ impl<'bump> Eu5Workspace<'bump> {
             mode,
             scope: self.selection_state.map_scope(),
             market_tones: self.market_tones.as_ref(),
+            land_tones: self.dated_land_tones(),
         };
         let painted = map_painter::paint(&self.live_values(), &self.map_layout(), &request);
         painted.write(&self.gpu_indices, &mut self.location_arrays);
         painted.legend
+    }
+
+    /// The land whose tone the timeline changed since `from`, and the terrain that it
+    /// fills. The tones can have days on which the timeline has no new owner.
+    pub(super) fn retoned_since(&self, from: Eu5Date) -> Vec<LocationIdx> {
+        let Some((tones, day)) = self.dated_land_tones() else {
+            return Vec::new();
+        };
+        let changed = tones.changed_between(tables::day(from), day);
+        if changed.is_empty() {
+            return Vec::new();
+        }
+        (0..self.fill_donors.len())
+            .map(|idx| LocationIdx::new(idx as u32))
+            .filter(|&idx| changed.contains(&self.political_fill_source(idx)))
+            .collect()
+    }
+
+    fn dated_land_tones(&self) -> Option<(&map_painter::LandTones, u32)> {
+        let tones = self.land_tones.as_ref()?;
+        Some((tones, tables::day(self.timeline_date())))
     }
 
     pub fn get_map_mode(&self) -> MapMode {

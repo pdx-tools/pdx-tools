@@ -81,6 +81,20 @@ export function CountryCell({ countries, row, size, onOpen }: CountryCellProps) 
   );
 }
 
+/** The flag of a country that has or had land, in place of its name */
+export function OwnerFlag({ countries, row }: { countries: Countries; row: number }) {
+  const country = countries.refs.at(row) ?? formerOf(countries, row);
+  const name = ownerName(countries, row);
+  return country ? (
+    <span title={name} className="flex">
+      <CountryFlag country={country} />
+      <span className="sr-only">{name}</span>
+    </span>
+  ) : (
+    name
+  );
+}
+
 /**
  * The person who plays a country, quiet after its name, in a save of several
  * players. A long one is cut before the country's name is: without it, the

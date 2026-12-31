@@ -14,11 +14,10 @@ import { change, figure } from "@/components/panel/forms";
 import { useKept } from "@/components/panel/nav";
 import type { SeriesLine } from "@/components/panel/Series";
 import type { Form } from "@/components/panel/forms";
-import { useEu5SaveDate, useEu5Timeline } from "../../store";
-import { NONE, recordedYears, recordIn, useTables } from "../../tables";
+import { useEu5SaveDate } from "../../store";
+import { recordedYears, recordIn, useTables } from "../../tables";
 import type { CountryTab } from "./CountryPanel";
-import { civilWarSince, expensesOf, landJumps, locationsByYear } from "./figures";
-import { useLandMoves } from "./parts";
+import { civilWarSince, expensesOf, landJumps } from "./figures";
 
 const oneLine = (name: string, values: (number | null)[]) => [{ name, values }];
 
@@ -26,15 +25,12 @@ const oneLine = (name: string, values: (number | null)[]) => [{ name, values }];
 export function History({ world, row, detail }: CountryTab & { detail: CountryDetail }) {
   const tables = useTables("records", "wars");
   const { countries } = world;
-  const moves = useLandMoves(world, row);
   const saves = useCampaignSaves();
   const saveDate = useEu5SaveDate();
-  const timeline = useEu5Timeline();
-  const start = dayNumber(timeline.start);
   const [wanted, setWanted] = useKept("History", "");
 
   const records = useMemo(() => {
-    if (!tables || !moves) return [];
+    if (!tables) return [];
     const { records: recorded, wars } = tables;
     // In a civil war the game records the people and the tax base of both sides for each.
     const split = civilWarSince(wars, countries.rebel, row);
@@ -46,8 +42,6 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
     const months = detail.monthlyIncome.map((_, i) =>
       dayNumber(addMonths(saveDate, i - detail.monthlyIncome.length + 1)),
     );
-    const { changes } = moves;
-    const locations = locationsByYear(changes, start, dayNumber(saveDate));
     const plots: { name: string; at: number[]; form: Form; lines: SeriesLine[] }[] = [
       {
         name: "Population",
@@ -74,18 +68,10 @@ export function History({ world, row, detail }: CountryTab & { detail: CountryDe
         ],
       },
     ];
-    // Land that came or went at an unknown time makes every year of the line wrong.
-    if (changes.length > 0 && changes.every(({ day }) => day !== NONE))
-      plots.push({
-        name: "Locations",
-        at: locations.days,
-        form: "count",
-        lines: oneLine("Locations", locations.values),
-      });
     return plots
       .filter(({ at }) => at.length > 1)
       .map(({ name, ...plot }): [string, ReactNode] => [name, <Series key={name} {...plot} />]);
-  }, [tables, countries, moves, saveDate, start, detail, row]);
+  }, [tables, countries, saveDate, detail, row]);
 
   const views = new Map(records);
   const plots = saves ? countryPlots : [];

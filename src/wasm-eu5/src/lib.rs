@@ -1202,6 +1202,12 @@ impl Eu5App {
         into_ts(self.presenter().location_search_entries())
     }
 
+    /// Whether the map shows when a country's land came and went.
+    #[wasm_bindgen]
+    pub fn has_land_tones(&self) -> bool {
+        self.app.has_land_tones()
+    }
+
     /// Whether the selection scopes the map, which its names follow.
     #[wasm_bindgen]
     pub fn is_map_scoped(&self) -> bool {

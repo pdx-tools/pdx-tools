@@ -1,7 +1,9 @@
 import { CursorTooltip } from "@/components/CursorTooltip";
 import type { CursorPosition } from "@/components/CursorTooltip";
-import { useEu5HoverData, useEu5BoxSelectRect } from "./store";
+import { dayNumber } from "@/lib/gameDate";
+import { useEu5HoverData, useEu5BoxSelectRect, useEu5TimelineMapDate } from "./store";
 import { change, figure } from "@/components/panel/forms";
+import { useLandMap } from "./features/country/landMap";
 import { usePricedGood } from "./features/trade/priceMap";
 import type { PricedGood } from "./features/trade/priceMap";
 import { MAP_MODES } from "./plate/modeConfig";
@@ -71,7 +73,12 @@ export function Eu5CursorTooltip({ cursorRef }: Eu5CursorTooltipProps) {
   const priced = usePricedGood();
   const isBoxSelecting = useEu5BoxSelectRect() !== null;
 
-  const content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData, priced) : null;
+  const land = useLandMap();
+  const day = dayNumber(useEu5TimelineMapDate());
+
+  let content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData, priced) : null;
+  if (content && land && hoverData?.kind === "location")
+    content = { ...content, stat: land.textOf(hoverData.location.key, day) };
 
   return (
     <CursorTooltip cursorRef={cursorRef} visible={content !== null}>

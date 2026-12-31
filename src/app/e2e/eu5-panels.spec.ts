@@ -138,6 +138,24 @@ test("the panels have the figures of the save, and the path leads back to a pick
   await crumbOf(inset, "Milan").click();
   await expect(heading("Milan")).toBeVisible();
   await expect(goods).toHaveAttribute("aria-selected", "true");
+
+  // Milan took land of two countries on one day.
+  await inset.getByRole("tab", { name: "Territory" }).click();
+  const map = { x: 100, y: 200, width: 700, height: 400 };
+  const owners = await settledImage(page, map);
+  const onMap = inset.getByRole("button", { name: "Show on map" });
+  await onMap.click();
+  const shaded = await settledImage(page, map, owners);
+  const day = link("1540 Dec 13");
+  await expect(row("1540 Dec 13")).toHaveText("1540 Dec 13France20Viennois323");
+  await day.click();
+  await settledImage(page, map, shaded);
+  await page.keyboard.press("Escape");
+  await expect(day).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(async () => (await page.screenshot({ clip: map })).equals(shaded)).toBe(true);
+  await page.getByRole("button", { name: "Back to the political map" }).click();
+  await expect(onMap).toHaveAttribute("aria-pressed", "false");
+  await settledImage(page, map, shaded);
 });
 
 test("Undo takes back a page, a pick, a map mode and a run of keys, with the camera", async ({
