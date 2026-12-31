@@ -72,35 +72,26 @@ fn development_costs_are_what_countries_paid() {
     }
 }
 
-/// The tooltip of the game lists the `development_cost` of a province's
-/// modifier like any other source, though provinces have a key of their own
-#[test]
-fn development_cost_of_a_province_modifier() {
-    let ws = edited("Lippe.eu4", |game| {
-        let capital = game.provinces.get_mut(&ProvinceId::new(4775)).unwrap();
-        capital.modifiers.push(Modifier {
-            modifier: String::from("cairo_slums"),
-            date: Some(Eu4Date::from_ymd(1821, 1, 1)),
-        });
-    });
-    let capital = breakdown(&ws, 4775);
-    let slums = ("Renovation of the Slums of Cairo", -0.15);
-    assert!(lines(&capital, 1).contains(&slums));
-    assert_eq!((capital.total, capital.range), (72.0, None));
-}
-
 /// Provinces whose lines come from as many kinds of sources as possible
 #[test]
 fn sources_of_development_cost() {
     // The capital of a country with 863 development, and a province with
-    // devastation 18.6, of the 20% at 100
-    let ws = edited("Lippe.eu4", |_| {});
+    // devastation 18.6, of the 20% at 100. The slums of Cairo have the
+    // `development_cost` of countries, which the game applies to the province.
+    let ws = edited("Lippe.eu4", |game| {
+        let capital = game.provinces.get_mut(&ProvinceId::new(4775)).unwrap();
+        capital.modifiers.push(Modifier {
+            modifier: String::from("cairo_slums"),
+            date: None,
+        });
+    });
     let capital = breakdown(&ws, 4775);
     assert_eq!(
         lines(&capital, 1),
         [
             ("Development", 1.35),
             ("Capital city", -0.431),
+            ("Renovation of the Slums of Cairo", -0.15),
             ("Woods", 0.15),
             ("Burghers", -0.1),
             ("Cloth", -0.1),
@@ -110,7 +101,7 @@ fn sources_of_development_cost() {
             ("Innovativeness", -0.029),
         ]
     );
-    assert_eq!(capital.total, 79.0);
+    assert_eq!((capital.total, capital.range), (72.0, None));
     let kildare = breakdown(&ws, 4120);
     assert!(lines(&kildare, 1).contains(&("Devastation", 0.037)));
     // A quarter and a half of the mood of estates with little influence
