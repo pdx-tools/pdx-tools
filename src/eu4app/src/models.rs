@@ -1217,6 +1217,13 @@ pub enum MapQuickTipPayload {
         dip_tech: u8,
         mil_tech: u8,
     },
+
+    #[serde(rename_all = "camelCase")]
+    Terrain {
+        province_id: ProvinceId,
+        province_name: String,
+        terrain: String,
+    },
 }
 
 #[derive(Debug, Serialize)]

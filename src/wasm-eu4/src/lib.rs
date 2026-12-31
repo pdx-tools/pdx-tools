@@ -7,9 +7,9 @@ use crate::models::{
 use eu4app::{
     AchievementsScore, CountryAdvisors, CountryDetails, CountryHistory, CountryInstitution,
     CountryLand, CountryMana, CountryReligions, CountryStat, Eu4Workspace, HealthData,
-    LocalizedLedger, MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceDetails,
-    ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter, TimelineData,
-    TimelineKind, WarInfo,
+    LocalizedLedger, MapBorders, MapPayload, MapPayloadKind, MapQuickTipPayload, ProvinceColors,
+    ProvinceDetails, ProvinceDevDensity, Reparse, RootTree, SaveInfo, StatBreakdown, TagFilter,
+    TimelineData, TimelineKind, WarInfo,
 };
 use eu4game::{
     Eu4GameError,
@@ -366,6 +366,33 @@ impl SaveFile {
         Ok(self.ws.map_colors(&payload.to_rust()?))
     }
 
+    /// The map's location arrays with these colors, which have RGBA for each
+    /// province in color index order. `lit` are the provinces to outline.
+    pub fn paint_provinces(
+        &self,
+        primary: &[u8],
+        secondary: &[u8],
+        country: &[u8],
+        borders: Ts<MapBorders>,
+        lit: Vec<u16>,
+    ) -> Result<Vec<u32>, JsError> {
+        let size = self.ws.color_index().len() * 4;
+        if [primary, secondary, country]
+            .iter()
+            .any(|x| x.len() != size)
+        {
+            return Err(JsError::new("the colors are not those of this map"));
+        }
+        let colors = ProvinceColors {
+            primary,
+            secondary,
+            country,
+        };
+        let lit: Vec<_> = lit.into_iter().map(ProvinceId::new).collect();
+        let arrays = self.ws.paint_provinces(colors, borders.to_rust()?, &lit);
+        Ok(arrays.as_data().to_vec())
+    }
+
     pub fn get_timeline(&self, kind: Ts<TimelineKind>) -> Result<Ts<TimelineData>, JsError> {
         into_ts(self.ws.timeline(kind.to_rust()?))
     }
@@ -464,6 +491,38 @@ impl TimelapseItem {
     pub fn data(self) -> Vec<u8> {
         self.0.data
     }
+}
+
+/// What the map needs to know of EU4 to draw it
+#[derive(Debug, Clone, Copy, serde::Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu4MapSettings {
+    pub width: u32,
+    pub height: u32,
+    pub zooms: Eu4MapZooms,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct Eu4MapZooms {
+    pub borders: f32,
+    pub jump_below: f32,
+    pub jump: f32,
+}
+
+#[wasm_bindgen]
+pub fn map_settings() -> Result<Ts<Eu4MapSettings>, JsError> {
+    into_ts(Eu4MapSettings {
+        width: 5632,
+        height: 2048,
+        // Provinces are larger on the map than EU5's locations, and the map
+        // is a third of the size.
+        zooms: Eu4MapZooms {
+            borders: 0.8,
+            jump_below: 1.0,
+            jump: 2.0,
+        },
+    })
 }
 
 /// The release whose assets show a save, by its directory in

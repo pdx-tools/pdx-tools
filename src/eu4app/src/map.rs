@@ -3,12 +3,58 @@ use crate::{
     timeline::BattleTimelapse,
     workspace::Eu4Workspace,
 };
+use eu4game::ProvinceKind;
 use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Province};
+use pdx_map::LocationFlags;
 use std::collections::HashMap;
 
 pub(crate) const WASTELAND: [u8; 4] = [61, 61, 61, 0];
 
+/// The colors of the simple terrain map mode, from `map/terrain.txt`, by
+/// terrain key
+fn terrain_color(terrain: &str) -> [u8; 4] {
+    match terrain {
+        "grasslands" => [90, 235, 27, 255],
+        "hills" => [113, 176, 151, 255],
+        "mountain" => [105, 24, 4, 255],
+        "desert" => [242, 242, 111, 255],
+        "farmlands" => [179, 255, 64, 255],
+        "forest" => [18, 74, 9, 255],
+        "coastal_desert" => [255, 211, 110, 255],
+        "savannah" => [248, 199, 23, 255],
+        "drylands" => [232, 172, 102, 255],
+        "highlands" => [176, 129, 21, 255],
+        "coastline" => [49, 175, 191, 255],
+        "glacier" => [235, 235, 235, 255],
+        "marsh" => [13, 189, 130, 255],
+        "steppe" => [147, 200, 83, 255],
+        "jungle" => [98, 163, 18, 255],
+        "woods" => [41, 155, 22, 255],
+        _ => WASTELAND,
+    }
+}
+
 impl Eu4Workspace<'_> {
+    /// The terrain of each province that shapes how the map draws it, in
+    /// color index order
+    pub(crate) fn map_terrain(&self) -> Vec<LocationFlags> {
+        // A color that no province has is wasteland
+        let wasteland = LocationFlags::IMPASSABLE.union(LocationFlags::NO_LOCATION_BORDERS);
+        let mut result = vec![wasteland; self.color_index.len()];
+        for province in self.game.provinces() {
+            let index = self.color_index[usize::from(province.id.as_u16())];
+            result[usize::from(index)] = match province.kind {
+                ProvinceKind::Ocean => {
+                    LocationFlags::WATER.union(LocationFlags::NO_LOCATION_BORDERS)
+                }
+                ProvinceKind::Lake => LocationFlags::LAKE.union(LocationFlags::NO_LOCATION_BORDERS),
+                ProvinceKind::Land => LocationFlags::empty(),
+                ProvinceKind::Wasteland => wasteland,
+            };
+        }
+        result
+    }
+
     pub fn initial_map_position(&self) -> (u16, u16) {
         self.map_position_of(self.query.save().meta.player)
     }
@@ -35,6 +81,22 @@ impl Eu4Workspace<'_> {
         days: Option<i32>,
     ) -> Option<MapQuickTipPayload> {
         let province = self.query.save().game.provinces.get(&province_id)?;
+        if let MapPayloadKind::Terrain = kind {
+            // Unlike the others, for land that no country owns and for seas too
+            let game_province = self.game.get_province(&province_id)?;
+            let terrain = match (game_province.terrain, game_province.kind) {
+                (Some(key), _) => self.game.localize(key).unwrap_or(key),
+                (None, ProvinceKind::Ocean) => "Ocean",
+                (None, ProvinceKind::Lake) => "Lake",
+                (None, ProvinceKind::Land | ProvinceKind::Wasteland) => "Wasteland",
+            };
+            return Some(MapQuickTipPayload::Terrain {
+                province_id,
+                province_name: province.name.clone(),
+                terrain: terrain.to_string(),
+            });
+        }
+
         let requested_date = days.map(|x| self.query.save().game.start_date.add_days(x));
         let reb = CountryTag::new(*b"REB");
 
@@ -284,7 +346,8 @@ impl Eu4Workspace<'_> {
                     losses,
                 })
             }
-            _ => None,
+
+            MapPayloadKind::Terrain => None,
         }
     }
 
@@ -429,8 +492,8 @@ impl Eu4Workspace<'_> {
             }
 
             MapPayloadKind::Development => {
-                let min_color = [127., 0., 0.];
-                let diff_color = [0. - 127., 212. - 0., 144. - 0.];
+                let min_color = [152., 25., 25.];
+                let diff_color = [25. - 152., 237. - 25., 169. - 25.];
 
                 let max_dev = provs
                     .iter()
@@ -486,8 +549,8 @@ impl Eu4Workspace<'_> {
             }
 
             MapPayloadKind::Technology => {
-                let min_color = [127., 0., 0.];
-                let diff_color = [0. - 127., 212. - 0., 144. - 0.];
+                let min_color = [152., 25., 25.];
+                let diff_color = [25. - 152., 237. - 25., 169. - 25.];
 
                 let max_tech = self
                     .query
@@ -548,7 +611,14 @@ impl Eu4Workspace<'_> {
                 }
             }
 
-            MapPayloadKind::Terrain => {}
+            MapPayloadKind::Terrain => {
+                for province in self.game.provinces() {
+                    let offset = usize::from(color_index[usize::from(province.id.as_u16())]) * 4;
+                    let color = province.terrain.map_or(WASTELAND, terrain_color);
+                    primary[offset..offset + 4].copy_from_slice(&color);
+                    secondary[offset..offset + 4].copy_from_slice(&color);
+                }
+            }
         }
 
         result

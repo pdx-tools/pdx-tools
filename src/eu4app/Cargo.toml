@@ -15,6 +15,7 @@ campaign-analysis = { workspace = true }
 eu4game = { workspace = true }
 eu4game-data = { workspace = true, optional = true }
 eu4save = { workspace = true }
+pdx-map = { workspace = true }
 pdx-tokens = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tsify = { workspace = true, optional = true }

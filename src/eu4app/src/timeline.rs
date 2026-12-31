@@ -900,7 +900,13 @@ impl BattleTimelapse {
         let flash_since = start.days_until(&date) - self.flash_window(date);
         self.previous = Some(date);
 
-        let max_losses = self.current_losses.iter().max().copied().unwrap_or(0);
+        let max_losses = self
+            .current_losses
+            .iter()
+            .max()
+            .copied()
+            .unwrap_or(0)
+            .max(1);
         let min_color = [203., 213., 225.];
         let diff_color = [244. - 203., 63. - 213., 94. - 225.];
 
@@ -950,10 +956,21 @@ impl BattleTimelapse {
             .last_battle
             .iter()
             .zip(&ws.color_index)
-            .filter(|(last, _)| **last >= flash_since);
-        for (_, ind) in flashing {
+            .enumerate()
+            .filter(|(_, (last, _))| **last >= flash_since);
+        for (id, (_, ind)) in flashing {
+            let on_land = ws
+                .game
+                .get_province(&ProvinceId::new(id as u16))
+                .is_some_and(|x| x.is_habitable());
+            // The dark stripe of a battle on land does not show on the sea
+            let color = if on_land {
+                [15, 23, 42, 255]
+            } else {
+                [244, 63, 94, 255]
+            };
             let offset = usize::from(*ind) * 4;
-            secondary[offset..offset + 4].copy_from_slice(&[15, 23, 42, 255]);
+            secondary[offset..offset + 4].copy_from_slice(&color);
         }
 
         result

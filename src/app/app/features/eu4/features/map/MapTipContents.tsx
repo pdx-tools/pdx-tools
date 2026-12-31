@@ -127,6 +127,9 @@ const MapTipsTable = ({ tip }: MapTipContentsProps) => {
         </table>
       );
     }
+    case "terrain": {
+      return <div>{tip.terrain}</div>;
+    }
   }
 };
 
