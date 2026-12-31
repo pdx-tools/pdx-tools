@@ -21,6 +21,7 @@ use eu4save::{
     models::Meta, query::SaveCountry,
 };
 use models::{CountriesManaExpenditure, CountryDevEfficiencies};
+use pdx_map::LocationArrays;
 use std::{collections::HashMap, io::Write};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
@@ -366,7 +367,7 @@ impl SaveFile {
         Ok(self.ws.map_colors(&payload.to_rust()?))
     }
 
-    /// The map's location arrays with these colors, which have RGBA for each
+    /// The map with these colors, which have RGBA for each
     /// province in color index order. `lit` are the provinces to outline.
     /// None for the colors of a save of another patch.
     pub fn paint_provinces(
@@ -376,7 +377,7 @@ impl SaveFile {
         country: &[u8],
         borders: Ts<MapBorders>,
         lit: Vec<u16>,
-    ) -> Result<Option<Vec<u32>>, JsError> {
+    ) -> Result<Option<PaintedProvinces>, JsError> {
         let size = self.ws.color_index().len() * 4;
         if [primary, secondary, country]
             .iter()
@@ -391,7 +392,7 @@ impl SaveFile {
         };
         let lit: Vec<_> = lit.into_iter().map(ProvinceId::new).collect();
         let arrays = self.ws.paint_provinces(colors, borders.to_rust()?, &lit);
-        Ok(Some(arrays.as_data().to_vec()))
+        Ok(Some(PaintedProvinces(arrays)))
     }
 
     pub fn get_timeline(&self, kind: Ts<TimelineKind>) -> Result<Ts<TimelineData>, JsError> {
@@ -485,36 +486,30 @@ impl TimelapseItem {
     }
 }
 
-/// What the map needs to know of EU4 to draw it
-#[derive(Debug, Clone, Copy, serde::Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct Eu4MapSettings {
-    pub width: u32,
-    pub height: u32,
-    pub zooms: Eu4MapZooms,
-}
-
-#[derive(Debug, Clone, Copy, serde::Serialize, Tsify)]
-#[serde(rename_all = "camelCase")]
-pub struct Eu4MapZooms {
-    pub borders: f32,
-    pub jump_below: f32,
-    pub jump: f32,
-}
+/// The map's data of each location, in the parts that the map takes
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct PaintedProvinces(LocationArrays);
 
 #[wasm_bindgen]
-pub fn map_settings() -> Result<Ts<Eu4MapSettings>, JsError> {
-    into_ts(Eu4MapSettings {
-        width: 5632,
-        height: 2048,
-        // Provinces are larger on the map than EU5's locations, and the map
-        // is a third of the size.
-        zooms: Eu4MapZooms {
-            borders: 0.8,
-            jump_below: 1.0,
-            jump: 2.0,
-        },
-    })
+impl PaintedProvinces {
+    /// Everything, for a map that has no locations yet
+    pub fn locations(&self) -> Vec<u32> {
+        self.0.as_data().to_vec()
+    }
+
+    pub fn colors(&self) -> Vec<u32> {
+        self.0.color_data().to_vec()
+    }
+
+    pub fn flags(&self) -> Vec<u32> {
+        self.0
+            .buffers()
+            .state_flags()
+            .iter()
+            .map(|x| x.bits())
+            .collect()
+    }
 }
 
 /// The release whose assets show a save, by its directory in

@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { MapViewport } from "@pdx.tools/timelapse";
 import { TimelapseExport as TimelapseExportPanel } from "@/features/timeline/TimelapseExport";
 import type { TimelineController } from "@/features/timeline/controller";
-import { EU4_WORLD } from "../../map/eu4Map";
+import { EU4_WORLD } from "../../map/world";
 import { useEu4Actions, useEu4Map, useEu4Timelapse, useSaveFilenameWith } from "../../store";
 import type { WorldSilhouette } from "@/features/timeline/worldSilhouette";
 

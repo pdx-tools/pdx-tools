@@ -4,6 +4,7 @@ import type { CanvasPoint, MapEndpoint } from "@/features/map/map-module";
 import type { LogLevel } from "@/lib/isDeveloper";
 import type { LandGroups, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import type { MapBorders } from "@/wasm/wasm_eu4";
+import { EU4_WORLD } from "../map/world";
 import { wasm } from "./common";
 import type { MapColors } from "./module";
 
@@ -20,7 +21,7 @@ let map: { endpoint: Remote<MapEndpoint>; hasLocations: boolean } | null = null;
 let events: MapEvents | null = null;
 
 /** What the map shows, painted again when a part of it changes */
-const shown: { colors: Required<MapColors> | null; borders: MapBorders; lit: Uint16Array } = {
+const shown: { colors: MapColors | null; borders: MapBorders; lit: Uint16Array } = {
   colors: null,
   borders: { province: true, country: true, mapMode: false },
   lit: new Uint16Array(),
@@ -30,6 +31,7 @@ const shown: { colors: Required<MapColors> | null; borders: MapBorders; lit: Uin
 export async function initialize(port: MessagePort, _level: LogLevel) {
   const endpoint = wrap<MapEndpoint>(port);
   map = { endpoint, hasLocations: false };
+  shown.colors = null;
   void endpoint.onLocationHoverUpdate(
     proxy((event) => events?.hover(event.kind === "update" ? event.locationIdx || null : null)),
   );
@@ -39,7 +41,7 @@ export async function initialize(port: MessagePort, _level: LogLevel) {
     ),
   );
   await wasm.initializeModule();
-  void endpoint.describeWorld(wasm.module.map_settings());
+  void endpoint.describeWorld(EU4_WORLD);
 }
 
 /** Send the map's events to the page of a save, which starts with no province outlined. */
@@ -52,27 +54,26 @@ export function eu4OnMapEvents(next: MapEvents) {
 async function paint() {
   if (map === null || shown.colors === null) return;
   const { primary, secondary, country } = shown.colors;
-  const arrays = wasm.save.paint_provinces(primary, secondary, country, shown.borders, shown.lit);
+  const painted = wasm.save.paint_provinces(primary, secondary, country, shown.borders, shown.lit);
   // The colors are of a save of another patch, whose page is still up while the next one opens.
-  if (!arrays) return;
+  if (!painted) return;
   if (!map.hasLocations) {
     map.hasLocations = true;
+    const locations = painted.locations();
+    painted.free();
     const groupingTable = new Uint32Array();
     await map.endpoint.syncSave(
-      transfer({ locations: arrays, groupingTable }, [arrays.buffer, groupingTable.buffer]),
+      transfer({ locations, groupingTable }, [locations.buffer, groupingTable.buffer]),
     );
     return;
   }
-  // The primary, border and secondary colors, then the flags
-  const count = arrays.length / 5;
-  const colors = arrays.slice(0, count * 3);
-  const flags = arrays.slice(count * 3, count * 4);
+  const [colors, flags] = [painted.colors(), painted.flags()];
+  painted.free();
   await map.endpoint.syncMapData(transfer({ colors, flags }, [colors.buffer, flags.buffer]));
 }
 
-/** Without country colors, the map keeps the ones before. */
-export function eu4PaintMap({ primary, secondary, country }: MapColors) {
-  shown.colors = { primary, secondary, country: country ?? shown.colors?.country ?? primary };
+export function eu4PaintMap(colors: MapColors) {
+  shown.colors = colors;
   return paint();
 }
 

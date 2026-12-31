@@ -126,7 +126,7 @@ async function mapStore() {
   const painted: unknown[] = [];
   const map = {
     setBorders: () => {},
-    updateProvinceColors: (primary: unknown) => painted.push(primary),
+    updateProvinceColors: (colors: { primary: unknown }) => painted.push(colors.primary),
   } as unknown as Init["map"];
   const store = await createEu4Store({ store: null, save, map, settings: {} as Init["settings"] });
   worker.eu4MapColors.mockClear();

@@ -26,6 +26,21 @@ test("a second save replaces the first, and its timeline steps", async ({ page }
   await expect(saveDate).toHaveAttribute("aria-valuenow", String(Number(before) - 1));
 });
 
+test("a press on the map opens the province there, and the map takes the keys back", async ({
+  page,
+}) => {
+  // The map opens on the capital of the player.
+  await openSave(page, "eu4", "ita1.eu4");
+  await expect(campaignDate(page)).toBeVisible();
+  const map = page.locator("canvas").first();
+  await map.click();
+  const sheet = page.getByRole("dialog", { name: "118: Roma" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button").first().click();
+  await expect(sheet).toBeHidden();
+  await expect(map).toBeFocused();
+});
+
 test("upload a save, share it, and delete it", async ({ page, visitor }) => {
   await logIn(page);
   await openSave(page, "eu4", "ita1.eu4");

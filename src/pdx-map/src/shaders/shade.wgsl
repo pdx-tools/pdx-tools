@@ -455,7 +455,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // the value.
     var rgb = select(fill_rgb, unpack_color(primary_color), owner_line);
     if (is_dimmed) {
-        rgb = oklab_to_srgb(dim_lab(srgb_to_oklab(rgb), is_water));
+        rgb = oklab_to_srgb(dim_lab(srgb_to_oklab(rgb), is_sea_or_lake));
     }
     if (is_highlighted && !owner_line) {
         rgb = highlight(rgb);

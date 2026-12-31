@@ -57,19 +57,14 @@ impl Eu4Workspace<'_> {
     }
 
     fn matching_tags_with(&self, filter: &TagFilter, ai: AiTagsState) -> HashSet<CountryTag> {
+        let provinces = self.query.save().game.provinces.values();
+        let owners: HashSet<_> = provinces.filter_map(|x| x.owner.as_ref()).collect();
         let existing_tags: HashSet<_> = self
             .province_owners
             .initial
             .iter()
             .chain(self.province_owners.changes.iter().map(|x| &x.to))
-            .chain(
-                self.query
-                    .save()
-                    .game
-                    .provinces
-                    .values()
-                    .filter_map(|x| x.owner.as_ref()),
-            )
+            .chain(owners.iter().copied())
             .collect();
 
         let mut tags: HashSet<CountryTag> = filter.include.iter().copied().collect();
@@ -84,8 +79,9 @@ impl Eu4Workspace<'_> {
             } else {
                 match (ai, country) {
                     (AiTagsState::All, _) => true,
-                    (AiTagsState::Dead, x) if x.num_of_cities == 0 => true,
-                    (AiTagsState::Alive, x) if x.num_of_cities != 0 => true,
+                    // A country of colonies, or a tribe on the first day, has no cities
+                    (AiTagsState::Dead, _) => !owners.contains(tag),
+                    (AiTagsState::Alive, _) => owners.contains(tag),
                     (AiTagsState::Great, x) if x.is_great_power && x.raw_development > 100.0 => {
                         true
                     }

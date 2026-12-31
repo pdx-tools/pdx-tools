@@ -8,7 +8,11 @@ use eu4save::{CountryTag, Eu4Date, ProvinceId, models::Province};
 use pdx_map::LocationFlags;
 use std::collections::HashMap;
 
+// The alpha of a color says what the land is to the map: see `province_paint`.
 pub(crate) const WASTELAND: [u8; 4] = [61, 61, 61, 0];
+
+/// Land that no country owns
+pub(crate) const UNOWNED: [u8; 4] = [94, 94, 94, 128];
 
 /// Land with an owner whose color the map mode does not know
 const UNKNOWN: [u8; 4] = [106, 108, 128, 255];
@@ -303,6 +307,10 @@ impl Eu4Workspace<'_> {
         }
     }
 
+    /// The colors of a map mode, with RGBA for each province in color index
+    /// order: the primary, the secondary and then the country colors. The
+    /// political mode has no third part, as its primary colors are those of
+    /// the countries.
     pub fn map_colors(&self, payload: &MapPayload) -> Vec<u8> {
         if matches!(
             payload.kind,
@@ -387,8 +395,8 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
@@ -428,8 +436,8 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
@@ -471,8 +479,8 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
@@ -540,8 +548,8 @@ impl Eu4Workspace<'_> {
                     } else if let Some(prov) = self.game.get_province(&id)
                         && prov.is_habitable()
                     {
-                        primary_color.copy_from_slice(&[94, 94, 94, 128]);
-                        secondary_color.copy_from_slice(&[94, 94, 94, 128]);
+                        primary_color.copy_from_slice(&UNOWNED);
+                        secondary_color.copy_from_slice(&UNOWNED);
                     }
                 }
             }
@@ -554,6 +562,28 @@ impl Eu4Workspace<'_> {
             let alpha = usize::from(color_index[usize::from(id.as_u16())]) * 4 + 3;
             primary[alpha] = DIMMED_ALPHA;
             secondary[alpha] = DIMMED_ALPHA;
+        }
+
+        if !matches!(payload.kind, MapPayloadKind::Political) {
+            result.resize(result_len * 3, 0);
+            let country = &mut result[result_len * 2..];
+            for &(&id, prov, _) in &provs {
+                let is_habitable = || {
+                    self.game
+                        .get_province(&id)
+                        .is_some_and(|x| x.is_habitable())
+                };
+                let color = match prov.owner.as_ref() {
+                    Some(owner) => self.query.country(owner).map_or(UNKNOWN, |x| {
+                        let c = &x.colors.map_color;
+                        [c[0], c[1], c[2], 255]
+                    }),
+                    None if is_habitable() => UNOWNED,
+                    None => WASTELAND,
+                };
+                let offset = usize::from(color_index[usize::from(id.as_u16())]) * 4;
+                country[offset..offset + 4].copy_from_slice(&color);
+            }
         }
 
         result

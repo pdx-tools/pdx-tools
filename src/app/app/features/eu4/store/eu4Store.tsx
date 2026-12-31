@@ -13,7 +13,7 @@ import type {
   CountryTag,
 } from "../types/models";
 import { getEu4Worker } from "../worker/getEu4Worker";
-import type { EnhancedMeta, MapTimelapseItem } from "../worker/module";
+import type { EnhancedMeta, MapColors, MapTimelapseItem } from "../worker/module";
 import type { TimelineData, TimelineKind } from "@/wasm/wasm_eu4";
 import { emitEvent } from "@/lib/events";
 import {
@@ -71,7 +71,6 @@ type Eu4StateProps = {
     /** The file or upload that the save was read from. */
     input: Eu4SaveInput;
     fileVersion: FileVersion | null;
-    initialPoliticalMapColors: Uint8Array;
   };
   map: Eu4Map;
 };
@@ -176,7 +175,7 @@ export type Eu4State = Eu4StateProps & {
     adjustCountryDevelopmentCost: (tag: CountryTag, value: number | undefined) => void;
     adjustProvinceDevelopmentCost: (provinceId: number, value: number | undefined) => void;
     setExpandInfrastructureCost: (tag: CountryTag, value: number | undefined) => void;
-    updateProvinceColors: (options?: { countryColors?: Uint8Array }) => Promise<void>;
+    updateProvinceColors: () => Promise<void>;
     /** Resolves once the map has the frame. */
     updateMap: (frame: MapTimelapseItem) => Promise<void>;
     updateTagFilter: (matcher: Partial<CountryMatcher>) => Promise<void>;
@@ -312,27 +311,22 @@ export const createEu4Store = async ({
     const { getState: get, setState: set } = store;
     if (get().locked) return;
     if (dateEnabledMapMode(mode)) await ensureTimeline(timelineKindForMode(mode));
-    const countryColors =
-      !dateEnabledMapMode(mode) && dateEnabledMapMode(get().mapMode)
-        ? get().save.initialPoliticalMapColors
-        : undefined;
     // A mode without a date hides the timeline, so it can't play unseen
     if (!dateEnabledMapMode(mode)) get().actions.pauseTimeline();
     set({ mapMode: mode, modeBeforeDay: null });
     emitEvent({ kind: "Map mode switch", mode });
-    await get().actions.updateProvinceColors({ countryColors });
+    await get().actions.updateProvinceColors();
   };
 
-  const paintMap = (
-    days: number,
-    primary: Uint8Array,
-    secondary: Uint8Array,
-    country: Uint8Array | undefined,
-  ): Promise<void> => {
+  const paintMap = (days: number, { primary, secondary, country }: MapColors): Promise<void> => {
     const { map, mapLand, showSecondaryColor } = store.getState();
     const land = (film ?? mapLand)?.land?.paint(days, primary);
     const stripes = showSecondaryColor ? secondary : primary;
-    return map.updateProvinceColors(land ?? primary, land ?? stripes, { country });
+    return map.updateProvinceColors({
+      primary: land ?? primary,
+      secondary: land ?? stripes,
+      country,
+    });
   };
 
   /**
@@ -689,7 +683,7 @@ export const createEu4Store = async ({
         set({ countryFilter: newFilter });
         await get().actions.updateProvinceColors();
       },
-      updateProvinceColors: async (options?: { countryColors?: Uint8Array }) => {
+      updateProvinceColors: async () => {
         // A mode with a date shows the day asked for, which the map may not have reached
         const total = selectTotalDays(get());
         const { requestedDay, mapDayOffset } = get();
@@ -702,12 +696,11 @@ export const createEu4Store = async ({
         }
         const payload = selectMapPayload(get());
         const colors = await getEu4Worker().eu4MapColors(payload);
-        const country = options?.countryColors ?? colors.country;
-        await paintMap(selectDate(get()).days, colors.primary, colors.secondary, country);
+        await paintMap(selectDate(get()).days, colors);
       },
       updateMap: (frame: MapTimelapseItem) => {
         set({ mapDayOffset: frame.days });
-        return paintMap(frame.days, frame.primary, frame.secondary, frame.country);
+        return paintMap(frame.days, frame);
       },
       async updateSave({ meta, achievements, countries, fileVersion, input }) {
         const previous = get().save.input;
@@ -756,9 +749,7 @@ export const createEu4Store = async ({
 
   const state = store.getState();
   syncMapSettings(state);
-  // Most modes have no countries in their colors, and the map keeps those of the last save.
-  const countryColors = save.initialPoliticalMapColors;
-  await state.actions.updateProvinceColors({ countryColors });
+  await state.actions.updateProvinceColors();
   return store;
 };
 

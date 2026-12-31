@@ -784,21 +784,23 @@ fn filter_dims_what_it_leaves_out_and_borders_take_the_fill() {
 }
 
 #[test]
-fn dimmed_sea_stays_below_dimmed_land() {
-    // The yellow strip is a bright sea, as a market can paint it
-    let mut flags = [LocationFlags::DIMMED; LOCATIONS];
-    flags[3] = LocationFlags::DIMMED.union(LocationFlags::WATER);
-    let arrays = location_arrays(flags);
-    let frame = {
-        let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
-        renderer.set_interaction_mask(LocationFlags::INTERACTION);
-        let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
-        capture(&mut renderer, full_world().as_f32(), surface)
-    };
+fn dimmed_water_stays_below_dimmed_land() {
+    // The yellow strip is bright water, as a market can paint it
+    for water in [LocationFlags::WATER, LocationFlags::LAKE] {
+        let mut flags = [LocationFlags::DIMMED; LOCATIONS];
+        flags[3] = LocationFlags::DIMMED.union(water);
+        let arrays = location_arrays(flags);
+        let frame = {
+            let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
+            renderer.set_interaction_mask(LocationFlags::INTERACTION);
+            let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
+            capture(&mut renderer, full_world().as_f32(), surface)
+        };
 
-    let [land, ..] = to_oklab(frame.px(20, 15));
-    let [sea, ..] = to_oklab(frame.px(63, 15));
-    assert!(sea < land, "sea L {sea} is not below land L {land}");
+        let [land, ..] = to_oklab(frame.px(20, 15));
+        let [at, ..] = to_oklab(frame.px(63, 15));
+        assert!(at < land, "{water:?} L {at} is not below land L {land}");
+    }
 }
 
 /// The world tiles and the location data are textures 4096 texels wide, so

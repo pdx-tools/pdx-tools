@@ -5,14 +5,11 @@ use pdx_map::{GpuColor, GpuLocationIdx, LocationArrays, LocationFlags, LocationI
 use serde::Deserialize;
 
 use crate::{
-    map::{DIMMED_ALPHA, WASTELAND},
+    map::{DIMMED_ALPHA, UNOWNED, WASTELAND},
     workspace::Eu4Workspace,
 };
 
 type Rgba = [u8; 4];
-
-/// The map modes give land that no country owns this alpha.
-const UNOWNED_ALPHA: u8 = 128;
 
 /// The borders to draw
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -41,7 +38,7 @@ fn gpu_color(color: Rgba) -> GpuColor {
     let [r, g, b, alpha] = color;
     match alpha {
         _ if alpha == WASTELAND[3] => GpuColor::IMPASSABLE,
-        UNOWNED_ALPHA => GpuColor::UNOWNED,
+        _ if alpha == UNOWNED[3] => GpuColor::UNOWNED,
         _ => GpuColor::from_rgb(r, g, b),
     }
 }
@@ -86,8 +83,7 @@ fn paint(
         }
 
         // The edge between owned and unowned land is a country border.
-        let unowned =
-            primary[3] == UNOWNED_ALPHA || (borders.country && country[3] == UNOWNED_ALPHA);
+        let unowned = primary[3] == UNOWNED[3] || (borders.country && country[3] == UNOWNED[3]);
         if kind == LocationFlags::empty() && unowned {
             flags.set(LocationFlags::UNOWNED);
         }
@@ -152,7 +148,6 @@ mod tests {
     const RED: Rgba = [200, 0, 0, 255];
     const BLUE: Rgba = [0, 0, 200, 255];
     const GOLD: Rgba = [200, 200, 0, 255];
-    const UNOWNED: Rgba = [94, 94, 94, UNOWNED_ALPHA];
     const LAND: LocationFlags = LocationFlags::empty();
 
     /// Paint provinces of a kind, primary, secondary and country color.

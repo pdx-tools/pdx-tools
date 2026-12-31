@@ -1,4 +1,3 @@
-import { transfer } from "comlink";
 import { reduceToTableExpenseLedger, reduceToTableLedger } from "../utils/budget";
 import type {
   CountryCulture,
@@ -18,6 +17,8 @@ import type { MapPayload, QuickTipPayload } from "../types/map";
 import { workLedgerData } from "../utils/ledger";
 import { expandLosses } from "../utils/losses";
 import { wasm } from "./common";
+import { splitMapColors } from "./timeline";
+import type { MapColors } from "./timeline";
 import type { ActiveWarParticipant, CountryStat, Wars } from "@/wasm/wasm_eu4";
 import { timeSync } from "@/lib/timeit";
 import { createBudget } from "../features/country-details/budget";
@@ -32,35 +33,8 @@ export function eu4GetProvinceIdToColorIndex() {
   return wasm.save.province_id_to_color_index();
 }
 
-export type MapColors = {
-  primary: Uint8Array<ArrayBuffer>;
-  secondary: Uint8Array<ArrayBuffer>;
-  country?: Uint8Array<ArrayBuffer>;
-};
-
 export function eu4MapColors(payload: MapPayload): MapColors {
-  // Wasm-bindgen does not return SharedArrayBuffers so this cast is safe
-  const arr = wasm.save.map_colors(payload) as Uint8Array<ArrayBuffer>;
-  if (payload.kind == "political") {
-    const primary = arr.subarray(0, arr.length / 2);
-    const secondary = arr.subarray(arr.length / 2);
-    const country = primary;
-    return transfer({ primary, secondary, country }, [arr.buffer]);
-  } else if (payload.kind == "battles") {
-    const primary = arr.subarray(0, arr.length / 3);
-    const secondary = arr.subarray(arr.length / 3, (arr.length * 2) / 3);
-    const country = arr.subarray((arr.length * 2) / 3);
-    return transfer({ primary, secondary, country }, [arr.buffer]);
-  } else if (payload.date != null && payload.kind == "religion") {
-    const primary = arr.subarray(0, arr.length / 3);
-    const secondary = arr.subarray(arr.length / 3, (arr.length * 2) / 3);
-    const country = arr.subarray((arr.length * 2) / 3);
-    return transfer({ primary, secondary, country }, [arr.buffer]);
-  } else {
-    const primary = arr.subarray(0, arr.length / 2);
-    const secondary = arr.subarray(arr.length / 2);
-    return transfer({ primary, secondary }, [arr.buffer]);
-  }
+  return splitMapColors(wasm.save.map_colors(payload), payload.kind === "political" ? 2 : 3);
 }
 
 export function eu4GetCountries(): EnhancedCountryInfo[] {

@@ -4951,6 +4951,7 @@ dependencies = [
  "eu4game",
  "eu4save",
  "js-sys",
+ "pdx-map",
  "pdx-zstd",
  "serde",
  "serde-wasm-bindgen",

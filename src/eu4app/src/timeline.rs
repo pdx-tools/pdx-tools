@@ -1,5 +1,5 @@
 use crate::{
-    map::WASTELAND,
+    map::{UNOWNED, WASTELAND},
     models::{MapPayloadKind, TimelineKind},
     workspace::Eu4Workspace,
 };
@@ -299,7 +299,7 @@ impl OwnerTimelapse {
         let mut country_colors: HashMap<CountryTag, [u8; 4]> = (save.game.countries.iter())
             .map(|(tag, country)| (*tag, rgba(&country.colors.map_color)))
             .collect();
-        country_colors.insert(CountryTag::NONE, [94, 94, 94, 128]);
+        country_colors.insert(CountryTag::NONE, UNOWNED);
         let color_events = color_changes(save);
 
         let control = ProvinceControl::new(
@@ -411,10 +411,7 @@ impl PoliticalTimelapse {
 
                 let tag = owner.current(&resolver);
 
-                self.owners
-                    .country_colors
-                    .get(&tag)
-                    .unwrap_or(&[94, 94, 94, 128])
+                self.owners.country_colors.get(&tag).unwrap_or(&UNOWNED)
             };
 
             let secondary_color = 'color: {
@@ -428,10 +425,7 @@ impl PoliticalTimelapse {
 
                 let tag = controller.current(&resolver);
 
-                self.owners
-                    .country_colors
-                    .get(&tag)
-                    .unwrap_or(&[94, 94, 94, 128])
+                self.owners.country_colors.get(&tag).unwrap_or(&UNOWNED)
             };
 
             let ind = ws.color_index[prov_ind];
@@ -708,7 +702,7 @@ impl ReligionTimelapse {
                 };
 
                 if owner.is_none() {
-                    break 'color (&[94, 94, 94, 128], &[94, 94, 94, 128]);
+                    break 'color (&UNOWNED, &UNOWNED);
                 }
 
                 let tag = resolver
@@ -720,13 +714,9 @@ impl ReligionTimelapse {
                     .country_religions
                     .get(&tag)
                     .and_then(|religion| self.religion_colors.get(religion))
-                    .unwrap_or(&[94, 94, 94, 128]);
+                    .unwrap_or(&UNOWNED);
 
-                let country_color = self
-                    .owners
-                    .country_colors
-                    .get(&tag)
-                    .unwrap_or(&[94, 94, 94, 128]);
+                let country_color = self.owners.country_colors.get(&tag).unwrap_or(&UNOWNED);
                 (owner_religion_color, country_color)
             };
 
@@ -734,7 +724,7 @@ impl ReligionTimelapse {
                 // If the owner doesn't have a religion color then also mark the
                 // province as not having a religion color. This is so we don't
                 // clutter the map by showing colors for unowned provinces.
-                if primary_color == &[94, 94, 94, 128] {
+                if primary_color == &UNOWNED {
                     break 'color primary_color;
                 }
 
@@ -746,9 +736,7 @@ impl ReligionTimelapse {
                     break 'color &WASTELAND;
                 };
 
-                self.religion_colors
-                    .get(religion)
-                    .unwrap_or(&[94, 94, 94, 128])
+                self.religion_colors.get(religion).unwrap_or(&UNOWNED)
             };
 
             let ind = ws.color_index[prov_ind];
@@ -936,11 +924,7 @@ impl BattleTimelapse {
                     255,
                 ];
 
-                let country_color = self
-                    .owners
-                    .country_colors
-                    .get(&tag)
-                    .unwrap_or(&[94, 94, 94, 128]);
+                let country_color = self.owners.country_colors.get(&tag).unwrap_or(&UNOWNED);
                 (battle_color, country_color)
             };
 

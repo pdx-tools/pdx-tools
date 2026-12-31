@@ -124,12 +124,11 @@ PDX Tools should strive to be compatible with a large portion of major browsers,
 
 - PDX Tools is only possible due to the [ubiquity](https://caniuse.com/wasm) of WebAssembly support.
 - Secondary features, like the file watching via the [File System Access API](https://caniuse.com/native-filesystem-api) are fine to be limited to only browsers that support the feature.
-- An exception, PDX Tool's WebGL2 map predated the implementation in Safari, but user data showed that Safari usage to be in the low single digits and was determined to be a fine trade-off for this keystone feature.
+- The maps draw with WebGPU, or with [WebGL2](https://caniuse.com/webgl2) in browsers without it.
 
 PDX Tools is geared towards desktop users with a dedicated GPU, however mobile users and integrated GPU users should still be able to use PDX Tools, so they don't need to wait until they are at a more powerful computer to derive value.
 
 - The native texture size in PDX Tools is 5632px wide, but lower end GPUs may only have a max texture size of 4096, so the textures are split into two 2816px images and stitched together at runtime.
-- The width of the default float point precision (`mediump`) is often 32 bits on dedicated GPUs but 16 bits elsewhere. Instead of annotating with high precision (`highp`) and suffering performance consequences, meticulous device testing teased out exactly where high precision was necessary.
 
 #### Fault-tolerant
 

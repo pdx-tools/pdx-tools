@@ -8,7 +8,7 @@ import type { Dispatch } from "react";
 import { releaseUrls } from "../features/map/resources";
 import { Eu4Map, Eu4MapHost } from "../map/eu4Map";
 import { getEu4Worker } from "../worker/getEu4Worker";
-import { initialEu4CountryFilter, createEu4Store, isShownInput, loadSettings } from "./eu4Store";
+import { createEu4Store, isShownInput, loadSettings } from "./eu4Store";
 import type { Eu4Store } from "./eu4Store";
 import { pdxAbortController } from "@/lib/abortController";
 import { captureException } from "@/lib/captureException";
@@ -182,19 +182,7 @@ async function loadEu4Save(
     progress: 3,
   });
 
-  const { primary: initialPoliticalMapColors } = await run({
-    fn: () =>
-      worker.eu4MapColors({
-        date: undefined,
-        kind: "political",
-        paintSubjectInOverlordHue: false,
-        tagFilter: initialEu4CountryFilter,
-      }),
-    name: "calculate political map",
-    progress: 4,
-  });
-
-  const engine = await run({ fn: loadMap, name: "map loaded", progress: 20 });
+  const engine = await run({ fn: loadMap, name: "map loaded", progress: 24 });
   const map = new Eu4Map(host.courier, engine);
 
   const carry = campaignTransitions.takeView("eu4", meta.playthroughId);
@@ -208,7 +196,6 @@ async function loadEu4Save(
     meta,
     achievements,
     countries,
-    initialPoliticalMapColors,
     defaultSelectedCountry: defaultSelectedTag,
     saveInfo,
     input: save,

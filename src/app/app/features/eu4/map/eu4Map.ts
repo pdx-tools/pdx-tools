@@ -12,9 +12,6 @@ import type { MapEvents } from "../worker/map";
 import type { MapColors } from "../worker/module";
 import { getEu4Worker } from "../worker/getEu4Worker";
 
-/** The size of the world, in map pixels */
-export const EU4_WORLD = { width: 5632, height: 2048 };
-
 /** EU4's page has one look, so its map does not follow the site's color scheme. The paper is slate-900. */
 const THEME: MapTheme = { paper: 0x0f172a, sea: 0x455e77, ink: 0xffffff };
 
@@ -132,12 +129,7 @@ export class Eu4Map {
   }
 
   /** Resolves once the map has the colors, so that the next frame of a film shows them. */
-  updateProvinceColors(
-    primary: Uint8Array,
-    secondary: Uint8Array,
-    options?: { country?: Uint8Array },
-  ): Promise<void> {
-    const colors = { primary, secondary, country: options?.country } as MapColors;
+  updateProvinceColors(colors: MapColors): Promise<void> {
     return getEu4Worker().eu4PaintMap(colors);
   }
 
