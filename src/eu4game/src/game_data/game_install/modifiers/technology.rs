@@ -3,9 +3,9 @@
 
 use super::sources::{named, scalar};
 use super::{INCOMPLETE, parse, read_dir};
-use crate::game_data::game_install::GameFileSource;
 use anyhow::Context as _;
 use jomini::text::syntax::Block;
+use pdx_game_data::install::GameFileSource;
 
 /// A technology group, like `western`
 pub struct Group {

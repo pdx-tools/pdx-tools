@@ -268,6 +268,16 @@ jobs:
           restore-keys: save-fixtures-v1-eu5-
           enableCrossOsArchive: true
 
+      - name: Restore HOI4 save fixtures
+        id: hoi4-fixtures
+        if: matrix.with_tokens
+        uses: actions/cache/restore@v6
+        with:
+          path: assets/saves/hoi4
+          key: save-fixtures-v1-hoi4-${{ hashFiles('src/hoi4app/tests/it/fixtures.txt') }}
+          restore-keys: save-fixtures-v1-hoi4-
+          enableCrossOsArchive: true
+
       - uses: actions/checkout@v7
         name: Clone tokens
         if: matrix.with_tokens
@@ -398,7 +408,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.with_tokens
         shell: bash
         run: |
-          for fixture in "eu4 src/eu4game/tests/it/fixtures.txt" "eu5 src/eu5app/tests/it/fixtures.txt"; do
+          for fixture in "eu4 src/eu4game/tests/it/fixtures.txt" "eu5 src/eu5app/tests/it/fixtures.txt" "hoi4 src/hoi4app/tests/it/fixtures.txt"; do
             game=${fixture%% *}
             file=${fixture#* }
             actual=$(mktemp)
@@ -430,6 +440,16 @@ jobs:
         with:
           path: assets/saves/eu5
           key: save-fixtures-v1-eu5-${{ hashFiles('src/eu5app/tests/it/fixtures.txt') }}
+          enableCrossOsArchive: true
+
+      - name: Save HOI4 save fixtures
+        if: |
+          github.event_name != 'pull_request_target' && matrix.os == 'ubuntu-latest' &&
+          matrix.suite == 'rust-tests' && steps.hoi4-fixtures.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: assets/saves/hoi4
+          key: save-fixtures-v1-hoi4-${{ hashFiles('src/hoi4app/tests/it/fixtures.txt') }}
           enableCrossOsArchive: true
 
       # The one saver. The key is the manifest hash, so a new entry is

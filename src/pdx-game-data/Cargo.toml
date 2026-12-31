@@ -1,0 +1,21 @@
+[package]
+name = "pdx-game-data"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# Parse the files of an installation, for the asset compiler
+game-install = ["dep:anyhow", "dep:jomini", "dep:serde"]
+
+[dependencies]
+anyhow = { workspace = true, optional = true }
+bitcode = { workspace = true }
+jomini = { workspace = true, features = ["syntax"], optional = true }
+pdx-map = { workspace = true, default-features = false }
+pdx-zstd = { workspace = true }
+rawzip = { workspace = true }
+serde = { workspace = true, features = ["derive"], optional = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

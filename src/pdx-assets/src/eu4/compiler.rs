@@ -1,8 +1,8 @@
 use crate::FileProvider;
-use crate::asset_compilers::{CompileMode, load_images};
+use crate::asset_compilers::{CompileMode, GameFiles, load_images};
 use crate::eu4::achievements;
 use anyhow::Context;
-use eu4game::game_data::game_install::{GameFileSource, RawGameData, sprites};
+use eu4game::game_data::game_install::{RawGameData, sprites};
 use eu4save::ProvinceId;
 use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
@@ -16,22 +16,6 @@ use std::path::Path;
 // bytes than fidelity across both continuous-tone and transparent atlases.
 const MONTAGE_WEBP_QUALITY: u8 = 88;
 
-struct FileProviderAdapter<'a, P: ?Sized>(&'a P);
-
-impl<P: FileProvider + ?Sized> GameFileSource for FileProviderAdapter<'_, P> {
-    fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
-        self.0.read_file(path)
-    }
-
-    fn file_exists(&self, path: &str) -> bool {
-        self.0.file_exists(path)
-    }
-
-    fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>> {
-        self.0.walk_directory(path, ends_with)
-    }
-}
-
 pub fn parse_game_assets<P, I>(
     fs: &P,
     imaging: &I,
@@ -43,7 +27,7 @@ where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    let raw = RawGameData::from_source(&FileProviderAdapter(fs), minor)?;
+    let raw = RawGameData::from_source(&GameFiles(fs), minor)?;
 
     translate_ui_images(fs, imaging, &raw, out_dir, mode)?;
     translate_map(fs, imaging, out_dir, mode)?;

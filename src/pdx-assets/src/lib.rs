@@ -8,6 +8,7 @@ pub mod eu4;
 pub mod eu5;
 mod file_provider;
 mod file_tracker;
+mod hoi4;
 pub mod http;
 pub mod images;
 pub mod launcher;
@@ -43,7 +44,7 @@ impl Game {
         Game::Vic3,
     ];
 
-    pub const WITH_ASSET_PIPELINE: [Game; 2] = [Game::Eu4, Game::Eu5];
+    pub const WITH_ASSET_PIPELINE: [Game; 3] = [Game::Eu4, Game::Eu5, Game::Hoi4];
 
     pub fn steam_app_id(self) -> u32 {
         match self {
@@ -115,9 +116,12 @@ impl Game {
         }
 
         // Asset bundles hold game data only, so the executable is absent and a
-        // known data file identifies the game.
+        // known data file identifies the game. HOI4 has the country tags of
+        // EU4 as well.
         if provider.file_exists("game/in_game/map_data/named_locations/00_default.txt") {
             Ok(Game::Eu5)
+        } else if provider.file_exists("common/countries/colors.txt") {
+            Ok(Game::Hoi4)
         } else if provider.file_exists("common/country_tags/00_countries.txt") {
             Ok(Game::Eu4)
         } else {
@@ -218,6 +222,14 @@ mod tests {
         assert_eq!(
             detect_dir(&["common/country_tags/00_countries.txt"]).unwrap(),
             Game::Eu4
+        );
+        assert_eq!(
+            detect_dir(&[
+                "common/country_tags/00_countries.txt",
+                "common/countries/colors.txt"
+            ])
+            .unwrap(),
+            Game::Hoi4
         );
     }
 

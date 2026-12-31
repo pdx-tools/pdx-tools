@@ -1,0 +1,31 @@
+[package]
+name = "hoi4app"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# Compile the files of an installation, for the asset compiler
+game-install = ["dep:anyhow", "dep:rawbmp", "pdx-game-data/game-install"]
+tsify = ["dep:tsify", "dep:wasm-bindgen"]
+
+[dependencies]
+anyhow = { workspace = true, optional = true }
+bitcode = { workspace = true }
+hoi4save = { workspace = true }
+jomini = { workspace = true }
+pdx-game-data = { workspace = true }
+pdx-map = { workspace = true, default-features = false, features = ["bundle"] }
+rawbmp = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"] }
+tsify = { workspace = true, optional = true }
+wasm-bindgen = { workspace = true, optional = true }
+
+[dev-dependencies]
+pdx-fixtures = { workspace = true }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

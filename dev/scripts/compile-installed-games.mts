@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// Compile the installed EU4 and EU5 games before the dev server starts. The
-// games are optional, so no result here stops the server.
+// Compile the installed games that pdx-assets supports before the dev server
+// starts. The games are optional, so no result here stops the server.
 
 import { spawnSync } from "child_process";
 import { resolve } from "path";
@@ -25,7 +25,7 @@ if (installed.status !== 0) {
 
 const games = installed.stdout.split(/\r?\n/).filter((path) => path !== "");
 if (games.length === 0) {
-  console.log("No EU4 or EU5 installation found. Only the pages for those saves need one");
+  console.log("No EU4, EU5, or HOI4 installation found. Only the pages for those saves need one");
 }
 
 // The wasm-dev profile compiles the same assets as the release profile, but

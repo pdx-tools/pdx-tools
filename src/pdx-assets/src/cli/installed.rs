@@ -3,7 +3,8 @@ use anyhow::Result;
 use clap::Args;
 use std::process::ExitCode;
 
-/// Print the directories of the EU4 and EU5 installations, one per line
+/// Print the installation directories of the games that `compile` supports, one
+/// per line
 ///
 /// Looks in PDX_GAMES_DIR if it is set, otherwise in the Steam libraries. The
 /// list is empty if there are no installations.

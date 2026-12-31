@@ -78,6 +78,15 @@
           "sha256": "28f3ab873168eda7792ab6a58ce5d2efbaf6d9272c1ae4de82a7563f953bd0da"
         }
       ]
+    },
+    "hoi4": {
+      "releases": [
+        {
+          "branch": "public",
+          "game_version": "1.20.2",
+          "sha256": "b9ee242998157cf9730d724e0114cc1e04bea7eb5542f88ffda70cb23f5c3410"
+        }
+      ]
     }
   }
 }
