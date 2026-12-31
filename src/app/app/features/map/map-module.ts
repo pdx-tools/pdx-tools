@@ -508,7 +508,7 @@ export const createMapEngine = async (
     releasePointer();
   };
 
-  const applyTouch = (gesture: TouchGesture | null, modifiers = 0) => {
+  const applyTouch = (gesture: TouchGesture | null, modifiers: number) => {
     if (gesture === null) return;
     const { x, y } = gesture.at;
     switch (gesture.kind) {
@@ -541,7 +541,7 @@ export const createMapEngine = async (
         if (event.pointerKind === SharedCanvasPointerKind.Touch) {
           // Fingers show no hover, and take the map from a mouse or a pen.
           if (action === SharedCanvasEventAction.Down) releasePointer();
-          applyTouch(touches.handle(event, performance.now()), modifiers);
+          applyTouch(touches.handle(event), modifiers);
           break;
         }
         if (action === SharedCanvasEventAction.Move) {
@@ -777,7 +777,6 @@ export const createMapEngine = async (
     if (paused) {
       return;
     }
-    applyTouch(touches.held(performance.now()));
     if (boxDrag !== null && boxDragDirty) {
       updateBoxSelect(boxDrag);
       boxDragDirty = false;

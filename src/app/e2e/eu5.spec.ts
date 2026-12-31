@@ -213,14 +213,17 @@ test.describe("by touch", () => {
     return {
       lift,
       async move(from: Point[], to: Point[]) {
-        await send("touchStart", from);
-        for (const t of [0.25, 0.5, 0.75, 1]) {
-          const between = (a: number, b: number) => a + (b - a) * t;
-          await send(
-            "touchMove",
-            from.map((a, i) => ({ x: between(a.x, to[i].x), y: between(a.y, to[i].y) })),
-          );
-        }
+        const between = (a: number, b: number, t: number) => a + (b - a) * t;
+        // The moves must not wait for a page that is busy with the touch.
+        await Promise.all([
+          send("touchStart", from),
+          ...[0.25, 0.5, 0.75, 1].map((t) =>
+            send(
+              "touchMove",
+              from.map((a, i) => ({ x: between(a.x, to[i].x, t), y: between(a.y, to[i].y, t) })),
+            ),
+          ),
+        ]);
       },
       async tap(at: Point) {
         // The lift must not wait for a page that is busy with the touch.
@@ -259,6 +262,15 @@ test.describe("by touch", () => {
     await openSave(page, "eu5", SAVE);
     await expect(campaignDate(page)).toBeVisible();
     const fingers = await fingersOn(page);
+    // Keep the page busy from the touch until after the time of a hold.
+    await page.evaluate(() => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        const end = performance.now() + 900;
+        while (performance.now() < end);
+      };
+      addEventListener("pointerdown", () => port2.postMessage(null), { once: true });
+    });
     // The first view has the full height of the world, so it only pans sideways.
     const panned = ({ x, y }: Point) => ({ x: x - 60, y });
     await fingers.move([MALI], [panned(MALI)]);

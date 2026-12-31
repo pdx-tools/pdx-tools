@@ -8,6 +8,12 @@ const SUPPORTS_DEVICE_PIXEL_CONTENT_BOX =
   typeof ResizeObserverEntry !== "undefined" &&
   "devicePixelContentBoxSize" in ResizeObserverEntry.prototype;
 
+/** The time of a long press on Android and iOS, in milliseconds */
+const HOLD_MS = 500;
+
+/** The last part of a long press, in which moves that waited for a busy page arrive */
+const SETTLE_MS = 100;
+
 export function canvasPhysicalSize(
   cssWidth: number,
   cssHeight: number,
@@ -137,7 +143,13 @@ export class CanvasCourierTransport {
       (event) => {
         surface.canvas.focus({ preventScroll: true, focusVisible: false });
         surface.canvas.setPointerCapture(event.pointerId);
-        this.inputQueue.writer.enqueuePointer(event, SharedCanvasEventAction.Down);
+        const { writer } = this.inputQueue;
+        writer.enqueuePointer(event, SharedCanvasEventAction.Down);
+        if (event.pointerType !== "touch") return;
+        // When a busy page is free again, a timer that is due can run a few frames
+        // before the moves that waited. The second timer starts only then.
+        const hold = () => writer.enqueuePointer(event, SharedCanvasEventAction.Hold);
+        setTimeout(() => setTimeout(hold, SETTLE_MS), HOLD_MS - SETTLE_MS);
       },
       listenerOptions,
     );
