@@ -3043,12 +3043,14 @@ impl<'a> AchievementHunter<'a> {
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
 
-        let starter = self.starting_country == "QUI";
+        const QUIZQUIZ_NATION_TAG: &str = "QUI";
+
+        let starter = self.starting_country == QUIZQUIZ_NATION_TAG;
         let desc = "started as Quizquiz";
 
         result.and(AchievementCondition::new(starter, desc));
 
-        let correct_tag = self.tag == "QUI";
+        let correct_tag = self.tag == QUIZQUIZ_NATION_TAG;
         let desc = "currently Quizquiz";
 
         result.and(AchievementCondition::new(correct_tag, desc));
