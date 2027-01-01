@@ -206,8 +206,12 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
         for disaster in &country.active_disasters {
             sink.source(Kind::Disaster, disaster, countrywide);
         }
-        // Only the leader of a federation lists it, but its advancements are
-        // for every member
+        // Only the leader of a federation lists it
+        let federation = country.native.as_ref().and_then(|x| x.federation.as_ref());
+        if federation.is_some() {
+            sink.scaled_static("federation_leader", ONE);
+        }
+        // Its advancements are for every member
         let countries = self.ws.query.save().game.countries.iter();
         let federations = countries.filter_map(|(_, x)| x.native.as_ref()?.federation.as_ref());
         for federation in federations.filter(|x| x.members.contains(&tag)) {
@@ -222,7 +226,23 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             sink.add(row, ONE);
         }
         self.estates(&mut sink, country);
+        // After every source that can raise its maximum effect
+        self.absolutism(&mut sink, country);
         sink.out
+    }
+
+    /// Absolutism can pass 100, but its effect stops there unless modifiers
+    /// raise the maximum, like 30% for the French in the Age of Absolutism
+    fn absolutism(&self, sink: &mut Sink<'_, 'w, 'g>, country: &Country) {
+        let key = self.catalog().key("max_absolutism_effect");
+        let raised = sink
+            .out
+            .iter()
+            .filter(|x| x.certainty == Certainty::Certain && Some(x.key) == key)
+            .map(|x| x.value)
+            .sum::<i32>();
+        let scale = percent(country.absolutism).min(ONE + raised);
+        sink.scaled_static("absolutism", scale);
     }
 
     /// Static modifiers that the game applies to countries
@@ -265,7 +285,6 @@ impl<'w, 'g> ModifierResolver<'w, 'g> {
             percent(country.current_power_projection),
         );
         sink.scaled_static("innovativeness", percent(country.innovativeness));
-        sink.scaled_static("absolutism", percent(country.absolutism));
         sink.scaled_static("corruption", percent(country.corruption));
 
         let at_war = self.world.enemies.contains_key(&tag);

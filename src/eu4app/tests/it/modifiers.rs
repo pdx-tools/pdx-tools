@@ -731,7 +731,7 @@ fn military_tactics_is_technology_times_discipline() {
 fn discipline_and_morale_by_the_rules_of_the_game() {
     // The rows of each country: the row's name, its key, and its value
     type Rows = &'static [(&'static str, &'static str, i32)];
-    let cases: [(&str, Rows); 24] = [
+    let cases: [(&str, Rows); 28] = [
         // Only the faction in power, in full
         ("POL", &[]),
         ("LIT", &[("mr_aristocrats", "land_morale", 500)]),
@@ -767,6 +767,13 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
         // apart from the country's modifiers, and once if it is among them
         ("NAP", &[("landsknechte_act", "discipline", 500)]),
         ("SIE", &[("landsknechte_act", "discipline", 500)]),
+        // Absolutism of 140 counts as 100, or as 130 with an age ability that
+        // raises the maximum
+        ("MOS", &[("absolutism", "discipline", 500)]),
+        ("HUN", &[("absolutism", "discipline", 650)]),
+        // The leader of a federation, and a member
+        ("LEN", &[("federation_leader", "land_morale", 1000)]),
+        ("WAM", &[]),
     ];
     let tag = |x: &str| x.parse::<CountryTag>().unwrap();
     let ws = edited_save("Lippe.eu4", |save| {
@@ -851,6 +858,12 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
                     let government = country.government.as_mut().unwrap();
                     let reforms = &mut government.reform_stack.reforms;
                     reforms.push("feuillant_reform".to_string());
+                }
+                "MOS" | "HUN" => {
+                    country.absolutism = 140.0;
+                    if country_tag.as_str() == "HUN" {
+                        country.active_age_abilities = vec!["ab_french_absolutism".to_string()];
+                    }
                 }
                 "MAM" => country.blessings = vec!["will_of_the_martyrs".to_string()],
                 "NAP" | "SIE" => {
