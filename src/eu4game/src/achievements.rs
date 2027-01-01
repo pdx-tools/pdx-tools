@@ -3035,7 +3035,7 @@ impl<'a> AchievementHunter<'a> {
     }
 
     pub fn lucky_lucca(&self) -> AchievementResult {
-        let mut result = AchievementResult::new(319);
+        let mut result = AchievementResult::new(142);
         result.and(self.no_custom_nations());
         result.and(self.normal_start_date());
         result.and(self.has_not_switched_nation());
