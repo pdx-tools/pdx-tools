@@ -1,4 +1,6 @@
 use super::*;
+use eu5save::models::RealCountryId;
+use std::cmp::Reverse;
 
 impl<'bump> Eu5Workspace<'bump> {
     /// Get screenshot overlay data for the current map mode
@@ -56,127 +58,66 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
+    /// The countries with the most land on the timeline date. The save has no
+    /// overlords of the past, so a past date has no realms.
     fn generate_political_overlay_data(&self) -> OverlayBodyConfigSource<'bump> {
         const MAX_ROWS: usize = 10;
 
-        let mut direct_counts = self.gamestate.countries.create_index(0u32);
-        let mut realm_counts = self.gamestate.countries.create_index(0u32);
-        let mut root_cache = self.gamestate.countries.create_index(None);
-
-        let mut has_any_owner = false;
-
-        for location_entry in self.gamestate.locations.iter() {
-            let location = location_entry.location();
-            let owner_id = location.owner;
-            let Some(owner_idx) = self.gamestate.countries.get(owner_id) else {
-                continue;
-            };
-
-            direct_counts[owner_idx] = direct_counts[owner_idx].saturating_add(1);
-
-            let root_idx = self.find_root_overlord(owner_idx, &mut root_cache);
-            realm_counts[root_idx] = realm_counts[root_idx].saturating_add(1);
-
-            has_any_owner = true;
-        }
-
-        if !has_any_owner {
+        let landed = self.landed_countries();
+        if landed.is_empty() {
             return self.generate_empty_overlay_data();
         }
-
-        struct CountryOwnershipSummary {
-            id: CountryId,
-            country_idx: CountryIdx,
-            direct: u32,
-            realm_total: u32,
-        }
-
-        let mut summaries: Vec<CountryOwnershipSummary> = Vec::new();
-
-        for entry in self.gamestate.countries.iter() {
-            let idx = entry.idx();
-            let direct = direct_counts[idx];
-            let realm_total = realm_counts[idx];
-
-            if direct == 0 && realm_total == 0 {
-                continue;
-            }
-
-            summaries.push(CountryOwnershipSummary {
-                id: entry.id(),
-                country_idx: idx,
-                direct,
-                realm_total,
+        let table = |title: &str, mut counts: Vec<(RealCountryId, u32)>| {
+            counts.sort_by_key(|&(id, count)| (Reverse(count), id));
+            let named = counts.into_iter().filter_map(|(id, count)| {
+                // The overlord of a realm can be without land of its own.
+                let owner = landed.get(&id).map_or(id.country_id(), |&(owner, _)| owner);
+                Some((self.realm_name(owner)?, count))
             });
-        }
-
-        let mut direct_rows: Vec<_> = summaries
-            .iter()
-            .filter(|summary| summary.direct > 0)
-            .collect();
-
-        direct_rows.sort_by(|a, b| {
-            b.direct
-                .cmp(&a.direct)
-                .then_with(|| a.id.value().cmp(&b.id.value()))
-        });
-
-        let left_table_rows: Vec<Vec<TableCellSource>> = direct_rows
-            .into_iter()
-            .take(MAX_ROWS)
-            .enumerate()
-            .map(|(idx, summary)| {
-                vec![
-                    TableCellSource::Text(format!("{}", idx + 1)),
-                    TableCellSource::Country(summary.country_idx),
-                    TableCellSource::Integer(summary.direct as i64),
-                ]
-            })
-            .collect();
-
-        let mut realm_rows: Vec<_> = summaries
-            .iter()
-            .filter(|summary| summary.realm_total > 0)
-            .collect();
-
-        realm_rows.sort_by(|a, b| {
-            b.realm_total
-                .cmp(&a.realm_total)
-                .then_with(|| a.id.value().cmp(&b.id.value()))
-        });
-
-        let right_table_rows: Vec<Vec<TableCellSource>> = realm_rows
-            .into_iter()
-            .take(MAX_ROWS)
-            .enumerate()
-            .map(|(idx, summary)| {
-                vec![
-                    TableCellSource::Text(format!("{}", idx + 1)),
-                    TableCellSource::Country(summary.country_idx),
-                    TableCellSource::Integer(summary.realm_total as i64),
-                ]
-            })
-            .collect();
-
+            let rows = (1..)
+                .zip(named)
+                .take(MAX_ROWS)
+                .map(|(rank, (name, count))| {
+                    vec![
+                        TableCellSource::Text(format!("{rank}")),
+                        TableCellSource::Realm(name),
+                        TableCellSource::Integer(count.into()),
+                    ]
+                });
+            OverlayTableSource {
+                title: Some(title.to_string()),
+                headers: ["#", "Country", "Locations"].map(str::to_string).to_vec(),
+                rows: rows.collect(),
+            }
+        };
+        let right_table = if self.is_timeline_live() {
+            let countries = &self.gamestate.countries;
+            let mut cache = countries.create_index(None);
+            let mut realms: FxHashMap<RealCountryId, u32> = FxHashMap::default();
+            for (&id, &(_, count)) in &landed {
+                let Some(idx) = countries.get(id) else {
+                    continue;
+                };
+                let root = countries
+                    .index(self.find_root_overlord(idx, &mut cache))
+                    .id();
+                *realms.entry(root.real_id().unwrap_or(id)).or_default() += count;
+            }
+            table(
+                "Top Realms (Subjects included)",
+                realms.into_iter().collect(),
+            )
+        } else {
+            OverlayTableSource {
+                title: None,
+                headers: Vec::new(),
+                rows: Vec::new(),
+            }
+        };
+        let owners = landed.iter().map(|(&id, &(_, count))| (id, count));
         OverlayBodyConfigSource {
-            left_table: OverlayTableSource {
-                title: Some("Top Location Owners".to_string()),
-                headers: vec![
-                    "#".to_string(),
-                    "Country".to_string(),
-                    "Locations".to_string(),
-                ],
-                rows: left_table_rows,
-            },
-            right_table: OverlayTableSource {
-                title: Some("Top Realms (Subjects included)".to_string()),
-                headers: vec![
-                    "#".to_string(),
-                    "Country".to_string(),
-                    "Locations".to_string(),
-                ],
-                rows: right_table_rows,
-            },
+            left_table: table("Top Location Owners", owners.collect()),
+            right_table,
             max_rows: Some(MAX_ROWS as u32),
         }
     }

@@ -1,3 +1,4 @@
+use crate::map_names::MapNameText;
 use crate::presentation::{Present, present_dto};
 use eu5save::models::{CountryIdx, GoodName, LocationIdx};
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,7 @@ present_dto! {
 pub(crate) enum TableCellSource<'a> {
     Text(String),
     Country(CountryIdx),
+    Realm(MapNameText),
     Good(GoodName<'a>),
     Location(LocationIdx),
     Integer(i64),
@@ -47,6 +49,7 @@ impl<'a> Present for TableCellSource<'a> {
         match self {
             TableCellSource::Text(text) => TableCell::Text(text),
             TableCellSource::Country(idx) => TableCell::Text(idx.present(ctx).name),
+            TableCellSource::Realm(name) => TableCell::Text(name.present(ctx)),
             TableCellSource::Good(good) => TableCell::Text(good.present(ctx).name),
             TableCellSource::Location(idx) => TableCell::Text(idx.present(ctx).name),
             TableCellSource::Integer(value) => TableCell::Integer(value),

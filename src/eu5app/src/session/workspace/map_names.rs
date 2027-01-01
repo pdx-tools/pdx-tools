@@ -88,27 +88,15 @@ impl<'bump> Eu5Workspace<'bump> {
         let players: FnvHashSet<CountryIdx> = self.players().map(|player| player.country).collect();
 
         // With a filter, a realm is named for its land in the filter.
-        let land = self.land_by(filter, |idx, _| {
-            let owner = self.owner_at_timeline_date(idx);
-            (!owner.is_dummy()).then_some(owner)
-        });
+        let land = self.land_by(filter, |idx, _| self.places.locations[idx].country);
+        let landed = self.landed_countries();
         let mut names: Vec<_> = land
             .into_iter()
-            .filter_map(|(owner, locations)| {
-                let country = self.live_country_of(owner);
+            .filter_map(|(id, locations)| {
+                let country = self.gamestate.countries.get(id);
                 let player = country.is_some_and(|idx| players.contains(&idx));
                 let current = country.filter(|_| on_save_date);
-                let text = match current {
-                    Some(idx) => MapNameText::Country(idx),
-                    None => {
-                        let identity = self.country_identity_at_timeline_date(owner)?;
-                        MapNameText::DatedCountry(OwnedCountryName::new(
-                            identity.name,
-                            identity.tag,
-                            identity.flag,
-                        ))
-                    }
-                };
+                let text = self.realm_name(landed[&id].0)?;
                 let rank = current
                     .and_then(|idx| self.gamestate.countries.index(idx).data())
                     .map(|data| data.great_power_rank)
@@ -118,12 +106,24 @@ impl<'bump> Eu5Workspace<'bump> {
                     Some(rank) if rank <= FIRST_GREAT_POWERS => (1, rank),
                     _ => (2, 0),
                 };
-                let order = (tier, Reverse(locations.len()), owner.value());
+                let order = (tier, Reverse(locations.len()), id);
                 Some((order, (text, locations)))
             })
             .collect();
         names.sort_by_key(|(order, _)| *order);
         names.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// The name of an owner on the timeline date.
+    pub(super) fn realm_name(&self, owner: CountryId) -> Option<MapNameText> {
+        if self.is_timeline_live()
+            && let Some(idx) = self.gamestate.countries.get(owner)
+        {
+            return Some(MapNameText::Country(idx));
+        }
+        let identity = self.country_identity_at_timeline_date(owner)?;
+        let name = OwnedCountryName::new(identity.name, identity.tag, identity.flag);
+        Some(MapNameText::DatedCountry(name))
     }
 
     /// The land in scope of each key, in the order of the locations.

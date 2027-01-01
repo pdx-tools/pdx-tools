@@ -335,7 +335,7 @@ pub struct Eu5AppMetadata {
 #[serde(rename_all = "camelCase")]
 pub struct ScreenshotOverlayData {
     pub title: String,
-    pub save_date: String,
+    pub date: String,
     pub patch_version: String,
     pub body: OverlayBodyConfig,
 }
@@ -1162,14 +1162,19 @@ impl Eu5App {
     #[wasm_bindgen]
     pub fn get_overlay_data(&self) -> Result<Ts<ScreenshotOverlayData>, JsError> {
         let map_mode_title = self.app().get_map_mode().name().to_string();
-        let save_date = format!("{}", self.app().gamestate().metadata.date.date_fmt());
+        // The tallies of a country's land run up to the save, whatever the map's date.
+        let date = if self.app().has_land_tones() {
+            self.app().gamestate().metadata.date
+        } else {
+            self.app().timeline_date()
+        };
         let version = &self.app().gamestate().metadata.version;
         let patch_version = format!("{}.{}.{}", version.major, version.minor, version.patch);
 
         let overlay_data = self.presenter().get_overlay_data();
         into_ts(ScreenshotOverlayData {
             title: map_mode_title,
-            save_date,
+            date: date.date_fmt().to_string(),
             patch_version,
             body: OverlayBodyConfig::from(overlay_data),
         })

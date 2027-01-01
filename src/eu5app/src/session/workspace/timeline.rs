@@ -1,8 +1,9 @@
 use super::*;
 use crate::timeline::{
-    CountryIdentities, CountryIdentity, IdSwaps, TimelineIndex, is_same_country,
+    CountryIdentities, CountryIdentity, IdSwaps, OwnerRecord, TimelineIndex, is_same_country,
 };
 use eu5save::Eu5Date;
+use eu5save::models::RealCountryId;
 
 /// The date the map shows, and the owners on that date.
 ///
@@ -10,6 +11,7 @@ use eu5save::Eu5Date;
 /// the current `owner` of every location. Moving the date steps the owners
 /// through the [`TimelineIndex`], so a one day step touches few locations.
 pub(super) struct TimelineState<'bump> {
+    pub(super) record: OwnerRecord,
     pub(super) index: TimelineIndex,
     pub(super) identities: CountryIdentities<'bump>,
     pub(super) id_swaps: IdSwaps,
@@ -26,13 +28,12 @@ pub(super) struct TimelineState<'bump> {
 impl<'bump> TimelineState<'bump> {
     pub(super) fn new(gamestate: &Gamestate<'bump>) -> Self {
         let save_date = gamestate.metadata().date.start_of_day();
-        let index = TimelineIndex::from_save(
-            &gamestate.locations,
-            gamestate.timeline_manager.country_renames,
-            save_date,
-        );
-        let owners = index.owners_at(gamestate.locations.len(), save_date);
         let identities = CountryIdentities::new(gamestate);
+        let id_swaps = IdSwaps::new(gamestate, &identities);
+        let record = OwnerRecord::new(&gamestate.locations, &id_swaps, save_date);
+        let renames = gamestate.timeline_manager.country_renames;
+        let index = TimelineIndex::new(&record, renames, &id_swaps, save_date);
+        let owners = index.owners_at(gamestate.locations.len(), save_date);
         let live_by_tag: FxHashMap<_, _> = gamestate
             .countries
             .iter()
@@ -54,8 +55,9 @@ impl<'bump> TimelineState<'bump> {
             }
         }
         Self {
+            record,
             index,
-            id_swaps: IdSwaps::new(gamestate, &identities),
+            id_swaps,
             identities,
             save_date,
             date: save_date,
@@ -123,17 +125,11 @@ impl<'bump> Eu5Workspace<'bump> {
             })
             .collect();
 
-        // Reconciliation puts a change on the save date for every owned
-        // location of a save without a history, so availability means a
-        // change before the save date, not any change at all.
-        let available = index
-            .first_date()
-            .is_some_and(|first| first < self.timeline.save_date);
-
+        let start = self.timeline.record.start();
         let (change_dates, change_counts) = index.history_changes().into_iter().unzip();
         TimelineSummary {
-            available,
-            start: index.first_date().unwrap_or(self.timeline.save_date),
+            available: start.is_some(),
+            start: start.unwrap_or(self.timeline.save_date),
             end: self.timeline.save_date,
             change_dates,
             change_counts,
@@ -165,11 +161,8 @@ impl<'bump> Eu5Workspace<'bump> {
     /// forces the political map mode, because no other mode has a history.
     /// Returns the map changes caused by the date update.
     pub fn set_timeline_date(&mut self, date: Eu5Date) -> MapChange {
-        let start = self
-            .timeline
-            .index
-            .first_date()
-            .unwrap_or(self.timeline.save_date);
+        let start = self.timeline.record.start();
+        let start = start.unwrap_or(self.timeline.save_date);
         let date = date.start_of_day().clamp(start, self.timeline.save_date);
 
         let was_live = self.is_timeline_live();
@@ -347,28 +340,51 @@ impl<'bump> Eu5Workspace<'bump> {
         self.timeline.save_date
     }
 
-    /// The owner of a location on the timeline date. The index is reconciled
-    /// to the save, so at the save date this equals the current `owner`.
+    /// The owner of a location on the timeline date, by the id that the country
+    /// has after every civil war. At the save date this is the current `owner`.
+    /// A country that came back had another id before, so to tell whether two
+    /// owners are one country, compare [`Self::country_at`].
     pub fn owner_at_timeline_date(&self, idx: LocationIdx) -> CountryId {
         self.timeline.owners[idx]
     }
 
-    /// The name, tag, and color a country had on the timeline date.
+    /// The name, tag, and color that an owner had on the timeline date.
     pub fn country_identity_at_timeline_date(
         &self,
-        country: CountryId,
+        owner: CountryId,
     ) -> Option<CountryIdentity<'_>> {
-        self.timeline
-            .identities
-            .identity_at(&self.gamestate, country, self.timeline.date)
+        self.identity_on(owner, self.timeline.date)
+    }
+
+    fn identity_on(&self, owner: CountryId, date: Eu5Date) -> Option<CountryIdentity<'_>> {
+        let id = self.timeline.id_swaps.id_on(owner, date);
+        let identities = &self.timeline.identities;
+        identities.identity_at(&self.gamestate, id, date)
+    }
+
+    /// The countries with land on the timeline date: each with one of its owner ids
+    /// on that date, and the number of its locations. Only a country that came back
+    /// can have two ids on a date.
+    pub(super) fn landed_countries(&self) -> FxHashMap<RealCountryId, (CountryId, u32)> {
+        let mut countries = FxHashMap::default();
+        for (place, &owner) in self
+            .places
+            .locations
+            .iter()
+            .zip(self.timeline.owners.iter())
+        {
+            if let Some(country) = place.country {
+                countries.entry(country).or_insert((owner, 0)).1 += 1;
+            }
+        }
+        countries
     }
 
     /// The political color of a country on `date`: its color on that date,
     /// blended toward its current overlord when it is a subject today. The
     /// save keeps no history of subject relations.
     pub(super) fn country_color_at(&self, country: CountryId, date: Eu5Date) -> GpuColor {
-        let identities = &self.timeline.identities;
-        let color_at = |id| Some(identities.identity_at(&self.gamestate, id, date)?.color);
+        let color_at = |id| Some(self.identity_on(id, date)?.color);
         let Some(color) = color_at(country) else {
             return GpuColor::UNOWNED;
         };

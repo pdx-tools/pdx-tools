@@ -43,7 +43,7 @@ export function drawScreenshotCaption(
   // Header measurements
   tempCtx.font = headerFont;
   const titleMetrics = tempCtx.measureText(overlayData.title);
-  const dateAndPatchText = `${overlayData.saveDate} (${overlayData.patchVersion})`;
+  const dateAndPatchText = `${overlayData.date} (${overlayData.patchVersion})`;
   const dateAndPatchMetrics = tempCtx.measureText(dateAndPatchText);
   const headerHeight = titleMetrics.actualBoundingBoxAscent + titleMetrics.actualBoundingBoxDescent;
   const maxHeaderWidth = titleMetrics.width + headerSpacing + dateAndPatchMetrics.width;

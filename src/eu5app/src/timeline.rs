@@ -3,8 +3,10 @@
 //!
 //! The save keeps a dated ownership history for each location, and a
 //! `timeline_manager` with the renames of live countries and an archive of
-//! dead ones. This module folds those into two structures:
+//! dead ones. This module folds those into three structures:
 //!
+//! - [`OwnerRecord`], the owners of each location, oldest first, with what the
+//!   history lacks.
 //! - [`TimelineIndex`], one flat list of dated events, so a full state or a
 //!   step between two dates is one linear pass. Every input to a location's
 //!   political color that changes with the date has an event kind here: the
@@ -16,9 +18,137 @@ use crate::presentation::is_generated_tag;
 use eu5save::Eu5Date;
 use eu5save::hash::{FxHashMap, FxHashSet};
 use eu5save::models::{
-    BStr, Color, CountryId, CountryName, CountryRename, DeadCountry, Gamestate, LocationIdx,
-    LocationIndexedVec, Locations,
+    BStr, Color, CountryId, CountryName, CountryRename, DeadCountry, Gamestate, Location,
+    LocationIdx, LocationIndexedVec, Locations,
 };
+
+/// An owner of a location.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Held {
+    /// The id that the country has after every civil war, or the dummy country for
+    /// land without an owner. A country that came back has another id than before.
+    pub owner: CountryId,
+    /// The day on which it took the land. For who had it at the start of the record,
+    /// it is that start. `None` in the last entry of a location that has another owner
+    /// today than its history ends with, where the save does not date that change.
+    pub date: Option<Eu5Date>,
+    /// False for an owner that the history lacks. It took the land at an unknown time
+    /// up to `date`, which is when the next owner took it.
+    pub day_known: bool,
+}
+
+/// Who owned each location, oldest first. The last owner is the one that the save
+/// has. Everything that tells who had land on a date reads this.
+#[derive(Debug)]
+pub(crate) struct OwnerRecord {
+    start: Option<Eu5Date>,
+    /// `owners[offsets[i]..offsets[i + 1]]` are those of location `i`.
+    offsets: Vec<u32>,
+    owners: Vec<Held>,
+}
+
+impl OwnerRecord {
+    pub(crate) fn new(locations: &Locations<'_>, swaps: &IdSwaps, save_date: Eu5Date) -> Self {
+        let start = locations
+            .iter()
+            .flat_map(|entry| entry.location().ownership_history)
+            .filter_map(|owned| owned.date)
+            .min()
+            .map(|date| date.start_of_day())
+            .filter(|&date| date < save_date);
+        let mut offsets = vec![0];
+        let mut owners = Vec::new();
+        for entry in locations.iter() {
+            let land = entry.location();
+            match start {
+                Some(start) => owners.extend(owners_since(land, start, swaps)),
+                None => owners.push(Held {
+                    owner: land.owner,
+                    date: None,
+                    day_known: true,
+                }),
+            }
+            offsets.push(owners.len() as u32);
+        }
+        Self {
+            start,
+            offsets,
+            owners,
+        }
+    }
+
+    /// The first date in the history of any location: the start of the campaign, or
+    /// of its update when it began before 1.4. `None` for a save that does not date
+    /// its owners, which has only those of today.
+    pub(crate) fn start(&self) -> Option<Eu5Date> {
+        self.start
+    }
+
+    pub(crate) fn of(&self, location: LocationIdx) -> &[Held] {
+        let idx = location.value() as usize;
+        &self.owners[self.offsets[idx] as usize..self.offsets[idx + 1] as usize]
+    }
+}
+
+/// The owners of a location, oldest first, from the day `start`.
+fn owners_since(land: &Location<'_>, start: Eu5Date, swaps: &IdSwaps) -> Vec<Held> {
+    let known = |date, owner| Held {
+        owner,
+        date: Some(date),
+        day_known: true,
+    };
+    let day = |date: Eu5Date| date.start_of_day().max(start);
+    let owner = land.owner;
+    let history = land.ownership_history;
+    // An entry without a date is who had the land when the campaign was updated.
+    let mut owners: Vec<_> = history
+        .iter()
+        .map(|owned| {
+            let date = owned.date.map_or(start, day);
+            known(date, swaps.id_now(owned.owner, owned.date))
+        })
+        .collect();
+    let changed = land.last_owner_change.map_or(start, day);
+
+    // The history lacks some changes, such as those to rebels, or has them late. The
+    // land has the date of its last one, and who had it before.
+    let is_known = owners
+        .last()
+        .is_none_or(|last| last.date <= Some(changed) || last.owner == owner);
+    if !owner.is_dummy() && changed > start && is_known {
+        let previous = swaps.previous_owner(land).unwrap_or_default();
+        // Land can pass through several hands on one day.
+        let passed_on = owners.contains(&known(changed, previous));
+        owners.retain(|held| held.date < Some(changed));
+        let before = owners
+            .last()
+            .map_or(CountryId::default(), |held| held.owner);
+        if !previous.is_dummy() && previous != owner && previous != before {
+            owners.push(if history.is_empty() {
+                // Who had it at the start
+                known(start, previous)
+            } else {
+                Held {
+                    day_known: passed_on,
+                    ..known(changed, previous)
+                }
+            });
+        }
+    }
+    if owners
+        .last()
+        .map_or(CountryId::default(), |last| last.owner)
+        != owner
+    {
+        // The campaign can be older than its history, and so is the last change.
+        let is_dated = is_known && (changed > start || history.is_empty());
+        owners.push(Held {
+            date: is_dated.then_some(changed),
+            ..known(start, owner)
+        });
+    }
+    owners
+}
 
 /// One location changing hands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,56 +225,40 @@ pub struct TimelineIndex {
 }
 
 impl TimelineIndex {
-    /// Build the index from the ownership history of every location and the
-    /// rename records of every country.
+    /// Build the index from the owners of every location and the rename records of
+    /// every country.
     ///
-    /// `save_date` is the date the save was written. A location whose replayed
-    /// owner differs from its current `owner` gets a final change on the save
-    /// date, so the index at the save date agrees with the current state. The
-    /// game omits an entry when a civil war swaps two country ids under one
-    /// tag, and this reconciliation covers that case. Undated history entries
-    /// are skipped because they cannot be placed on the timeline.
-    pub fn from_save(
-        locations: &Locations<'_>,
+    /// `save_date` is the date the save was written. An owner without a date came at
+    /// an unknown time, so it enters on that date, and the index at the save date
+    /// agrees with the current state.
+    pub(crate) fn new(
+        record: &OwnerRecord,
         renames: &[CountryRename<'_>],
+        swaps: &IdSwaps,
         save_date: Eu5Date,
     ) -> Self {
-        let save_date = save_date.start_of_day();
         let mut entries: Vec<(Eu5Date, TimelineEvent)> = Vec::new();
-        for entry in locations.iter() {
-            let loc = entry.location();
-            let mut prev = CountryId::default();
-            for owned in loc.ownership_history {
-                let Some(date) = owned.date else {
+        for idx in 0..record.offsets.len() as u32 - 1 {
+            let location = LocationIdx::new(idx);
+            let mut from = CountryId::default();
+            for held in record.of(location) {
+                // The history can name one owner twice in a row.
+                if held.owner == from {
                     continue;
-                };
-                let date = date.start_of_day().min(save_date);
-                entries.push((
-                    date,
-                    TimelineEvent::Owner(OwnerChange {
-                        location: entry.idx(),
-                        from: prev,
-                        to: owned.owner,
-                    }),
-                ));
-                prev = owned.owner;
-            }
-
-            if prev != loc.owner {
-                entries.push((
-                    save_date,
-                    TimelineEvent::Owner(OwnerChange {
-                        location: entry.idx(),
-                        from: prev,
-                        to: loc.owner,
-                    }),
-                ));
+                }
+                let date = held.date.unwrap_or(save_date).min(save_date);
+                let to = held.owner;
+                let change = OwnerChange { location, from, to };
+                entries.push((date, TimelineEvent::Owner(change)));
+                from = to;
             }
         }
 
         for rename in renames {
-            let date = rename.date.start_of_day().min(save_date);
-            entries.push((date, TimelineEvent::Recolor(rename.country_id)));
+            let date = rename.date.start_of_day();
+            // The record has the identity that the id had until that day.
+            let country = swaps.id_now(rename.country_id, Some(date.add_days(-1)));
+            entries.push((date.min(save_date), TimelineEvent::Recolor(country)));
         }
 
         Self::from_entries(entries)
@@ -443,6 +557,26 @@ impl IdSwaps {
         }
         id
     }
+
+    /// The id that the country had at the end of `date` that has `id` now. The save
+    /// keeps the names and colors of that day under it.
+    pub(crate) fn id_on(&self, mut id: CountryId, date: Eu5Date) -> CountryId {
+        let mut before = None;
+        while let Some(swaps) = self.0.get(&id)
+            && let Some(&(day, other)) = swaps
+                .iter()
+                .rfind(|&&(day, _)| day > date && before.is_none_or(|before| day < before))
+        {
+            (id, before) = (other, Some(day));
+        }
+        id
+    }
+
+    /// The id today of the country that had the land before its last change.
+    pub(crate) fn previous_owner(&self, land: &Location<'_>) -> Option<CountryId> {
+        let last_day = land.last_owner_change.map(|date| date.add_days(-1));
+        Some(self.id_now(land.previous_owner?, last_day))
+    }
 }
 
 /// True when a dead country and a live country with the same tag are one country.
@@ -499,25 +633,53 @@ mod tests {
     }
 
     #[test]
-    fn undated_ownership_preserves_the_dated_timeline_and_current_owner() {
+    fn the_last_change_of_owner_completes_the_history() {
         use arena_serde::{Arena, ArenaDeserialize};
         use jomini::{TextDeserializer, Utf8Encoding};
 
         let arena = Arena::new();
+        // The update was in 1491.
         let mut deserializer = TextDeserializer::from_slice(
-            br#"locations={ 1={ owner=5 ownership_history={
-                { date=1337.4.1 owner=4 tag="DAN" }
-                { owner=5 tag="SKE" }
-            } } }"#,
+            br#"locations={
+                1={ owner=5 previous_owner=4 last_owner_change=1491.1.11
+                    ownership_history={ { owner=4 tag=A } { date=1491.1.11 owner=5 tag=A } } }
+                2={ owner=5 previous_owner=4 last_owner_change=1491.1.11 }
+                3={ owner=5 previous_owner=6 last_owner_change=1491.1.21
+                    ownership_history={ { owner=4 tag=A } { date=1491.1.11 owner=5 tag=A } } }
+                4={ owner=5 previous_owner=4 last_owner_change=1491.1.11
+                    ownership_history={ { owner=4 tag=A } { date=1491.1.21 owner=5 tag=A } } }
+                5={ owner=5 previous_owner=6 last_owner_change=1491.1.21
+                    ownership_history={ { owner=4 tag=A } { date=1491.1.21 owner=6 tag=A }
+                                        { date=1491.1.21 owner=5 tag=A } } }
+            }"#,
             Utf8Encoding::new(),
         );
         let locations = Locations::deserialize_in_arena(&mut deserializer, &arena).unwrap();
-        let save_date = date("1340.1.1");
-        let index = TimelineIndex::from_save(&locations, &[], save_date);
-
-        assert_eq!(index.dates(), &[date("1337.4.1"), save_date]);
-        assert_eq!(owner(&index.owners_at(1, date("1339.1.1")), 0), 4);
-        assert_eq!(owner(&index.owners_at(1, save_date), 0), 5);
+        let start = date("1491.1.1");
+        let owners: Vec<_> = locations
+            .iter()
+            .map(|entry| {
+                owners_since(entry.location(), start, &IdSwaps::default())
+                    .into_iter()
+                    .map(|held| {
+                        let day = start.days_until(&held.date.unwrap());
+                        (day, held.day_known, held.owner.value())
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let expected: [&[(i32, bool, u32)]; 5] = [
+            // Taken, with an entry in the history and without one
+            &[(0, true, 4), (10, true, 5)],
+            &[(0, true, 4), (10, true, 5)],
+            // Lost and won back, of which the history says nothing
+            &[(0, true, 4), (10, true, 5), (20, false, 6), (20, true, 5)],
+            // With an entry that is late
+            &[(0, true, 4), (10, true, 5)],
+            // Passed on by 6 on the day that it came
+            &[(0, true, 4), (20, true, 6), (20, true, 5)],
+        ];
+        assert_eq!(owners, expected);
     }
 
     #[test]
@@ -533,6 +695,10 @@ mod tests {
         assert_eq!(id_now(1, "1337.4.1"), 3);
         assert_eq!(id_now(2, "1399.1.1"), 1);
         assert_eq!(id_now(2, "1500.6.1"), 2);
+        let id_on = |country, day| swaps.id_on(id(country), date(day)).value();
+        assert_eq!(id_on(3, "1337.4.1"), 1);
+        assert_eq!(id_on(1, "1399.1.1"), 2);
+        assert_eq!(id_on(3, "1400.6.1"), 2);
     }
 
     #[test]
