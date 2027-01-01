@@ -1,6 +1,5 @@
 import type { MapTheme } from "@/components/atlas/colorScheme";
-import type { CarriedView } from "./campaignCarry";
-import type { OverlayReply } from "./workers/game/game-module";
+import type { MapReply, OverlayReply } from "./workers/game/game-module";
 import type { LocationClickChangeEvent, CanvasPoint } from "@/features/map/map-module";
 import type {
   BoxSelectOverlayRect,
@@ -12,7 +11,6 @@ import type {
   DisplayData,
   PaletteGradients,
   SelectionSummaryData,
-  TimelineChange,
   TimelineData,
 } from "./game-adapter";
 import { addDays, addMonths, addYears, clampDate, daysBetween, sameDate } from "@/lib/gameDate";
@@ -34,8 +32,17 @@ import { eu5SaveFileUrl } from "./store/types";
 import type { Eu5ParsedSave, Eu5SaveData, Eu5SaveInput } from "./store/types";
 import { download } from "@/lib/download";
 import type { DownloadProgress } from "@/lib/download";
-import type { MapMode, Eu5DateComponents, Eu5PlayerData } from "@/wasm/wasm_eu5";
+import type {
+  Eu5DateComponents,
+  Eu5PlayerData,
+  MapKey,
+  MapMode,
+  Paint,
+  View,
+} from "@/wasm/wasm_eu5";
 import type { WasmCameraView, WasmViewportInsets } from "@/wasm/wasm_pdx_map";
+import { isAbortError } from "@/lib/abortController";
+import { dequal } from "@/lib/dequal";
 import { log } from "@/lib/log";
 import { toPlaythroughId } from "@/features/campaign/types";
 import type { PlaythroughId } from "@/features/campaign/types";
@@ -117,7 +124,12 @@ export type SavedDateRecording = {
 type RecordingStep = { date: Eu5DateComponents; repeat: number };
 
 export interface AppState {
+  /** The mode whose borders, names and hover the map has, also under another kind of `paint` */
   currentMapMode: MapMode;
+  /** What the colors of the map stand for */
+  paint: Paint;
+  /** The key of a paint that is not a map mode */
+  mapKey: MapKey | null;
   hoverDisplayData: DisplayData | null;
   isGeneratingScreenshot: boolean;
   ownerBordersEnabled: boolean;
@@ -170,9 +182,15 @@ export interface AppTriggers {
   clearOverlay(token: number): Promise<void>;
   /** Send map clicks to `onClick`, and ignore hover and box select. Null ends this. */
   setInputGate(onClick: ((event: LocationClickChangeEvent) => void) | null): Promise<void>;
-  /** Show a selection and a map mode again. */
-  restoreCampaignView(carry: CarriedView): Promise<void>;
-  selectMapMode(mode: MapMode): Promise<void>;
+  /**
+   * Show what the map of this save showed before, and then apply a click. An AbortError says that
+   * a later change won, such as a click while the map still drew this.
+   */
+  restoreView(view: View, click?: LocationClickChangeEvent): Promise<void>;
+  /** Show what the map of another save of the campaign showed, and then apply a click. */
+  carryIn(view: View, click?: LocationClickChangeEvent): Promise<void>;
+  /** Change what the colors of the map stand for. A recording refuses it. */
+  paint(paint: Paint): Promise<void>;
   /**
    * Show the map on a date. Calls coalesce: only the latest date renders.
    * The save date returns the map to the live state and keeps the map mode.
@@ -242,8 +260,8 @@ export class Eu5UIEngine implements AppEngine {
   private _state: AppState;
   private listeners: Set<AppStateListener> = new Set();
 
-  /** The date to send once the in-flight timeline request returns. */
-  private timelineQueued: Eu5DateComponents | null = null;
+  /** The last date that was asked for, until the map has it */
+  private wantedDate: Eu5DateComponents | null = null;
   private timelineInFlight = false;
   /** The date request in flight, so a recording can wait for it to settle. */
   private timelineRequest: Promise<void> | null = null;
@@ -252,6 +270,9 @@ export class Eu5UIEngine implements AppEngine {
   /** Set by `stopTimelapse`, read between frames of a recording. */
   private timelapseStopped = false;
   private destroyed = false;
+  /** Of the reply that the state is from */
+  private order = 0;
+  private selectionGeneration = 0;
 
   readonly queries: SaveQueries;
   readonly commands: SaveCommands;
@@ -266,6 +287,8 @@ export class Eu5UIEngine implements AppEngine {
     this.commands = gameInstance.commands;
     this._state = {
       currentMapMode: "political",
+      paint: { kind: "mode", mode: "political" },
+      mapKey: null,
       hoverDisplayData: null,
       isGeneratingScreenshot: false,
       ownerBordersEnabled: true,
@@ -297,17 +320,7 @@ export class Eu5UIEngine implements AppEngine {
       }));
     });
 
-    this.gameInstance.onSelectionUpdate((data, gradient, cause) => {
-      this.updateState((state) => ({
-        selectionState: data,
-        selectionRevision:
-          state.selectionRevision + (cause?.kind === "view" && !cause.hasNewLand ? 0 : 1),
-        // A new date or map mode keeps the selected entity, so the panel keeps its place.
-        userSelectionRevision: state.userSelectionRevision + (cause?.kind === "view" ? 0 : 1),
-        selectionPress: cause?.kind === "press" ? cause.at : null,
-        mapModeGradient: gradient ?? null,
-      }));
-    });
+    this.gameInstance.onReply((reply) => void this.adopt(reply));
 
     this.gameInstance.onBoxSelectRectUpdate((rect) => {
       this.updateState(() => ({
@@ -335,24 +348,9 @@ export class Eu5UIEngine implements AppEngine {
     stopOverlay: () => this.gameInstance.stopOverlay(),
     clearOverlay: (token) => this.gameInstance.clearOverlay(token),
     setInputGate: (onClick) => this.gameInstance.setInputGate(onClick),
-    restoreCampaignView: async (carry) => {
-      // A click on a snapshot and Undo are the reader's doing; a view from another save is not.
-      const isPick = carry.inspection !== undefined || carry.isSameSave === true;
-      // The view has its own date, which one that waits would replace.
-      this.timelineQueued = null;
-      const restored = await this.gameInstance.restoreCampaignView(carry);
-      this.updateState((state) => ({
-        currentMapMode: restored.change.mapMode,
-        timelineMapDate: restored.change.date,
-        timelineDate: restored.change.date,
-        mapModeGradient: restored.change.gradient ?? null,
-        selectionState: restored.selection,
-        selectionRevision: state.selectionRevision + 1,
-        userSelectionRevision: state.userSelectionRevision + (isPick ? 1 : 0),
-        selectionPress: null,
-      }));
-    },
-    selectMapMode: (mode) => this.handleSelectMapMode(mode),
+    restoreView: (view, click) => this.show(this.gameInstance.restoreView(view, click)),
+    carryIn: (view, click) => this.show(this.gameInstance.carryIn(view, click)),
+    paint: (paint) => this.handlePaint(paint),
     setTimelineDate: (date) => this.handleSetTimelineDate(date),
     stepTimeline: (unit, direction) => this.handleStepTimeline(unit, direction),
     pauseTimeline: () => this.handlePauseTimeline(),
@@ -422,35 +420,50 @@ export class Eu5UIEngine implements AppEngine {
     this.listeners.forEach((listener) => listener(this.state));
   }
 
-  private async handleSelectMapMode(mode: MapMode): Promise<void> {
-    // A recording owns the map until it is done; a mode change mid-film would
+  private async handlePaint(paint: Paint): Promise<void> {
+    // A recording owns the map until it is done; another paint mid-film would
     // pull the date to the save and spoil what has been encoded.
     if (this.isTimelapseRunning()) return;
-
-    // A mode without a history pulls the map back to the save date, also from a date that waits.
-    if (!isHistoricalMapMode(mode)) {
-      this.timelineQueued = null;
-      if (!isTimelineLive(this._state)) this.handlePauseTimeline();
-    }
+    const hasPast = paint.kind === "land" || isHistoricalMapMode(paint.mode);
     try {
-      const change = await this.gameInstance.setMapMode(mode);
-      this.applyTimelineChange(change);
+      // What has no past pulls the map back to the save date, also from a date that waits.
+      if (hasPast) this.adopt(await this.gameInstance.paint(paint));
+      else await this.show(this.gameInstance.paint(paint));
     } catch (error) {
-      console.error("Failed to set map mode:", error);
-      this.updateState(() => ({ currentMapMode: mode }));
+      if (!isAbortError(error)) console.error("Failed to paint the map:", error);
     }
   }
 
-  /** Adopt the worker's view of the timeline after any call that can move it. */
-  private applyTimelineChange(change: TimelineChange): void {
-    this.updateState(() => ({
-      currentMapMode: change.mapMode,
-      timelineMapDate: change.date,
-      // The requested date stays ahead of the map only while a request is
-      // queued behind this one.
-      timelineDate: this.timelineQueued ?? change.date,
-      mapModeGradient: change.gradient ?? null,
+  /** Take a view that has its own date, which one that waits or a playback would replace. */
+  private async show(reply: Promise<MapReply>): Promise<void> {
+    this.wantedDate = null;
+    this.handlePauseTimeline();
+    if (!this.adopt(await reply)) throw new DOMException("A later change won", "AbortError");
+  }
+
+  /** Show on the page what the map shows. False for the reply to a change that a later one passed. */
+  private adopt(reply: MapReply): boolean {
+    if (reply.order <= this.order) return false;
+    this.order = reply.order;
+    const hasNewLand = reply.isPick || reply.selectionGeneration !== this.selectionGeneration;
+    this.selectionGeneration = reply.selectionGeneration;
+    // A playback replies with equal values many times a second, which are no change to the page.
+    const keep = <T>(before: T, after: T) => (dequal(before, after) ? before : after);
+    this.updateState((state) => ({
+      currentMapMode: reply.mapMode,
+      paint: keep(state.paint, reply.paint),
+      mapKey: keep(state.mapKey, reply.key ?? null),
+      mapModeGradient: keep(state.mapModeGradient, reply.gradient ?? null),
+      selectionState: keep(state.selectionState, reply.selection),
+      selectionRevision: state.selectionRevision + (hasNewLand ? 1 : 0),
+      // A new date or paint keeps the selected entity, so the panel keeps its place.
+      userSelectionRevision: state.userSelectionRevision + (reply.isPick ? 1 : 0),
+      selectionPress: hasNewLand ? reply.press : state.selectionPress,
+      timelineMapDate: reply.date,
+      // The requested date stays ahead of the map while it waits.
+      timelineDate: this.wantedDate ?? reply.date,
     }));
+    return true;
   }
 
   private handleSetTimelineDate(date: Eu5DateComponents): void {
@@ -467,29 +480,24 @@ export class Eu5UIEngine implements AppEngine {
 
     // Coalesce: while the worker renders one date, remember only the newest
     // request, so a drag never queues a frame per pointer event.
-    if (this.timelineInFlight) {
-      this.timelineQueued = clamped;
-      return;
-    }
-    this.timelineRequest = this.sendTimelineDate(clamped);
+    this.wantedDate = clamped;
+    if (!this.timelineInFlight) this.timelineRequest = this.sendWantedDates();
   }
 
-  private async sendTimelineDate(date: Eu5DateComponents): Promise<void> {
+  private async sendWantedDates(): Promise<void> {
     this.timelineInFlight = true;
-    try {
-      const change = await this.gameInstance.setTimelineDate(date);
-      this.applyTimelineChange(change);
-    } catch (error) {
-      console.error("Failed to set timeline date:", error);
-    } finally {
-      this.timelineInFlight = false;
+    while (this.wantedDate) {
+      const date: Eu5DateComponents = this.wantedDate;
+      let reply: MapReply | null = null;
+      try {
+        reply = await this.gameInstance.setTimelineDate(date);
+      } catch (error) {
+        console.error("Failed to set timeline date:", error);
+      }
+      if (this.wantedDate && sameDate(this.wantedDate, date)) this.wantedDate = null;
+      if (reply) this.adopt(reply);
     }
-
-    const queued = this.timelineQueued;
-    this.timelineQueued = null;
-    if (queued !== null && !sameDate(queued, this._state.timelineMapDate)) {
-      await this.sendTimelineDate(queued);
-    }
+    this.timelineInFlight = false;
   }
 
   private handleStepTimeline(unit: TimelineStepUnit, direction: 1 | -1): void {
@@ -608,8 +616,7 @@ export class Eu5UIEngine implements AppEngine {
 
     // A date the player's last drag left in flight would otherwise answer in
     // the middle of the film, so it settles first.
-    await this.timelineRequest?.catch(() => {});
-    this.timelineQueued = null;
+    await this.timelineRequest;
 
     const plan = timelapsePlan({
       totalDays: daysBetween(timeline.start, timeline.end),
@@ -628,9 +635,9 @@ export class Eu5UIEngine implements AppEngine {
             frame === plan.frames - 1
               ? timeline.end
               : addDays(timeline.start, Math.round(frame * plan.daysPerFrame));
-          const change = await this.gameInstance.setTimelineDate(date);
-          this.applyTimelineChange(change);
-          return { date: change.date, repeat: 1 };
+          const reply = await this.gameInstance.setTimelineDate(date);
+          this.adopt(reply);
+          return { date: reply.date, repeat: 1 };
         },
       });
     } finally {

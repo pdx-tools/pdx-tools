@@ -34,8 +34,8 @@ pub(super) struct TableRows {
     country: CountryIndexedVecOwned<u32>,
     /// As [`CountryTable::alive`].
     pub(super) alive: CountryIndexedVecOwned<bool>,
-    locations: Vec<LocationIdx>,
-    location: LocationIndexedVec<u32>,
+    pub(super) locations: Vec<LocationIdx>,
+    pub(super) location: LocationIndexedVec<u32>,
     markets: Vec<MarketId>,
     market: FxHashMap<MarketId, u32>,
     state_religions: Interner<ReligionId>,
@@ -205,7 +205,7 @@ impl Eu5Workspace<'_> {
 
     /// The row of a present or past owner, by its id today. [`NONE`] for land
     /// without an owner.
-    fn owner_row(&self, id: CountryId) -> u32 {
+    pub(super) fn owner_row(&self, id: CountryId) -> u32 {
         if id.is_dummy() {
             return NONE;
         }
@@ -612,14 +612,10 @@ impl Eu5Presenter<'_, '_> {
             ..Default::default()
         };
         for &id in &rows.former.values {
-            let dead = workspace.timeline.identities.dead(id);
-            let dead = dead.expect("a former country is in the archive");
-            let name = OwnedCountryName::new(dead.name, dead.tag, dead.flag);
-            table.former.push(FormerCountry {
-                name: name.present(&self.ctx),
-                flag: dead.flag.unwrap_or(dead.tag).to_string(),
-                color_hex: dead.color.into(),
-            });
+            let former = self.former_country(id);
+            table
+                .former
+                .push(former.expect("a former country is in the archive"));
         }
         for &idx in &rows.countries {
             let entry = game.countries.index(idx);
@@ -676,6 +672,16 @@ impl Eu5Presenter<'_, '_> {
                 .push(overlord.map_or(NONE, |idx| rows.country[idx]));
         }
         table
+    }
+
+    pub(super) fn former_country(&self, id: CountryId) -> Option<FormerCountry> {
+        let dead = self.workspace.timeline.identities.dead(id)?;
+        let name = OwnedCountryName::new(dead.name, dead.tag, dead.flag);
+        Some(FormerCountry {
+            name: name.present(&self.ctx),
+            flag: dead.flag.unwrap_or(dead.tag).to_string(),
+            color_hex: dead.color.into(),
+        })
     }
 
     pub fn location_table(&self) -> LocationTable {

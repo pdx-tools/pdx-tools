@@ -1,4 +1,3 @@
-import type { CarriedView } from "./campaignCarry";
 import { wrap, transfer, proxy, releaseProxy } from "comlink";
 import type { Remote } from "comlink";
 import type {
@@ -8,8 +7,9 @@ import type {
   MapMode,
   SelectionSummaryData,
   Eu5DateComponents,
-  TimelineChange,
   TimelineData,
+  Paint,
+  View,
 } from "@/wasm/wasm_eu5";
 import type { WasmViewportInsets } from "@/wasm/wasm_pdx_map";
 import type { Eu5SaveData } from "./store/types";
@@ -20,7 +20,7 @@ import type { NewMap } from "@/features/engine/gameSession";
 import { fetchBundle, guardRelease, mapControls, startMapWorker } from "@/features/map/map-adapter";
 import type { MapEngine, MapWorker } from "@/features/map/map-adapter";
 import type { LocationClickChangeEvent } from "@/features/map/map-module";
-import type { SelectionListener } from "./workers/game/game-module";
+import type { MapReply, ReplyListener } from "./workers/game/game-module";
 import type {
   DatePlateColors,
   DatePlateFonts,
@@ -44,7 +44,7 @@ export type Eu5Worker = Remote<Eu5WorkerModule>;
 
 export type GameInstance = ReturnType<typeof saveWorker>;
 export type PaletteGradients = Record<GradientPalette, string>;
-export type { GradientConfig, DisplayData, SelectionSummaryData, TimelineChange, TimelineData };
+export type { GradientConfig, DisplayData, SelectionSummaryData, TimelineData };
 export type { BoxSelectOverlayRect } from "@/features/map/boxSelect";
 export type { CursorHint } from "@/features/map/map-module";
 
@@ -204,6 +204,7 @@ export type SaveQueries = Pick<
   | "getTable"
   | "getScope"
   | "getCountryDetail"
+  | "getLandTable"
   | "getMarketGoodDetail"
   | "getPriceHistories"
   | "searchEntities"
@@ -224,7 +225,6 @@ export type SaveCommands = Pick<
   | "clearMapHoverHighlight"
   | "narrowMap"
   | "toneMarkets"
-  | "toneLand"
   | "outline"
 >;
 
@@ -252,16 +252,14 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
   const map = mapControls(mapEngine, () => isReleased);
 
   let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
-  let selectionCallback: SelectionListener | null = null;
+  let replyCallback: ReplyListener | null = null;
   saveEngine.onHoverDisplayUpdate(
     proxy((data: DisplayData) => {
       hoverDisplayCallback?.(data);
     }),
   );
 
-  saveEngine.onSelectionUpdate(
-    proxy<SelectionListener>((...update) => selectionCallback?.(...update)),
-  );
+  saveEngine.onReply(proxy<ReplyListener>((reply) => replyCallback?.(reply)));
 
   // Nothing waits for this, because a save that is released in the middle of a
   // call never answers it. The date of the first frame comes after it anyway.
@@ -292,11 +290,13 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
     },
     getSaveMetadata: () => save.getSaveMetadata(),
     getPaletteGradients: (): Promise<PaletteGradients> => save.getPaletteGradients(),
-    setMapMode: (mode: MapMode): Promise<TimelineChange> => save.setMapMode(mode),
+    paint: (paint: Paint): Promise<MapReply> => save.paint(paint),
     getTimeline: (): Promise<TimelineData> => save.getTimeline(),
-    setTimelineDate: (date: Eu5DateComponents): Promise<TimelineChange> =>
-      save.setTimelineDate(date),
-    restoreCampaignView: (carry: CarriedView) => save.restoreCampaignView(carry),
+    setTimelineDate: (date: Eu5DateComponents): Promise<MapReply> => save.setTimelineDate(date),
+    restoreView: (view: View, click?: LocationClickChangeEvent): Promise<MapReply> =>
+      save.restoreView(view, click),
+    carryIn: (view: View, click?: LocationClickChangeEvent): Promise<MapReply> =>
+      save.carryIn(view, click),
     beginTimelapseRecording: (options: {
       framing: TimelapseFraming;
       output: { width: number; height: number };
@@ -324,8 +324,8 @@ export function saveWorker(saveEngine: SaveEngine, mapEngine: MapEngine, gameWor
       hoverDisplayCallback = callback;
     },
 
-    onSelectionUpdate: (callback: SelectionListener) => {
-      selectionCallback = callback;
+    onReply: (callback: ReplyListener) => {
+      replyCallback = callback;
     },
 
     jumpToLocation: (locationIdx: number, insets: WasmViewportInsets) =>

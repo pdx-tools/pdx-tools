@@ -4,11 +4,11 @@ import {
   useEu5Context,
   useEu5Engine,
   useEu5MapMode,
+  useEu5Paint,
   useEu5Timelapse,
   useEu5TimelineLive,
 } from "../store";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import { useLandMap } from "../features/country/landMap";
 import { usePricedGood } from "../features/trade/priceMap";
 import { MAP_MODE_GROUPS, MAP_MODES } from "./modeConfig";
 
@@ -27,12 +27,12 @@ export function Eu5ModeMenu() {
   const live = useEu5TimelineLive();
   const history = useMapHistory();
   const price = usePricedGood();
-  const land = useLandMap();
-  const shown = price ?? land;
+  const paint = useEu5Paint();
   const store = useEu5Context();
   const select = (value: MapMode) => {
-    if (value !== mode) void engine.trigger.selectMapMode(value);
-    else if (shown) shown.leave();
+    if (value !== mode || paint.kind !== "mode")
+      void engine.trigger.paint({ kind: "mode", mode: value });
+    else if (price) price.leave();
     else return;
     // A phone's full sheet hides the map that this paints. A collapsed inset stays so.
     const { insetOpen, showPick } = store.getState();

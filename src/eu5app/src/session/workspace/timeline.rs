@@ -106,10 +106,10 @@ impl<'bump> Eu5Workspace<'bump> {
         self.timeline.date == self.timeline.save_date
     }
 
-    /// True when the map mode can be drawn for a date other than the save
-    /// date. Only ownership has a history in the save.
-    pub fn is_historical_map_mode(mode: MapMode) -> bool {
-        matches!(mode, MapMode::Political)
+    /// True when the map mode can be drawn for the date. Only ownership has a
+    /// history in the save.
+    pub(super) fn can_date(&self, mode: MapMode, date: Eu5Date) -> bool {
+        date == self.save_date() || mode == MapMode::Political
     }
 
     pub fn timeline_summary(&self) -> TimelineSummary {
@@ -161,15 +161,11 @@ impl<'bump> Eu5Workspace<'bump> {
     /// forces the political map mode, because no other mode has a history.
     /// Returns the map changes caused by the date update.
     pub fn set_timeline_date(&mut self, date: Eu5Date) -> MapChange {
-        let start = self.timeline.record.start();
-        let start = start.unwrap_or(self.timeline.save_date);
-        let date = date.start_of_day().clamp(start, self.timeline.save_date);
-
+        let date = self.clamp_to_timeline(date);
         let was_live = self.is_timeline_live();
-        let was_political = self.current_map_mode == MapMode::Political;
+        let was_political = self.get_map_mode() == MapMode::Political;
         let was_narrowed = self.narrowed.is_some();
-        let from = self.timeline.date;
-        let (mut touched, stepped) = self.step_timeline_to(date);
+        let (touched, stepped) = self.step_timeline_to(date);
 
         // A step between two past dates in the political mode repaints only
         // the locations that changed hands. Playback steps one day at a time,
@@ -177,7 +173,6 @@ impl<'bump> Eu5Workspace<'bump> {
         // leaving the save date repaints everything, because the live map
         // also carries controller stripes.
         if was_political && !was_live && !self.is_timeline_live() {
-            touched.extend(self.retoned_since(from));
             let mut change = self.repaint_locations(&touched);
             change.dirty = change.dirty | stepped;
             let widened = was_narrowed && self.narrowed.is_none();
@@ -191,13 +186,16 @@ impl<'bump> Eu5Workspace<'bump> {
             return change;
         }
 
-        let mode = if self.is_timeline_live() || Self::is_historical_map_mode(self.current_map_mode)
-        {
-            self.current_map_mode
-        } else {
-            MapMode::Political
-        };
-        self.apply_map_mode(mode)
+        if !self.can_date(self.get_map_mode(), date) {
+            return self.set_shown(PreparedMap::Mode(MapMode::Political));
+        }
+        self.repaint()
+    }
+
+    pub(super) fn clamp_to_timeline(&self, date: Eu5Date) -> Eu5Date {
+        let start = self.timeline.record.start();
+        let start = start.unwrap_or(self.timeline.save_date);
+        date.start_of_day().clamp(start, self.timeline.save_date)
     }
 
     /// Move the owners to `date` and return the locations that changed:

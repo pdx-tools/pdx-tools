@@ -4,8 +4,8 @@ import { dequal } from "@/lib/dequal";
 export interface UndoView {
   /** The selection */
   pick: unknown;
-  /** The map mode */
-  mode: string;
+  /** The map mode, or what else the colors of the map stand for */
+  mode: unknown;
   /** The date or the two dates of the rule */
   date: unknown;
   /** The pages opened in the panel */
@@ -14,7 +14,7 @@ export interface UndoView {
 
 const isSamePlace = (a: UndoView, b: UndoView) => dequal(a.pick, b.pick) && dequal(a.path, b.path);
 const isSame = (a: UndoView, b: UndoView) =>
-  a.mode === b.mode && isSamePlace(a, b) && dequal(a.date, b.date);
+  dequal(a.mode, b.mode) && isSamePlace(a, b) && dequal(a.date, b.date);
 
 const LIMIT = 100;
 
@@ -32,7 +32,8 @@ export class UndoHistory<View extends UndoView, Camera> {
   /** The step that further changes can join */
   private open: { press: number; isDate: boolean } | null = null;
 
-  private isRestoring = false;
+  /** Where Undo is on its way to, and the last press before it */
+  private target: { view: View; press: number } | null = null;
   private listeners = new Set<() => void>();
 
   constructor(private view: View) {}
@@ -56,12 +57,12 @@ export class UndoHistory<View extends UndoView, Camera> {
     const { view: before, camera, open, press } = this;
     this.view = view;
     if (isSame(view, before)) return;
-    if (!camera || this.isRestoring) {
+    if (!camera || this.target) {
       this.open = null;
       return;
     }
 
-    const isDate = isSamePlace(view, before) && view.mode === before.mode;
+    const isDate = isSamePlace(view, before) && dequal(view.mode, before.mode);
     const joins = open !== null && (open.press === press || (isDate && open.isDate));
     // A run keeps its first press, so what a later press picks during a playback is a step.
     this.open = joins ? { press: open.press, isDate: isDate && open.isDate } : { press, isDate };
@@ -84,13 +85,18 @@ export class UndoHistory<View extends UndoView, Camera> {
     const last = this.steps.pop();
     const step = last && isSamePlace(last.view, this.view) ? { ...last, camera: null } : last;
     this.open = null;
-    this.isRestoring = step !== undefined;
+    this.target = step ? { view: step.view, press: this.press } : null;
     this.changed();
     return step;
   }
 
+  /** What the reader pressed for on the way there is a step from that view. */
   restored() {
-    this.isRestoring = false;
+    const { target, view } = this;
+    this.target = null;
+    if (!target || target.press === this.press) return;
+    this.view = target.view;
+    this.see(view);
   }
 
   private changed() {

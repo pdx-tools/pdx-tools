@@ -1,9 +1,8 @@
 import { useMemo } from "react";
 import { cx } from "class-variance-authority";
-import MapIcon from "@heroicons/react/24/outline/MapIcon";
-import { atlasIconButton } from "@/components/atlas/buttons";
+import type { LandDay, LandTable, UiCountryId } from "@/wasm/wasm_eu5";
 import { focusRing } from "@/components/game/focusRing";
-import { dateFromDayNumber, dayNumber, formatLongDate, yearOf } from "@/lib/gameDate";
+import { dateFromDayNumber, formatLongDate, yearOf } from "@/lib/gameDate";
 import { formatInt } from "@/lib/format";
 import { DataTable } from "@/components/panel/DataTable";
 import { pressRowName } from "@/components/panel/exactCells";
@@ -11,33 +10,28 @@ import { Section } from "@/components/panel/Panel";
 import { Series } from "@/components/panel/Series";
 import { setActions, useNarrowed, useSet } from "@/components/panel/set";
 import { CountryCell, OwnerFlag, ownerName } from "../../panel";
-import { useEu5SaveDate, useEu5Timeline } from "../../store";
+import { PaintButton } from "../../paint";
 import { NONE, UNKNOWN } from "../../tables";
 import type { CountryTab } from "./CountryPanel";
-import { landDays, locationsByYear } from "./figures";
-import type { LandDay, LandHistory, Move } from "./figures";
-import type { useLandToggle } from "./landMap";
+import type { Move } from "./figures";
 import type { LandMoves, World } from "./parts";
 
-interface TerritoryProps {
-  world: World;
-  moves: LandMoves;
-  /** The map of when the land came and went, for a save that dates it */
-  map: ReturnType<typeof useLandToggle>;
-}
+type TerritoryProps = CountryTab & { moves: LandMoves };
 
 /** The country had land at some time, as far as the save knows. */
 export const hasTerritory = (moves: LandMoves) =>
-  (moves.history ? moves.history.land.length : moves.gained.length + moves.lost.length) > 0;
+  moves.table
+    ? moves.table.canShow || moves.table.days.length > 0
+    : moves.gained.length + moves.lost.length > 0;
 
-export function TerritoryTab({ row, ...territory }: TerritoryProps & CountryTab) {
-  useSet("location", `${row} territory`);
+export function TerritoryTab(territory: TerritoryProps) {
+  useSet("location", `${territory.row} territory`);
   return <Territory {...territory} />;
 }
 
 /** How a country's land came and went. A save before 1.4 has only the last change of each location. */
-export function Territory({ world: { countries }, moves, map }: TerritoryProps) {
-  if (!moves.history)
+export function Territory({ world: { countries }, row, moves }: TerritoryProps) {
+  if (!moves.table)
     return (
       <>
         <Moves
@@ -49,23 +43,27 @@ export function Territory({ world: { countries }, moves, map }: TerritoryProps) 
         <Moves countries={countries} title="Last lost to" moves={moves.lost} unowned="Unowned" />
       </>
     );
-  const { land, counts } = moves.history;
+  const { counts, days } = moves.table;
   return (
     <>
-      <LocationsLine counts={counts} />
-      <TerritorialChanges countries={countries} land={land} map={map} />
+      {counts && <LocationsLine counts={counts} />}
+      <TerritorialChanges
+        countries={countries}
+        days={days}
+        row={moves.table.canShow ? row : undefined}
+      />
     </>
   );
 }
 
 /** How many locations the country had itself, each year */
-function LocationsLine({ counts }: Pick<LandHistory, "counts">) {
-  const start = dayNumber(useEu5Timeline().start);
-  const end = dayNumber(useEu5SaveDate());
-  const { days, values } = useMemo(() => locationsByYear(counts, start, end), [counts, start, end]);
-  const lines = useMemo(() => [{ name: "Locations", values }], [values]);
-  // Land that came or went at an unknown time makes every year of the line wrong.
-  if (days.length < 2 || counts.length === 0 || counts.some(({ day }) => day === NONE)) return null;
+function LocationsLine({ counts }: { counts: NonNullable<LandTable["counts"]> }) {
+  const days = useMemo(() => counts.map(({ day }) => day), [counts]);
+  const lines = useMemo(
+    () => [{ name: "Locations", values: counts.map(({ locations }) => locations) }],
+    [counts],
+  );
+  if (days.length < 2) return null;
   return (
     <Section title="Locations">
       <Series at={days} form="count" lines={lines} />
@@ -79,12 +77,39 @@ const number = "pl-3.5 text-right font-game-num tabular-nums @max-[440px]/panel:
 /** Each day on which land changed hands. A press on one leaves only its land on the map. */
 function TerritorialChanges({
   countries,
-  land,
-  map,
-}: Pick<World, "countries"> & Pick<LandHistory, "land"> & Pick<TerritoryProps, "map">) {
-  const days = useMemo(() => landDays(land), [land]);
+  days,
+  row,
+}: Pick<World, "countries"> &
+  Pick<LandTable, "days"> & {
+    /** The country, if the map can show them */
+    row: number | undefined;
+  }) {
   const pressed = useNarrowed("location")?.text;
-  if (days.length === 0) return null;
+  const title = (
+    <span className="flex items-center gap-2.5 @max-[440px]/panel:gap-1.5">
+      <span className="text-[14px] font-semibold text-ink">Territorial changes</span>
+      {row !== undefined && (
+        <PaintButton
+          paint={{
+            kind: "land",
+            country: {
+              id: countries.id[row] as UiCountryId,
+              tag: countries.refs[row].tag,
+            },
+          }}
+        />
+      )}
+    </span>
+  );
+  if (days.length === 0)
+    return (
+      row !== undefined && (
+        <section>
+          {title}
+          <p className="mt-1 text-ink-2">None</p>
+        </section>
+      )
+    );
   return (
     <section className="min-w-0 @min-[920px]/panel:max-w-[620px]">
       <table aria-label="Territorial changes" className="isolate w-full">
@@ -92,25 +117,7 @@ function TerritorialChanges({
         <thead className="sticky -top-1 z-10 shadow-[0_1px_var(--rule)]">
           <tr>
             <th scope="col" className={cx(head, "text-left whitespace-nowrap")}>
-              <span className="flex items-center gap-2.5 @max-[440px]/panel:gap-1.5">
-                <span className="text-[14px] font-semibold text-ink">Territorial changes</span>
-                {map && (
-                  <button
-                    type="button"
-                    disabled={map.isLocked}
-                    aria-pressed={map.isOn}
-                    aria-label="Show on map"
-                    title="Show on map"
-                    onClick={map.toggle}
-                    className={cx(
-                      atlasIconButton,
-                      "border border-edge hover:border-ink aria-pressed:border-ink aria-pressed:hover:bg-ink-2 pointer-coarse:size-9",
-                    )}
-                  >
-                    <MapIcon className="size-[18px]" />
-                  </button>
-                )}
-              </span>
+              {title}
             </th>
             <th scope="col" className={cx(head, "pl-3.5 text-left @max-[440px]/panel:pl-[9px]")}>
               Country
@@ -152,7 +159,7 @@ function TerritorialChanges({
                     onClick={(event) => {
                       const table = event.currentTarget.closest("table");
                       if (isPressed) setActions.clear(table);
-                      else setActions.narrow({ rows: day.locations, text }, table);
+                      else setActions.narrow({ rows: new Set(day.locations), text }, table);
                     }}
                     className={cx("font-game-num tabular-nums", focusRing)}
                   >

@@ -362,6 +362,51 @@ pub struct OwnershipTable {
     pub owner: Vec<u32>,
 }
 
+/// How the land of a country came and went, as [`OwnershipTable`] has it. Land of a
+/// present subject that the country once had is still the country's: the save has no
+/// subjects of the past. Whoever had land for a day at most never did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandTable {
+    /// [`Paint::Land`](crate::view::Paint::Land) can show this country: it had land,
+    /// and every change has a day.
+    pub can_show: bool,
+    /// Every day on which land changed hands, oldest first, then the day [`NONE`]
+    pub days: Vec<LandDay>,
+    /// How many locations the country had itself, each year from the start of the record
+    /// and on the last day. `None` where a location came or went at an unknown time.
+    pub counts: Option<Vec<LandCount>>,
+    /// The locations that it has today and did not have [`RECENT_YEARS`] ago, by row.
+    /// `None` where the save leaves a day out.
+    pub recent: Option<Vec<u32>>,
+}
+
+/// `country/LocationsTab.tsx` has the same number for its words.
+pub const RECENT_YEARS: i32 = 10;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandDay {
+    pub day: u32,
+    /// Location rows
+    pub locations: Vec<u32>,
+    pub gained: u32,
+    pub lost: u32,
+    /// How many locations changed hands with each other country, the most first: by
+    /// country row, which can be as in [`OwnershipTable::owner`]
+    pub others: Vec<(u32, u32)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandCount {
+    pub day: u32,
+    pub locations: u32,
+}
+
 /// What the selection covers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]

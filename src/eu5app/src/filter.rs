@@ -25,6 +25,15 @@ pub enum FilterSubject {
     Location(LocationIdx),
 }
 
+/// A country by its id, which it keeps when it changes its tag, and by its tag,
+/// which it keeps when it comes back with another id
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct LastingCountry {
+    pub id: UiCountryId,
+    pub tag: String,
+}
+
 /// A subject by what stays the same from one save of a campaign to the next
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -32,10 +41,7 @@ pub enum FilterSubject {
 pub enum LastingSubject {
     World,
     Players,
-    Country {
-        id: UiCountryId,
-        tag: String,
-    },
+    Country(LastingCountry),
     /// The id of the location at the center of the market
     Market {
         center: u32,

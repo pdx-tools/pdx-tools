@@ -5,7 +5,10 @@ use std::cmp::Reverse;
 impl<'bump> Eu5Workspace<'bump> {
     /// Get screenshot overlay data for the current map mode
     pub(crate) fn get_overlay_data(&self) -> crate::OverlayBodyConfigSource<'bump> {
-        self.get_overlay_data_for_map_mode(self.current_map_mode)
+        match self.shown_land() {
+            Some(history) => self.land_overlay_data(history),
+            None => self.get_overlay_data_for_map_mode(self.get_map_mode()),
+        }
     }
 
     pub(crate) fn get_overlay_data_for_map_mode(

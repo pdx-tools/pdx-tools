@@ -49,7 +49,7 @@ pub struct Eu5Workspace<'bump> {
     religion_fill_donors: OnceLock<LocationIndexedVec<Option<LocationIdx>>>,
 
     // Map app state (rendering)
-    current_map_mode: MapMode,
+    shown: PreparedMap,
     map_layout_key: String,
     /// The index of each location ID in snapshot frames of this layout.
     projection_location_index: OnceLock<FxHashMap<LocationId, LocationIdx>>,
@@ -75,10 +75,7 @@ pub struct Eu5Workspace<'bump> {
     /// The color of each market while a panel shows a figure of the markets,
     /// until the map mode changes.
     market_tones: Option<FxHashMap<MarketId, GpuColor>>,
-    /// The colors of the land while a panel shows when a country took and lost
-    /// it, until the map mode changes.
-    land_tones: Option<map_painter::LandTones>,
-    /// The land under the pointer while `land_tones` paint the map. It takes
+    /// The land under the pointer on the map of a country's land. It takes
     /// a stroke, because a lighter color would be that of another year.
     stroked: FxHashSet<LocationIdx>,
 
@@ -121,6 +118,7 @@ pub struct MapChange {
 mod details;
 pub mod entity_profile;
 mod hover;
+mod land;
 mod map_frame;
 mod map_names;
 mod map_painter;
@@ -133,11 +131,13 @@ mod selection_ops;
 mod tables;
 mod terrain_fill;
 mod timeline;
+mod view;
 
 pub use self::map_frame::LandGroups;
 pub(crate) use self::map_render::MapColors;
 pub use self::opening_view::OpeningView;
 pub use self::timeline::{TimelineNote, TimelineSummary, humanize_note_key};
+use self::view::PreparedMap;
 
 impl<'bump> Eu5Workspace<'bump> {
     /// Create a new workspace from loaded save data and game data provider
@@ -214,7 +214,7 @@ impl<'bump> Eu5Workspace<'bump> {
             fill_components,
             fill_donors,
             religion_fill_donors: OnceLock::new(),
-            current_map_mode: MapMode::Political,
+            shown: PreparedMap::Mode(MapMode::Political),
             map_layout_key,
             projection_location_index: OnceLock::new(),
             location_arrays,
@@ -230,7 +230,6 @@ impl<'bump> Eu5Workspace<'bump> {
             narrowed_is_listed: false,
             outlined: None,
             market_tones: None,
-            land_tones: None,
             stroked: FxHashSet::default(),
             timeline,
         };
@@ -289,7 +288,7 @@ impl std::fmt::Debug for Eu5Workspace<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Eu5Workspace")
             .field("gamestate", &self.gamestate)
-            .field("current_map_mode", &self.current_map_mode)
+            .field("map_mode", &self.get_map_mode())
             .finish_non_exhaustive()
     }
 }

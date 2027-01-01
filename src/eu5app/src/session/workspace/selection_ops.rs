@@ -1,8 +1,5 @@
 use super::*;
-use crate::filter::{
-    Filter, FilterPart, FilterSubject, LastingFilter, LastingSubject, ResolvedFilter, SelectionOp,
-    find_lasting,
-};
+use crate::filter::{FilterPart, FilterSubject, ResolvedFilter, SelectionOp};
 use eu5save::models::RealCountryId;
 
 impl<'bump> Eu5Workspace<'bump> {
@@ -153,7 +150,7 @@ impl<'bump> Eu5Workspace<'bump> {
             let Place {
                 country, market, ..
             } = self.places.locations[idx];
-            match self.current_map_mode {
+            match self.get_map_mode() {
                 MapMode::Markets => market.map(FilterSubject::Market),
                 _ => country.map(FilterSubject::Country),
             }
@@ -180,76 +177,6 @@ impl<'bump> Eu5Workspace<'bump> {
         self.change_filter(op, subjects)
     }
 
-    /// The filter for the next save of the campaign
-    pub fn lasting_filter(&self) -> LastingFilter {
-        let game = &self.gamestate;
-        let lasting = |subject| {
-            Some(match subject {
-                FilterSubject::World => LastingSubject::World,
-                FilterSubject::Players => LastingSubject::Players,
-                FilterSubject::Country(id) => {
-                    let id = id.country_id();
-                    let tag = match game.countries.get(id) {
-                        Some(idx) => game.countries.index(idx).tag().to_str(),
-                        None => self.timeline.identities.dead(id)?.tag,
-                    };
-                    let tag = tag.to_owned();
-                    LastingSubject::Country { id: id.into(), tag }
-                }
-                FilterSubject::Market(id) => LastingSubject::Market {
-                    center: game.market_manager.get(id)?.center.value(),
-                },
-                FilterSubject::Location(idx) => LastingSubject::Location { idx: idx.value() },
-            })
-        };
-        let parts = self.selection_state.filter().parts().iter();
-        LastingFilter(parts.filter_map(|part| part.and_then(lasting)).collect())
-    }
-
-    /// Bring in the filter of another save of the campaign. A part that is gone
-    /// from this save leaves it, and one without effect on the date of the map stays.
-    pub fn restore_filter(&mut self, LastingFilter(parts): LastingFilter) -> MapChange {
-        let game = &self.gamestate;
-        let owners: FxHashSet<_> = game.locations.iter().map(|x| x.location().owner).collect();
-        let countries = || {
-            game.countries.iter().filter_map(|entry| {
-                entry.data()?;
-                let id = entry.id();
-                Some((
-                    id.real_id()?,
-                    id.into(),
-                    entry.tag().to_str(),
-                    owners.contains(&id),
-                ))
-            })
-        };
-        let find = |subject| {
-            Some(match subject {
-                LastingSubject::World => FilterSubject::World,
-                LastingSubject::Players => {
-                    self.players().next()?;
-                    FilterSubject::Players
-                }
-                LastingSubject::Country { id, tag } => {
-                    let gone = || self.known_country(CountryId::new(id.0));
-                    FilterSubject::Country(find_lasting(countries(), id, &tag).or_else(gone)?)
-                }
-                LastingSubject::Market { center } => {
-                    let mut markets = game.market_manager.database.iter();
-                    let market = markets.find(|(_, market)| market.center.value() == center);
-                    FilterSubject::Market(market?.0)
-                }
-                LastingSubject::Location { idx } => {
-                    FilterSubject::Location(self.location_idx(idx)?)
-                }
-            })
-        };
-        let parts = parts.into_iter().filter_map(|part| part.and_then(find));
-        let resolved = Filter::new(parts.collect()).resolve(&self.places);
-        self.selection_state.clear_focus();
-        self.set_filter(resolved)
-    }
-
     /// Neither sea nor wasteland
     fn is_land(&self, idx: LocationIdx) -> bool {
         self.location_terrain(idx).is_passable()
@@ -258,7 +185,7 @@ impl<'bump> Eu5Workspace<'bump> {
     /// The country or the market that the map shows at a location. Filled
     /// terrain belongs to the country that it takes its color from.
     pub fn subject_at(&self, idx: LocationIdx) -> Option<FilterSubject> {
-        match self.current_map_mode {
+        match self.get_map_mode() {
             MapMode::Markets => self.market_at(idx).map(FilterSubject::Market),
             _ => self.country_at(idx).map(FilterSubject::Country),
         }
@@ -283,7 +210,7 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     /// The id today of an owner on any date
-    fn id_today(&self, owner: RealCountryId) -> RealCountryId {
+    pub(super) fn id_today(&self, owner: RealCountryId) -> RealCountryId {
         self.live_country_of(owner.country_id())
             .and_then(|idx| self.gamestate.countries.index(idx).id().real_id())
             .unwrap_or(owner)
@@ -394,21 +321,6 @@ impl<'bump> Eu5Workspace<'bump> {
         self.rebuild_colors()
     }
 
-    /// Focus `location` when it is in the selection. Otherwise nothing changes.
-    pub fn focus_in_selection(&mut self, location: LocationIdx) -> MapChange {
-        if !self.selection_state.contains(location) {
-            return self.no_map_change();
-        }
-        self.restore_focus(location)
-    }
-
-    /// Focus a location that had the focus with this filter before. Its land
-    /// can have left the filter on the timeline since.
-    pub fn restore_focus(&mut self, location: LocationIdx) -> MapChange {
-        self.selection_state.set_focus(location);
-        self.rebuild_colors()
-    }
-
     /// Return the GPU color ID needed to center the map at this location.
     pub fn center_at(&self, location_idx: eu5save::models::LocationIdx) -> Option<crate::ColorIdx> {
         self.gpu_indices[location_idx].map(|gpu_idx| crate::ColorIdx::new(gpu_idx.value()))
@@ -453,8 +365,8 @@ impl<'bump> Eu5Workspace<'bump> {
         };
         let locations = self.gamestate.locations.iter().map(|entry| entry.idx());
         let lit: Vec<_> = locations.filter(|&idx| is_lit(idx)).collect();
-        // Lighter land would have the tone of another day.
-        if self.land_tones.is_some() {
+        // Lighter land would have the shade of another year.
+        if self.shown_land().is_some() {
             self.stroke(lit);
             return;
         }
@@ -467,18 +379,18 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// The land that gives a location its tone: itself, or for filled terrain,
-    /// its donor on the timeline date. The sea and other wasteland have none.
-    pub(super) fn toned_source(&self, location_idx: LocationIdx) -> Option<LocationIdx> {
-        let source = self.political_fill_source(location_idx);
-        self.location_terrain(source)
-            .is_passable()
-            .then_some(source)
-    }
-
     pub fn handle_location_hover(&mut self, location_idx: eu5save::models::LocationIdx) {
-        if self.land_tones.is_some() {
-            self.stroke(self.toned_source(location_idx));
+        // The stroke is around what the tooltip names: land with a past, or a country.
+        if self.shown_land().is_some() {
+            if let Some((source, ..)) = self.land_at(location_idx) {
+                self.stroke([source]);
+            } else if let Some(country) = self.country_at(location_idx) {
+                let locations = self.gamestate.locations.iter().map(|entry| entry.idx());
+                let land: Vec<_> = locations
+                    .filter(|&idx| self.country_at(idx) == Some(country))
+                    .collect();
+                self.stroke(land);
+            }
             return;
         }
 
@@ -495,7 +407,7 @@ impl<'bump> Eu5Workspace<'bump> {
             return;
         }
 
-        let subject = if self.current_map_mode == MapMode::Markets {
+        let subject = if self.get_map_mode() == MapMode::Markets {
             let location = self.gamestate.locations.index(location_idx).location();
             location.market.map(MapSubject::Market)
         } else {

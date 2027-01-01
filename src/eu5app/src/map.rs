@@ -22,6 +22,7 @@ pub const JUMP_ZOOM: f32 = 1.0;
 const _: () = assert!(should_highlight_individual_locations(JUMP_ZOOM));
 
 #[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub enum MapMode {
     Political,

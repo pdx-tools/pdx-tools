@@ -11,7 +11,6 @@ import type * as LocalSaves from "@/features/campaign/localSaves";
 import type { OverlayReply } from "./workers/game/game-module";
 import type { LocationClickChangeEvent } from "@/features/map/map-module";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import type { Eu5Carry } from "./campaignCarry";
 
 const mocks = vi.hoisted(() => ({
   registry: null as LocalSaveRegistry | null,
@@ -23,10 +22,9 @@ const mocks = vi.hoisted(() => ({
   gate: vi.fn<(onClick: ((event: LocationClickChangeEvent) => void) | null) => Promise<void>>(
     async () => {},
   ),
-  restore: vi.fn<(carry: Eu5Carry) => Promise<void>>(async () => {}),
+  restore: vi.fn<AppTriggers["restoreView"]>(async () => {}),
   capture: vi.fn(() => ({
-    mapMode: "control" as const,
-    selection: null,
+    view: { paint: { kind: "mode" as const, mode: "control" as const }, filter: [] },
     viewport: null,
     insetOpen: false,
     mapNames: true,
@@ -98,14 +96,14 @@ const snapshotIds = ["a", "b", "c", "current"];
 const files = snapshotIds.map(
   (name, index) => new File([name], `${name}.eu5`, { lastModified: index + 1 }),
 );
-const engine: PreviewEngine & { trigger: Pick<AppTriggers, "restoreCampaignView"> } = {
+const engine: PreviewEngine & { trigger: Pick<AppTriggers, "restoreView"> } = {
   trigger: {
     connectMapFrames: async () => {},
     presentOverlay: mocks.present,
     stopOverlay: mocks.stop,
     clearOverlay: mocks.clear,
     setInputGate: mocks.gate,
-    restoreCampaignView: mocks.restore,
+    restoreView: mocks.restore,
   },
 };
 let state: {

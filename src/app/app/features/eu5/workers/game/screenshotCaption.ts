@@ -50,7 +50,10 @@ export function drawScreenshotCaption(
 
   // Table data
   tempCtx.font = bodyFont;
-  const { leftTable, rightTable } = overlayData.body;
+  // A table without rows has nothing to head.
+  const [leftTable, rightTable] = [overlayData.body.leftTable, overlayData.body.rightTable].map(
+    (table) => (table.rows.length > 0 ? table : { title: undefined, headers: [], rows: [] }),
+  );
   const maxRows = overlayData.body.maxRows || 10;
   const leftRows = leftTable.rows.slice(0, maxRows);
   const rightRows = rightTable.rows.slice(0, maxRows);

@@ -4,8 +4,8 @@
 use crate::{Eu5App, MapChangeData, into_ts, map_change_ts, vec_into_ts};
 use eu5app::entity_profile::{CountryRef, MarketRef};
 use eu5app::tables::{
-    CountryDetail, FormerCountry, Hegemon, MarketGoodDetail, PriceHistory, ReligionRef, ScopeKind,
-    War,
+    CountryDetail, FormerCountry, Hegemon, LandTable, MarketGoodDetail, PriceHistory, ReligionRef,
+    ScopeKind, War,
 };
 use eu5app::{GoodRef, tables};
 use eu5save::models::MarketId;
@@ -303,24 +303,10 @@ impl Eu5App {
         map_change_ts(self.app.tone_markets(tones))
     }
 
-    /// Paint these locations in the political mode in these packed colors, each
-    /// from its day on, and all other land as unowned, or the owners again. A
-    /// location can have several, oldest first. Another map mode ends this.
-    pub fn tone_land(
-        &mut self,
-        location_idxs: Option<Vec<u32>>,
-        days: Option<Vec<u32>>,
-        colors: Option<Vec<u32>>,
-    ) -> Result<Ts<MapChangeData>, JsError> {
-        let tones = location_idxs
-            .zip(days.zip(colors))
-            .map(|(idxs, (days, colors))| {
-                let tones = idxs.into_iter().zip(days.into_iter().zip(colors));
-                tones
-                    .map(|(idx, (day, color))| Ok((self.location(idx)?, day, color)))
-                    .collect::<Result<_, JsError>>()
-            })
-            .transpose()?;
-        map_change_ts(self.app.tone_land(tones))
+    /// How the land of the country in a row came and went. `None` for a save that does
+    /// not date its owners.
+    pub fn land_table(&self, country_row: u32) -> Result<Option<Ts<LandTable>>, JsError> {
+        let table = self.app().land_table(country_row);
+        table.map(into_ts).transpose()
     }
 }

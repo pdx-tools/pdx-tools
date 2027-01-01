@@ -22,7 +22,7 @@ function recording() {
     queries: {},
     commands: {},
     onHoverDisplayUpdate: vi.fn(),
-    onSelectionUpdate: vi.fn(),
+    onReply: vi.fn(),
     onBoxSelectRectUpdate: vi.fn(),
     onCursorHintUpdate: vi.fn(),
     onViewportChange: vi.fn(),

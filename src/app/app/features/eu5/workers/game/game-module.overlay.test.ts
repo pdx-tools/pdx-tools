@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { MapReply } from "./game-module";
 import type { Eu5Snapshot } from "../../history/analysisTypes";
 import { serveFrames } from "@/features/campaign/analysis/framePort";
 import type { GradientConfig } from "@/wasm/wasm_eu5";
@@ -82,10 +83,10 @@ beforeEach(() => {
     location_color_data: buffer,
     location_flag_data: buffer,
     grouping_table: () => new Uint32Array(),
-    has_land_tones: () => false,
     map_names: vi.fn((all: boolean) => ({
       names: () => [{ text: all ? "all" : "selected", locationCount: 0, pieceCount: 0 }],
       locations: () => new Uint16Array(),
+      edge_on_mixed_land: () => false,
       free: vi.fn(),
     })),
     paint_map_projection: vi.fn(() => ({
@@ -95,7 +96,7 @@ beforeEach(() => {
       change: { gradient, colorsChanged: true, flagsChanged: true },
       free: vi.fn(),
     })),
-    get_selection_summary: () => ({ isEmpty: true }),
+    map_state: () => ({ mapMode: "markets", selection: { isEmpty: true } }),
     clear_highlights: vi.fn(),
     handle_location_hover: vi.fn(),
     get_hover_data: vi.fn(),
@@ -103,7 +104,9 @@ beforeEach(() => {
     is_map_scoped: () => false,
     clear_focus_or_selection: vi.fn(change),
     change_area: vi.fn(change),
-    tone_land: vi.fn(change),
+    paint: vi.fn(change),
+    tone_markets: vi.fn(change),
+    set_timeline_date: () => ({ colorsChanged: false, flagsChanged: false }),
   };
   mocks.map.syncSave.mockResolvedValue(undefined);
   mocks.map.syncMapData.mockResolvedValue(undefined);
@@ -212,8 +215,47 @@ it("names the whole map for a recording, whatever the player filters meanwhile",
 it("films to the end in the colors of a page that closes meanwhile", async () => {
   const { save } = await open();
   await save.setRecording(true);
-  await save.toneLand(null);
-  expect(mocks.app.tone_land).not.toHaveBeenCalled();
+  await save.toneMarkets(null);
+  expect(mocks.app.tone_markets).not.toHaveBeenCalled();
   await save.setRecording(false);
-  expect(mocks.app.tone_land).toHaveBeenCalledOnce();
+  expect(mocks.app.tone_markets).toHaveBeenCalledOnce();
+});
+
+it("tells a click with Shift from one with Alt", async () => {
+  const { input } = await open();
+  for (const modifiers of [1, 4, 0]) input.click({ kind: "update", locationIdx: 4, modifiers });
+  input.click({ kind: "clear" });
+  expect(vi.mocked(mocks.app.click).mock.calls).toEqual([
+    ["add", 4],
+    ["remove", 4],
+    ["replace", 4],
+  ]);
+  expect(mocks.app.clear_focus_or_selection).toHaveBeenCalledOnce();
+});
+
+it("numbers a change when the map makes it, and says what is at the pointer now", async () => {
+  const { save, input } = await open();
+  const replies: MapReply[] = [];
+  const hovers = vi.fn();
+  save.onReply((reply) => void replies.push(reply));
+  save.onHoverDisplayUpdate(hovers);
+  input.hover({ kind: "update", locationIdx: 5 });
+  const drawn = Promise.withResolvers<void>();
+  mocks.map.syncMapData.mockReturnValueOnce(drawn.promise);
+
+  const painted = save.paint({ kind: "mode", mode: "markets" });
+  input.click({ kind: "update", locationIdx: 4, modifiers: 0 });
+  drawn.resolve();
+
+  expect(replies).toMatchObject([{ order: 2, isPick: true }]);
+  expect(await painted).toMatchObject({ order: 1, isPick: false });
+  expect(hovers).toHaveBeenCalledTimes(3);
+});
+
+it("sends the map nothing for a day without a change, also under the pointer", async () => {
+  const { save, input } = await open();
+  input.hover({ kind: "update", locationIdx: 5 });
+  mocks.map.syncMapData.mockClear();
+  await save.setTimelineDate({ year: 1400, month: 1, day: 1 });
+  expect(mocks.map.syncMapData).not.toHaveBeenCalled();
 });

@@ -51,7 +51,7 @@ impl<'a, 'bump> Eu5Presenter<'a, 'bump> {
     /// pick keeps all names, as the map keeps the colors around it.
     pub fn map_names(&self) -> crate::map_names::MapNames {
         let no_filter = SelectionState::default();
-        let scope = self.workspace.selection_state().map_scope();
+        let scope = self.workspace.map_scope();
         self.workspace
             .map_names(scope.unwrap_or(&no_filter))
             .present(&self.ctx)

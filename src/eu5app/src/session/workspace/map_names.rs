@@ -13,7 +13,7 @@ impl<'bump> Eu5Workspace<'bump> {
     /// religions or markets names those. Other maps name the realms of the
     /// map date. A filter that is not empty limits the names to its land.
     pub(crate) fn map_names(&self, filter: &SelectionState) -> MapNamesSource {
-        let names = match self.current_map_mode {
+        let names = match self.get_map_mode() {
             MapMode::Religion => self.category_names(
                 filter,
                 |_, location| location.religion,

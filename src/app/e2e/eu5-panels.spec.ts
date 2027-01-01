@@ -249,4 +249,7 @@ test("an older save says what it does not record, and no panel of it fails", asy
   await expect(
     inset.getByText("Saves from before patch 1.3 do not record what each country makes."),
   ).toBeVisible();
+  // It does not date its owners, so the page finds the last change of each location itself.
+  await inset.getByRole("tab", { name: "Locations" }).click();
+  await expect(link("Eidsvoll")).toBeVisible();
 });

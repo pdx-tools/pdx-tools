@@ -1,12 +1,11 @@
 import { CursorTooltip } from "@/components/CursorTooltip";
 import type { CursorPosition } from "@/components/CursorTooltip";
-import { dayNumber } from "@/lib/gameDate";
-import { useEu5HoverData, useEu5BoxSelectRect, useEu5TimelineMapDate } from "./store";
+import { useEu5HoverData, useEu5BoxSelectRect } from "./store";
 import { change, figure } from "@/components/panel/forms";
-import { useLandMap } from "./features/country/landMap";
 import { usePricedGood } from "./features/trade/priceMap";
 import type { PricedGood } from "./features/trade/priceMap";
 import { MAP_MODES } from "./plate/modeConfig";
+import { GAME_START } from "./tables";
 import type { DisplayData, HoverStat } from "@/wasm/wasm_eu5";
 
 interface Eu5CursorTooltipProps {
@@ -33,6 +32,25 @@ function formatHoverStat(stat: HoverStat): string | null {
   }
 }
 
+/** "Acquired 1354 from Prussia", and the subject that has it for the country */
+function pastText({
+  event,
+  year,
+  holder,
+  holderYear,
+}: Extract<DisplayData, { kind: "pastLand" }>): string {
+  const since = holder ? ` \u00b7 ${holder} since ${holderYear}` : "";
+  switch (event.kind) {
+    case "atStart":
+      // The record of a campaign from before 1.4 starts later than the campaign.
+      return `Owned ${year === GAME_START ? "since" : "before"} ${year}${since}`;
+    case "gained":
+      return (event.from ? `Acquired ${year} from ${event.from}` : `Settled ${year}`) + since;
+    case "lost":
+      return event.to ? `Lost ${year} to ${event.to}` : `Lost ${year}`;
+  }
+}
+
 function getTooltipContent(
   hoverData: DisplayData,
   priced: PricedGood | null,
@@ -56,6 +74,8 @@ function getTooltipContent(
         name: hoverData.name,
         stat: hoverData.dead ? "no longer exists" : null,
       };
+    case "pastLand":
+      return { name: hoverData.location.name, stat: pastText(hoverData) };
     case "market": {
       const { key, name } = hoverData.market;
       if (!priced) return { name, stat: figure(hoverData.marketValue, "amount") };
@@ -73,12 +93,7 @@ export function Eu5CursorTooltip({ cursorRef }: Eu5CursorTooltipProps) {
   const priced = usePricedGood();
   const isBoxSelecting = useEu5BoxSelectRect() !== null;
 
-  const land = useLandMap();
-  const day = dayNumber(useEu5TimelineMapDate());
-
-  let content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData, priced) : null;
-  if (content && land && hoverData?.kind === "location")
-    content = { ...content, stat: land.textOf(hoverData.location.key, day) };
+  const content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData, priced) : null;
 
   return (
     <CursorTooltip cursorRef={cursorRef} visible={content !== null}>

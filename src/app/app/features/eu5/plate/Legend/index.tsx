@@ -1,7 +1,6 @@
-import { useEu5MapMode, useEu5MapModeGradient } from "../../store";
+import { useEu5MapKey, useEu5MapMode, useEu5MapModeGradient } from "../../store";
 import { useMapHistory } from "../../history/context";
 import { RampLegend } from "@/components/atlas/TopLine";
-import { useLandMap } from "../../features/country/landMap";
 import { PRICE_RAMP, usePricedGood } from "../../features/trade/priceMap";
 import { figure } from "@/components/panel/forms";
 import { MAP_MODES } from "../modeConfig";
@@ -16,9 +15,9 @@ export function Legend() {
   const shown = useMapHistory()?.preview?.shown;
   const gradient = shown ? shown.gradient : live;
 
-  const land = useLandMap();
+  const key = useEu5MapKey();
   const price = usePricedGood();
-  if (land) return <LandLegend land={land} />;
+  if (!shown && key) return <LandLegend {...key} />;
   if (price)
     return (
       <RampLegend

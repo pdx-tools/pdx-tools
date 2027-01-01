@@ -6,9 +6,10 @@ use eu5app::game_data::GameData;
 use eu5app::game_data::Localization;
 use eu5app::game_data::{OptimizedGameBundle, OptimizedLocalizationBundle};
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
+use eu5app::view::{MapKey, Paint, View};
 use eu5app::{
-    CanvasDimensions, Eu5DateComponents, LandGroups, MapChange, MapDirty, MapMode as Eu5MapMode,
-    OpeningView, UiCountryId, UiCountryIdx,
+    CanvasDimensions, Eu5DateComponents, LandGroups, MapChange, MapDirty, MapMode, OpeningView,
+    UiCountryId, UiCountryIdx,
 };
 use eu5app::{Eu5AnySaveLoader, Eu5LoadedSave};
 use eu5app::{FilterSubject, LastingFilter, MapSubject, SelectionOp};
@@ -36,23 +37,6 @@ where
     T: Serialize + Tsify,
 {
     value.into_iter().map(into_ts).collect()
-}
-
-#[derive(Copy, Clone, Debug, Deserialize, Serialize, tsify::Tsify, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub enum MapMode {
-    Political,
-    Control,
-    Development,
-    Population,
-    Markets,
-    RgoLevel,
-    BuildingLevels,
-    Wealth,
-    UnrealizedTaxBase,
-    Religion,
-    StateEfficacy,
-    PopulationGrowth,
 }
 
 /// What a part of the filter is about. A country goes by its id in the save,
@@ -96,44 +80,6 @@ pub struct SelectionSummaryData {
     pub scope_display_name: Option<String>,
     /// The country, market or location that the selection resolves to.
     pub active_profile: Option<ActiveProfileIdentity>,
-}
-
-impl From<MapMode> for Eu5MapMode {
-    fn from(mode: MapMode) -> Self {
-        match mode {
-            MapMode::Political => Eu5MapMode::Political,
-            MapMode::Control => Eu5MapMode::Control,
-            MapMode::Development => Eu5MapMode::Development,
-            MapMode::Population => Eu5MapMode::Population,
-            MapMode::Markets => Eu5MapMode::Markets,
-            MapMode::RgoLevel => Eu5MapMode::RgoLevel,
-            MapMode::BuildingLevels => Eu5MapMode::BuildingLevels,
-            MapMode::Wealth => Eu5MapMode::Wealth,
-            MapMode::UnrealizedTaxBase => Eu5MapMode::UnrealizedTaxBase,
-            MapMode::Religion => Eu5MapMode::Religion,
-            MapMode::StateEfficacy => Eu5MapMode::StateEfficacy,
-            MapMode::PopulationGrowth => Eu5MapMode::PopulationGrowth,
-        }
-    }
-}
-
-impl From<Eu5MapMode> for MapMode {
-    fn from(mode: Eu5MapMode) -> Self {
-        match mode {
-            Eu5MapMode::Political => MapMode::Political,
-            Eu5MapMode::Control => MapMode::Control,
-            Eu5MapMode::Development => MapMode::Development,
-            Eu5MapMode::Population => MapMode::Population,
-            Eu5MapMode::Markets => MapMode::Markets,
-            Eu5MapMode::RgoLevel => MapMode::RgoLevel,
-            Eu5MapMode::BuildingLevels => MapMode::BuildingLevels,
-            Eu5MapMode::Wealth => MapMode::Wealth,
-            Eu5MapMode::UnrealizedTaxBase => MapMode::UnrealizedTaxBase,
-            Eu5MapMode::Religion => MapMode::Religion,
-            Eu5MapMode::StateEfficacy => MapMode::StateEfficacy,
-            Eu5MapMode::PopulationGrowth => MapMode::PopulationGrowth,
-        }
-    }
 }
 
 mod analysis;
@@ -183,6 +129,15 @@ impl From<MapChange> for MapChangeData {
     }
 }
 
+/// What a view that came back changed
+#[derive(Clone, Debug, Serialize, tsify::Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoredView {
+    pub change: MapChangeData,
+    /// The view has another filter or focus than the map had.
+    pub is_pick: bool,
+}
+
 /// A named event on the campaign timeline.
 #[derive(Clone, Debug, Serialize, tsify::Tsify)]
 #[serde(rename_all = "camelCase")]
@@ -210,20 +165,22 @@ pub struct TimelineData {
     pub notes: Vec<TimelineNote>,
 }
 
-/// The state of the map after the timeline moved.
+/// What the map shows
 #[derive(Clone, Debug, Serialize, tsify::Tsify)]
 #[serde(rename_all = "camelCase")]
-#[tsify(hashmap_as_object)]
-pub struct TimelineChange {
+pub struct MapState {
     /// The date the map shows, after clamping to the campaign. Equal to the
     /// timeline end when the map shows the save date.
     pub date: Eu5DateComponents,
-    /// The map mode after the move. A past date forces the political mode.
+    /// The mode whose borders, names and hover the map has, also under a `paint` of
+    /// another kind
     pub map_mode: MapMode,
-    /// True when the selected locations or their owners changed.
-    pub selection_changed: bool,
-    #[serde(flatten)]
-    pub map: MapChangeData,
+    pub paint: Paint,
+    pub key: Option<MapKey>,
+    pub gradient: Option<GradientConfig>,
+    pub selection: SelectionSummaryData,
+    /// Rises when the selected locations or their owners change.
+    pub selection_generation: u32,
 }
 
 fn date_from_components(date: &Eu5DateComponents) -> Result<eu5save::Eu5Date, JsError> {
@@ -861,20 +818,51 @@ impl Eu5App {
         }
     }
 
-    /// Switch map mode to the specified mode. A mode without a history pulls
-    /// the timeline back to the save date; read `date` from the result.
+    /// Change what the colors of the map stand for. What has no history pulls the
+    /// timeline back to the save date.
     #[wasm_bindgen]
-    pub fn set_map_mode(&mut self, mode: Ts<MapMode>) -> Result<Ts<TimelineChange>, JsError> {
-        let mode = mode.to_rust()?;
-        let generation = self.app().selection_state().selection_generation();
-        let change = self.app.set_map_mode(mode.into());
-        self.timeline_change(change, generation)
+    pub fn paint(&mut self, paint: Ts<Paint>) -> Result<Ts<MapChangeData>, JsError> {
+        map_change_ts(self.app.paint(&paint.to_rust()?))
     }
 
-    /// Get the current map mode
+    /// Show what the map of this save showed before.
     #[wasm_bindgen]
-    pub fn get_map_mode(&self) -> Result<Ts<MapMode>, JsError> {
-        into_ts(self.app().get_map_mode().into())
+    pub fn restore(&mut self, view: Ts<View>) -> Result<Ts<RestoredView>, JsError> {
+        let (change, is_pick) = self.app.restore(&view.to_rust()?);
+        into_ts(RestoredView {
+            change: change.into(),
+            is_pick,
+        })
+    }
+
+    /// Show what the map of another save of the campaign showed, as far as this save
+    /// has it.
+    #[wasm_bindgen]
+    pub fn carry_in(&mut self, view: Ts<View>) -> Result<Ts<MapChangeData>, JsError> {
+        map_change_ts(self.app.carry_in(&view.to_rust()?))
+    }
+
+    #[wasm_bindgen]
+    pub fn map_state(&self) -> Result<Ts<MapState>, JsError> {
+        let sel = self.app.selection_state();
+        let view = self.app.view();
+        into_ts(MapState {
+            date: self.app.timeline_date().into(),
+            map_mode: self.app.get_map_mode(),
+            paint: view.paint,
+            key: self.presenter().map_key(),
+            gradient: legend_to_gradient(self.app.no_map_change().legend),
+            selection: SelectionSummaryData {
+                is_empty: sel.is_empty(),
+                filter: view.filter,
+                is_players: sel.filter().is_players(),
+                focused_location: view.focus,
+                focused_location_display_name: self.presenter().focused_location_display_name(),
+                scope_display_name: self.presenter().scope_display_name(),
+                active_profile: self.presenter().active_profile_identity(),
+            },
+            selection_generation: sel.selection_generation() as u32,
+        })
     }
 
     /// The campaign timeline: its range, the dates borders changed, and the
@@ -910,30 +898,14 @@ impl Eu5App {
         })
     }
 
-    /// Show the map on a date. Returns the same buffer parts as the other map
-    /// operations through `location_arrays`; this returns the resulting state.
+    /// Show the map on a date. A past date ends a paint that has no history.
     #[wasm_bindgen]
     pub fn set_timeline_date(
         &mut self,
         date: Ts<Eu5DateComponents>,
-    ) -> Result<Ts<TimelineChange>, JsError> {
+    ) -> Result<Ts<MapChangeData>, JsError> {
         let date = date_from_components(&date.to_rust()?)?;
-        let generation = self.app().selection_state().selection_generation();
-        let change = self.app.set_timeline_date(date);
-        self.timeline_change(change, generation)
-    }
-
-    fn timeline_change(
-        &self,
-        change: MapChange,
-        generation: u64,
-    ) -> Result<Ts<TimelineChange>, JsError> {
-        into_ts(TimelineChange {
-            date: self.app().timeline_date().into(),
-            map_mode: self.app().get_map_mode().into(),
-            selection_changed: self.app().selection_state().selection_generation() != generation,
-            map: change.into(),
-        })
+        map_change_ts(self.app.set_timeline_date(date))
     }
 
     #[wasm_bindgen]
@@ -1036,16 +1008,6 @@ impl Eu5App {
         map_change_ts(self.app.change_area(op.to_rust()?, area))
     }
 
-    /// Bring in the filter of another save of the campaign. A part that is gone
-    /// from this save leaves it.
-    #[wasm_bindgen]
-    pub fn restore_filter(
-        &mut self,
-        filter: Ts<LastingFilter>,
-    ) -> Result<Ts<MapChangeData>, JsError> {
-        map_change_ts(self.app.restore_filter(filter.to_rust()?))
-    }
-
     /// Clear the current selection and focus.
     #[wasm_bindgen]
     pub fn clear_selection(&mut self) -> Result<Ts<MapChangeData>, JsError> {
@@ -1061,25 +1023,6 @@ impl Eu5App {
     ) -> Result<Ts<MapChangeData>, JsError> {
         let idx = self.location(location_idx)?;
         map_change_ts(self.app.set_focused_location(idx))
-    }
-
-    /// Focus `location_idx` when it is in the selection. Otherwise, as for an
-    /// index that is not in the save, nothing changes.
-    #[wasm_bindgen]
-    pub fn focus_in_selection(&mut self, location_idx: u32) -> Result<Ts<MapChangeData>, JsError> {
-        let change = match self.app.location_idx(location_idx) {
-            Some(idx) => self.app.focus_in_selection(idx),
-            None => self.app.no_map_change(),
-        };
-        map_change_ts(change)
-    }
-
-    /// Focus a location that had the focus with this filter before, also when
-    /// its land has left the filter on the timeline since.
-    #[wasm_bindgen]
-    pub fn restore_focus(&mut self, location_idx: u32) -> Result<Ts<MapChangeData>, JsError> {
-        let idx = self.location(location_idx)?;
-        map_change_ts(self.app.restore_focus(idx))
     }
 
     /// Clear the focused location.
@@ -1113,7 +1056,7 @@ impl Eu5App {
         let frame = eu5app::analysis::frame(&snapshot);
         let paint = self
             .app()
-            .paint_validated_map_projection(frame, mode.to_rust()?.into())
+            .paint_validated_map_projection(frame, mode.to_rust()?)
             .map_err(|e| JsError::new(&e.to_string()))?;
         let flags: &[u32] = bytemuck::cast_slice(paint.arrays.buffers().state_flags());
         Ok(ProjectionPaintData {
@@ -1136,21 +1079,6 @@ impl Eu5App {
         js_sys::Uint32Array::from(bytemuck::cast_slice::<_, u32>(&groups))
     }
 
-    /// What is selected, by name.
-    #[wasm_bindgen]
-    pub fn get_selection_summary(&self) -> Result<Ts<SelectionSummaryData>, JsError> {
-        let sel = self.app.selection_state();
-        into_ts(SelectionSummaryData {
-            is_empty: sel.is_empty(),
-            filter: self.app().lasting_filter(),
-            is_players: sel.filter().is_players(),
-            focused_location: sel.focused_location().map(|idx| idx.value()),
-            focused_location_display_name: self.presenter().focused_location_display_name(),
-            scope_display_name: self.presenter().scope_display_name(),
-            active_profile: self.presenter().active_profile_identity(),
-        })
-    }
-
     /// Get hover display data for a location based on the current interaction mode.
     /// Shows location-level detail when scoped and hovering an in-scope location.
     #[wasm_bindgen]
@@ -1161,20 +1089,13 @@ impl Eu5App {
     /// Get screenshot overlay data for the current map mode
     #[wasm_bindgen]
     pub fn get_overlay_data(&self) -> Result<Ts<ScreenshotOverlayData>, JsError> {
-        let map_mode_title = self.app().get_map_mode().name().to_string();
-        // The tallies of a country's land run up to the save, whatever the map's date.
-        let date = if self.app().has_land_tones() {
-            self.app().gamestate().metadata.date
-        } else {
-            self.app().timeline_date()
-        };
         let version = &self.app().gamestate().metadata.version;
         let patch_version = format!("{}.{}.{}", version.major, version.minor, version.patch);
 
         let overlay_data = self.presenter().get_overlay_data();
         into_ts(ScreenshotOverlayData {
-            title: map_mode_title,
-            date: date.date_fmt().to_string(),
+            title: self.presenter().overlay_title(),
+            date: self.app().timeline_date().date_fmt().to_string(),
             patch_version,
             body: OverlayBodyConfig::from(overlay_data),
         })
@@ -1207,16 +1128,10 @@ impl Eu5App {
         into_ts(self.presenter().location_search_entries())
     }
 
-    /// Whether the map shows when a country's land came and went.
-    #[wasm_bindgen]
-    pub fn has_land_tones(&self) -> bool {
-        self.app.has_land_tones()
-    }
-
     /// Whether the selection scopes the map, which its names follow.
     #[wasm_bindgen]
     pub fn is_map_scoped(&self) -> bool {
-        self.app.selection_state().map_scope().is_some()
+        self.app.map_scope().is_some()
     }
 
     /// The names to set on the map, the most important first: those of the
@@ -1224,11 +1139,14 @@ impl Eu5App {
     #[wasm_bindgen]
     pub fn map_names(&self, all: bool) -> Eu5MapNames {
         let presenter = self.presenter();
-        Eu5MapNames(if all {
-            presenter.unselected_map_names()
-        } else {
-            presenter.map_names()
-        })
+        Eu5MapNames {
+            names: if all {
+                presenter.unselected_map_names()
+            } else {
+                presenter.map_names()
+            },
+            edge_on_mixed_land: self.app.has_mixed_land(),
+        }
     }
 }
 
@@ -1309,19 +1227,29 @@ impl ProjectionPaintData {
 /// The names on the map. Their land is one buffer, which is quick to copy.
 #[wasm_bindgen]
 #[derive(Debug)]
-pub struct Eu5MapNames(eu5app::map_names::MapNames);
+pub struct Eu5MapNames {
+    names: eu5app::map_names::MapNames,
+    edge_on_mixed_land: bool,
+}
 
 #[wasm_bindgen]
 impl Eu5MapNames {
     #[wasm_bindgen]
     pub fn names(&self) -> Result<Vec<Ts<eu5app::map_names::MapName>>, JsError> {
-        vec_into_ts(self.0.names().to_vec())
+        vec_into_ts(self.names.names().to_vec())
+    }
+
+    /// Whether the land under one name has dark and light colors, so that its letters
+    /// need an edge
+    #[wasm_bindgen]
+    pub fn edge_on_mixed_land(&self) -> bool {
+        self.edge_on_mixed_land
     }
 
     /// The map color ids of the land of each name, in the order of the names.
     #[wasm_bindgen]
     pub fn locations(&self) -> Vec<u16> {
-        self.0
+        self.names
             .locations()
             .iter()
             .map(|color| color.value())

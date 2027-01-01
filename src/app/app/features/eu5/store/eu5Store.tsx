@@ -118,6 +118,8 @@ const useEu5Store = <T,>(selector: (state: Eu5State) => T): T =>
 
 export const useEu5Engine = () => useEu5Store((x) => x.engine);
 export const useEu5MapMode = () => useEu5Store((x) => x.appState.currentMapMode);
+export const useEu5Paint = () => useEu5Store((x) => x.appState.paint);
+export const useEu5MapKey = () => useEu5Store((x) => x.appState.mapKey);
 export const useEu5HoverData = () => useEu5Store((x) => x.appState.hoverDisplayData);
 export const useEu5OwnerBorders = () => useEu5Store((x) => x.appState.ownerBordersEnabled);
 export const useEu5MapNamesVisible = () => useEu5Store((x) => x.appState.mapNamesVisible);

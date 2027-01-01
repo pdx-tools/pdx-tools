@@ -6,13 +6,17 @@ use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
 use eu5app::analysis::{CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query};
 use eu5app::game_data::Localization;
 use eu5app::gradient::{MapLegend, palette_stops};
-use eu5app::hover::presentation::{DisplayData, HoverStat};
+use eu5app::hover::presentation::{DisplayData, HoverStat, LandEvent};
 use eu5app::tables::{NONE, WarSide};
-use eu5app::{Eu5SaveLoader, Eu5Workspace, FilterSubject, MapMode, SelectionOp};
-use eu5save::Eu5File;
+use eu5app::view::{MapKey, Paint};
+use eu5app::{
+    Eu5SaveLoader, Eu5Workspace, FilterSubject, LastingCountry, MapMode, OverlayTable, SelectionOp,
+    Srgb, TableCell, UiCountryId,
+};
 use eu5save::models::{
     CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank, PopulationType,
 };
+use eu5save::{Eu5Date, Eu5File};
 use jomini::common::PdsDate;
 use pdx_map::GpuColor;
 
@@ -567,6 +571,144 @@ pub fn past_owners_match_an_earlier_save(ws: &mut Eu5Workspace) {
         unrecorded += 1;
     }
     assert_eq!((changed, unrecorded), (8_790, 13));
+}
+
+/// Clanricarde took Kilconnell in 1342, lost it in 1361 and got it back in 1423, by the
+/// save file. The map, the pointer, the key, the page and the picture all say so.
+pub fn clanricarde_lost_its_land_and_got_it_back(
+    ws: &mut Eu5Workspace,
+    localization: &Localization,
+) {
+    let presenter = ws.presenter(localization);
+    let countries = presenter.country_table();
+    let row_of = |name: &str| countries.refs.iter().position(|x| x.country.name == name);
+    let row = row_of("Clanricarde").unwrap();
+    let id = UiCountryId(countries.id[row]);
+    let tag = countries.refs[row].tag.clone();
+    let [hy_many, offaly, england] =
+        ["Hy Many", "Offaly", "England"].map(|name| row_of(name).unwrap() as u32);
+    let locations = presenter.location_table();
+    let place = locations.names.iter().position(|name| name == "Kilconnell");
+    let (place, idx) = (
+        place.unwrap() as u32,
+        LocationIdx::new(locations.location[place.unwrap()]),
+    );
+
+    let land = ws.land_table(row as u32).unwrap();
+    let days = land.days.iter();
+    let days = days.filter(|day| day.locations.contains(&place));
+    let moves: Vec<_> = days
+        .map(|day| (day.day / 365, day.gained > 0, day.others[0].0))
+        .collect();
+    assert_eq!(
+        moves,
+        [
+            (1342, true, hy_many),
+            (1361, false, offaly),
+            (1423, true, england)
+        ]
+    );
+    // It had ten locations until that loss, and today those of the location table.
+    let counts = land.counts.unwrap();
+    let count = |year: usize| counts[year - 1337].locations;
+    let today = locations.owner.iter().filter(|&&owner| owner == row as u32);
+    assert_eq!((count(1361), count(1362)), (10, 0));
+    assert_eq!(counts.last().unwrap().locations as usize, today.count());
+
+    ws.paint(&Paint::Land {
+        country: LastingCountry { id, tag },
+    });
+    let counts = |table: OverlayTable| -> Vec<(String, i64)> {
+        let rows = table.rows.into_iter().map(|row| match &*row {
+            [TableCell::Text(name), TableCell::Integer(count)] => (name.clone(), *count),
+            _ => panic!("{row:?}"),
+        });
+        rows.collect()
+    };
+    let named = |name: &str| Some(name.to_string());
+    // Each event has its year and that of its step in the key. The last date leaves out 1361 to
+    // 1423, so the owner is the same and the shade is not.
+    for (year, event, lost) in [
+        (1340, None, 0),
+        (
+            1400,
+            Some((
+                1361,
+                1360,
+                LandEvent::Lost {
+                    to: named("Offaly"),
+                },
+            )),
+            10,
+        ),
+        (
+            1350,
+            Some((
+                1342,
+                1337,
+                LandEvent::Gained {
+                    from: named("Hy Many"),
+                },
+            )),
+            0,
+        ),
+        (
+            1440,
+            Some((
+                1423,
+                1420,
+                LandEvent::Gained {
+                    from: named("England"),
+                },
+            )),
+            10,
+        ),
+    ] {
+        ws.set_timeline_date(Eu5Date::from_ymd_opt(year, 1, 1).unwrap());
+        let presenter = ws.presenter(localization);
+        let slot = usize::from(ws.center_at(idx).unwrap().value());
+        let painted = ws.location_arrays().buffers().primary_colors()[slot];
+        let MapKey::Land { steps, .. } = presenter.map_key().unwrap();
+        let years: Vec<_> = steps.iter().map(|step| step.year).collect();
+        assert_eq!(years, [1337, 1360, 1380, 1400, 1420, 1440]);
+        match (presenter.hover_data(idx), &event) {
+            (DisplayData::HistoricalCountry { name, .. }, None) => {
+                assert_eq!((name.as_str(), painted), ("Hy Many", GpuColor::UNOWNED));
+            }
+            (
+                DisplayData::PastLand {
+                    event,
+                    year,
+                    holder,
+                    ..
+                },
+                Some((day, from, expected)),
+            ) => {
+                assert_eq!((&year, &event, holder), (day, expected, None));
+                let step = steps.iter().find(|step| step.year == *from).unwrap();
+                let (r, g, b) = painted.rgb();
+                let is_lost = matches!(event, LandEvent::Lost { .. });
+                let in_key = if is_lost { step.lost } else { step.gained };
+                assert_eq!(Srgb([r, g, b]), in_key, "{year}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let caption = presenter.get_overlay_data();
+        let lost: Vec<_> = (lost > 0)
+            .then(|| ("Offaly".into(), lost))
+            .into_iter()
+            .collect();
+        assert_eq!(counts(caption.right_table), lost, "{year}");
+    }
+    let presenter = ws.presenter(localization);
+    assert_eq!(
+        presenter.overlay_title(),
+        "Clanricarde: territorial changes"
+    );
+    let gained = counts(presenter.get_overlay_data().left_table);
+    let gained: Vec<_> = gained.iter().map(|(name, n)| (name.as_str(), *n)).collect();
+    assert_eq!(gained[..2], [("England", 9), ("Mayo", 3)]);
+    assert!(gained.contains(&("Hy Many", 2)) && gained.contains(&("Firceall", 1)));
 }
 
 /// The land of each country in the tables, joined by their rows, has the sums of the save.

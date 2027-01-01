@@ -1,4 +1,4 @@
-use super::map_painter::{self, LocationMarket, LocationValues, MapLayout, PaintRequest};
+use super::map_painter::{self, ColorBy, LocationMarket, LocationValues, MapLayout, PaintRequest};
 use super::terrain_fill::FillComponents;
 use super::*;
 use crate::map_projection::{
@@ -211,10 +211,9 @@ impl Eu5Workspace<'_> {
             fill: &self.fill_components,
         };
         let request = PaintRequest {
-            mode,
+            color_by: ColorBy::Mode(mode),
             scope: None,
             market_tones: None,
-            land_tones: None,
         };
         let painted = map_painter::paint(&values, &layout, &request);
         let mut arrays = self.location_arrays.clone();

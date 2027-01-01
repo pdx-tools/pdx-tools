@@ -14,7 +14,7 @@ it("ignores late hover events after a campaign save releases its worker", async 
   const game = {
     queries: {},
     onHoverDisplayUpdate: vi.fn(),
-    onSelectionUpdate: vi.fn(),
+    onReply: vi.fn(),
     onBoxSelectRectUpdate: vi.fn(),
     onCursorHintUpdate: vi.fn(),
     onViewportChange: vi.fn(),
