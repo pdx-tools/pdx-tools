@@ -9,7 +9,6 @@ import {
   useEu5TimelineLive,
 } from "../store";
 import type { MapMode } from "@/wasm/wasm_eu5";
-import { usePricedGood } from "../features/trade/priceMap";
 import { MAP_MODE_GROUPS, MAP_MODES } from "./modeConfig";
 
 const GROUPS = MAP_MODE_GROUPS.map((group) =>
@@ -26,14 +25,11 @@ export function Eu5ModeMenu() {
   const mode = useEu5MapMode();
   const live = useEu5TimelineLive();
   const history = useMapHistory();
-  const price = usePricedGood();
   const paint = useEu5Paint();
   const store = useEu5Context();
   const select = (value: MapMode) => {
-    if (value !== mode || paint.kind !== "mode")
-      void engine.trigger.paint({ kind: "mode", mode: value });
-    else if (price) price.leave();
-    else return;
+    if (value === mode && paint.kind === "mode") return;
+    void engine.trigger.paint({ kind: "mode", mode: value });
     // A phone's full sheet hides the map that this paints. A collapsed inset stays so.
     const { insetOpen, showPick } = store.getState();
     if (insetOpen) showPick();

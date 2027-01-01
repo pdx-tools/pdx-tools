@@ -4,6 +4,7 @@ use crate::MapMode;
 use crate::color::Srgb;
 use crate::entity_profile::CountryRef;
 use crate::filter::{LastingCountry, LastingFilter};
+use crate::presentation::GoodRef;
 use crate::session::Eu5DateComponents;
 use crate::tables::FormerCountry;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,11 @@ pub enum Paint {
     Land {
         country: LastingCountry,
     },
+    /// What a good costs in each market.
+    Price {
+        /// The good's key in the game files
+        good: String,
+    },
 }
 
 /// The colors of a map whose mode does not say what they stand for
@@ -56,6 +62,18 @@ pub enum MapKey {
         /// the first day of its year.
         steps: Vec<LandKeyStep>,
         has_lost: bool,
+    },
+    Price {
+        good: GoodRef,
+        /// The good's row in the tables
+        row: u32,
+        /// Also that of a picture of the map
+        title: String,
+        /// What the world's buyers paid for a unit last month, in ducats
+        average: f64,
+        /// The colors of half the average or less, of the average, and of double or more.
+        /// The steps between are even in the logarithm of the price.
+        ramp: [Srgb; 3],
     },
 }
 

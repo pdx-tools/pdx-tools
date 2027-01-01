@@ -1,12 +1,11 @@
 //! Builds the tables of [`crate::tables`] from the save.
 
+use super::price::{Balance, is_trader, is_user, price_color, units_of};
 use super::*;
 use crate::filter::{FilterPart, FilterSubject};
 use crate::map_measurements::{great_power_points_recorded, great_power_rank};
 use crate::population::{POP_SIZE_SCALE, location_natural_change, pop_people, pop_type_index};
-use crate::presentation::{
-    GoodRefSource, LocalizationContext, OwnedCountryName, Present, interpolate_name,
-};
+use crate::presentation::{LocalizationContext, OwnedCountryName, Present, interpolate_name};
 use crate::tables::{
     BuildingTable, CountryGoodsTable, CountryTable, ESTATES, FlowTable, FormerCountry,
     GoodBreakdownEntry, Hegemon, HegemonKind, LocationTable, MarketGoodDetail, NONE,
@@ -860,8 +859,6 @@ impl Eu5Presenter<'_, '_> {
     }
 
     pub fn trade_table(&self) -> TradeTable {
-        const TRADERS: [&str; 2] = ["Trade", "BurgherTrades"];
-
         let workspace = self.workspace;
         let production = workspace.production_table();
         let good_rows = production.good_rows();
@@ -869,10 +866,10 @@ impl Eu5Presenter<'_, '_> {
             goods: production
                 .goods
                 .iter()
-                .map(|key| GoodRefSource(GoodName::new(BStr::new(key.as_bytes()))))
-                .map(|good| good.present(&self.ctx))
+                .map(|key| self.good_ref(key))
                 .collect(),
             base_price: production.base_prices.clone(),
+            average_paid: workspace.average_paid(),
             ..Default::default()
         };
         let markets = workspace.gamestate.market_manager.database.iter();
@@ -885,37 +882,37 @@ impl Eu5Presenter<'_, '_> {
             table.center.push(center.unwrap_or(NONE));
 
             for good in market.goods {
-                let sum = |entries: &[(BStr, f64)], counts: &dyn Fn(&str) -> bool| -> f64 {
-                    let counted = entries
-                        .iter()
-                        .filter(|(category, _)| counts(category.to_str()));
-                    counted.map(|(_, amount)| amount).sum()
-                };
-                let traders = |category: &str| TRADERS.contains(&category);
-                let users = |category: &str| !traders(category) && category != "Construction";
                 let made_by = |source: &str| {
-                    sum(good.production_supplied, &|category| category == source) as f32
+                    units_of(good.production_supplied, |category| category == source) as f32
                 };
+                let good_row = good_rows[good.good.to_str()];
                 table.sources_recorded |= !good.production_supplied.is_empty();
                 table.market.push(row);
-                table.good.push(good_rows[good.good.to_str()]);
+                table.good.push(good_row);
                 table.price.push(good.price as f32);
+                let average = table.average_paid[good_row as usize];
+                let color = (average > 0.0).then(|| price_color(good.price / average).rgb());
+                let packed = |(r, g, b)| u32::from_be_bytes([0, r, g, b]);
+                table.price_color.push(color.map_or(0, packed));
                 table.supply.push(good.supply as f32);
                 // The save has a few demands below 0.
                 table.demand.push(good.demand.max(0.0) as f32);
                 table.taken.push(good.total_taken as f32);
                 table.stockpile.push(good.stockpile as f32);
-                let made = sum(good.supplied, &|category| category == "Production");
-                table.made.push(made as f32);
+                let balance = Balance::of(good);
+                table.made.push(balance.made as f32);
                 table.made_rgo.push(made_by("RawMaterials"));
                 table.made_buildings.push(made_by("Buildings"));
                 table.made_base.push(made_by("Base"));
-                table.exported.push(sum(good.taken, &traders) as f32);
-                table.imported.push(sum(good.supplied, &traders) as f32);
-                let asked = sum(good.demanded, &users).max(0.0);
-                let short = asked - sum(good.taken, &users);
+                table.exported.push(units_of(good.taken, is_trader) as f32);
+                table
+                    .imported
+                    .push(units_of(good.supplied, is_trader) as f32);
+                let short = balance.asked - units_of(good.taken, is_user);
                 table.short.push(short.max(0.0) as f32);
-                table.asked.push(asked as f32);
+                table.asked.push(balance.asked as f32);
+                table.deficit.push(balance.deficit as f32);
+                table.surplus.push(balance.surplus as f32);
             }
             for merchant in market.merchants {
                 if let Some(country) = workspace.country_row(merchant.country) {

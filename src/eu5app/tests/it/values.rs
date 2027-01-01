@@ -18,7 +18,7 @@ use eu5save::models::{
 };
 use eu5save::{Eu5Date, Eu5File};
 use jomini::common::PdsDate;
-use pdx_map::GpuColor;
+use pdx_map::{GpuColor, LocationFlags};
 
 const GRADIENT_MODES: [MapMode; 9] = [
     MapMode::Control,
@@ -668,7 +668,9 @@ pub fn clanricarde_lost_its_land_and_got_it_back(
         let presenter = ws.presenter(localization);
         let slot = usize::from(ws.center_at(idx).unwrap().value());
         let painted = ws.location_arrays().buffers().primary_colors()[slot];
-        let MapKey::Land { steps, .. } = presenter.map_key().unwrap();
+        let Some(MapKey::Land { steps, .. }) = presenter.map_key() else {
+            panic!("no key of land");
+        };
         let years: Vec<_> = steps.iter().map(|step| step.year).collect();
         assert_eq!(years, [1337, 1360, 1380, 1400, 1420, 1440]);
         match (presenter.hover_data(idx), &event) {
@@ -709,6 +711,105 @@ pub fn clanricarde_lost_its_land_and_got_it_back(
     let gained: Vec<_> = gained.iter().map(|(name, n)| (name.as_str(), *n)).collect();
     assert_eq!(gained[..2], [("England", 9), ("Mayo", 3)]);
     assert!(gained.contains(&("Hy Many", 2)) && gained.contains(&("Firceall", 1)));
+}
+
+/// The world paid 2.76 ducats for cloth, and Mubemde less than half of that, by the save
+/// file. The map, the pointer, the key, the table and the picture all say so.
+pub fn cloth_is_cheap_in_mubemde(ws: &mut Eu5Workspace, localization: &Localization) {
+    let trade = ws.presenter(localization).trade_table();
+    let good = trade.goods.iter().position(|x| x.key == "cloth").unwrap();
+    let market_of = |name: &str| {
+        let row = trade.markets.iter().position(|x| x.market.name == name);
+        let row = row.unwrap();
+        let center = LocationIdx::new(trade.markets[row].anchor_location_idx.value());
+        (row as u32, center)
+    };
+    let (mubemde, center) = market_of("Mubemde Market");
+    let (_, tongatapu) = market_of("Tongatapu Market");
+    ws.paint(&Paint::Price {
+        good: "cloth".into(),
+    });
+
+    let presenter = ws.presenter(localization);
+    let Some(MapKey::Price {
+        title,
+        average,
+        ramp,
+        ..
+    }) = presenter.map_key()
+    else {
+        panic!("no key of a price");
+    };
+    assert_eq!(
+        (title.as_str(), (average * 100.0).round()),
+        ("Cloth price", 276.0)
+    );
+    let painted = |idx| {
+        let slot = usize::from(ws.center_at(idx).unwrap().value());
+        Srgb::from(ws.location_arrays().buffers().primary_colors()[slot])
+    };
+    assert_eq!(painted(center), ramp[0]);
+    // It neither lacks cloth nor has any over.
+    assert_eq!(painted(tongatapu), Srgb::from(GpuColor::UNOWNED));
+    let mut cells = (0..trade.good.len()).filter(|&i| trade.good[i] == good as u32);
+    let cell = cells.find(|&i| trade.market[i] == mubemde).unwrap();
+    let Srgb([r, g, b]) = ramp[0];
+    assert_eq!(trade.price_color[cell].to_be_bytes(), [0, r, g, b]);
+
+    let priced = |stat: &HoverStat| match stat {
+        HoverStat::Price { value } => Some((value * 1000.0).round()),
+        HoverStat::None => None,
+        other => panic!("{other:?}"),
+    };
+    let market_price = |idx| match presenter.hover_data(idx) {
+        DisplayData::Market { stat, .. } => priced(&stat),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(market_price(center), Some(1346.0));
+    assert_eq!(market_price(tongatapu), None);
+
+    // A country that is picked does not take the pointer off its markets.
+    let owner = FilterSubject::Country(ws.country_at(center).unwrap());
+    ws.change_filter(SelectionOp::Replace, vec![owner]);
+    ws.handle_location_hover(center);
+    let flags = ws.location_arrays().buffers().state_flags();
+    let is_lit = |look: &&LocationFlags| look.contains(LocationFlags::HIGHLIGHTED);
+    assert!(flags.iter().filter(is_lit).count() > 1);
+    let hovered = ws.presenter(localization).hover_data(center);
+    assert!(matches!(hovered, DisplayData::Market { .. }), "{hovered:?}");
+
+    // In the market that is picked, the pointer is on a location. The picture is of the world.
+    ws.click(SelectionOp::Replace, center);
+    let presenter = ws.presenter(localization);
+    match presenter.hover_data(center) {
+        DisplayData::Location { stat, .. } => assert_eq!(priced(&stat), Some(1346.0)),
+        other => panic!("{other:?}"),
+    }
+    let caption = presenter.get_overlay_data();
+    let first = |table: &OverlayTable| match &*table.rows[0] {
+        [
+            TableCell::Text(name),
+            TableCell::Float { value: units, .. },
+            TableCell::Float { value: price, .. },
+        ] => (name.clone(), units.round(), (price * 100.0).round()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(first(&caption.left_table), ("Varanasi".into(), 39.0, 302.0));
+    assert_eq!(
+        first(&caption.right_table),
+        ("Constantinople".into(), 26.0, 246.0)
+    );
+
+    // Nobody bought steel.
+    ws.paint(&Paint::Price {
+        good: "steel".into(),
+    });
+    assert_eq!(
+        ws.view().paint,
+        Paint::Mode {
+            mode: MapMode::Markets
+        }
+    );
 }
 
 /// The land of each country in the tables, joined by their rows, has the sums of the save.

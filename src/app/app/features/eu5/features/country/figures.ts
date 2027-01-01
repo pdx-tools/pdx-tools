@@ -202,14 +202,13 @@ export function goodsOf(
     if (madeBy(made, i) > (own.get(good) ?? Infinity)) above[good]++;
   });
   const units = sumBy(null, trade.good, trade.goods.length, trade.made);
-  const average = averagePrices(trade, trade.made);
-  const paid = averagePrices(trade, trade.taken);
+  const average = averagePrices(trade);
   return [...own].map(([row, amount]) => ({
     row,
     units: amount,
     worldUnits: units[row],
     output: amount * (average[row] ?? 0),
-    paid: paid[row],
+    paid: trade.averagePaid[row] || null,
     basePrice: trade.basePrice[row],
     rank: above[row] + 1,
   }));

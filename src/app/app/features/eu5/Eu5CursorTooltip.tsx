@@ -2,8 +2,6 @@ import { CursorTooltip } from "@/components/CursorTooltip";
 import type { CursorPosition } from "@/components/CursorTooltip";
 import { useEu5HoverData, useEu5BoxSelectRect } from "./store";
 import { change, figure } from "@/components/panel/forms";
-import { usePricedGood } from "./features/trade/priceMap";
-import type { PricedGood } from "./features/trade/priceMap";
 import { MAP_MODES } from "./plate/modeConfig";
 import { GAME_START } from "./tables";
 import type { DisplayData, HoverStat } from "@/wasm/wasm_eu5";
@@ -25,6 +23,10 @@ function formatHoverStat(stat: HoverStat): string | null {
       return stat.value.religion.name;
     case "markets":
       return figure(stat.value.access, MAP_MODES.markets.form);
+    case "marketValue":
+      return figure(stat.value.value, "amount");
+    case "price":
+      return figure(stat.value.value, "price");
     case "populationGrowth":
       return `${change(stat.value.value, MAP_MODES.populationGrowth.form)}/yr`;
     default:
@@ -51,18 +53,14 @@ function pastText({
   }
 }
 
-function getTooltipContent(
-  hoverData: DisplayData,
-  priced: PricedGood | null,
-): TooltipContent | null {
+function getTooltipContent(hoverData: DisplayData): TooltipContent | null {
   switch (hoverData.kind) {
     case "clear":
       return null;
     case "location":
       return {
         name: hoverData.location.name,
-        // The map shows the price of its market, and not its access to it.
-        stat: priced ? null : formatHoverStat(hoverData.stat),
+        stat: formatHoverStat(hoverData.stat),
       };
     case "country":
       return {
@@ -76,12 +74,8 @@ function getTooltipContent(
       };
     case "pastLand":
       return { name: hoverData.location.name, stat: pastText(hoverData) };
-    case "market": {
-      const { key, name } = hoverData.market;
-      if (!priced) return { name, stat: figure(hoverData.marketValue, "amount") };
-      const price = priced.prices.get(key);
-      return { name, stat: price === undefined ? null : figure(price, "price") };
-    }
+    case "market":
+      return { name: hoverData.market.name, stat: formatHoverStat(hoverData.stat) };
   }
 
   const _exhaustive: never = hoverData;
@@ -90,10 +84,9 @@ function getTooltipContent(
 
 export function Eu5CursorTooltip({ cursorRef }: Eu5CursorTooltipProps) {
   const hoverData = useEu5HoverData();
-  const priced = usePricedGood();
   const isBoxSelecting = useEu5BoxSelectRect() !== null;
 
-  const content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData, priced) : null;
+  const content = !isBoxSelecting && hoverData ? getTooltipContent(hoverData) : null;
 
   return (
     <CursorTooltip cursorRef={cursorRef} visible={content !== null}>

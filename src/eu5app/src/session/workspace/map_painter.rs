@@ -1,12 +1,12 @@
 //! The coloring rules of each map mode. The live save and a snapshot frame
 //! supply the values through [`LocationValues`].
+use super::price::GoodPrice;
 use super::terrain_fill::FillComponents;
 use crate::gradient::{self, GradientScale, MapLegend};
 use crate::land::LandHistory;
 use crate::map_projection::{Fraction, Metric};
 use crate::{MapMode, SelectionState, Terrain};
 use eu5save::Eu5Date;
-use eu5save::hash::FxHashMap;
 use eu5save::models::{LocationIdx, LocationIndexedVec, MarketId};
 use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays};
 
@@ -68,15 +68,14 @@ pub(crate) enum ColorBy<'a> {
     Mode(MapMode),
     /// The land of a country up to a date, with the filled terrain of the political mode
     Land(&'a LandHistory, Eu5Date),
+    /// The price of a good in the market of the location
+    Price(&'a GoodPrice),
 }
 
 pub(crate) struct PaintRequest<'a> {
     pub color_by: ColorBy<'a>,
     /// See [`SelectionState::map_scope`].
     pub scope: Option<&'a SelectionState>,
-    /// The colors of the markets mode in place of the markets' own. Land in
-    /// any other market is painted as land that nobody owns.
-    pub market_tones: Option<&'a FxHashMap<MarketId, GpuColor>>,
 }
 
 /// Land that the country has not had yet is painted as land that nobody owns.
@@ -365,16 +364,17 @@ pub(crate) fn paint(
                 legend: MapLegend::Qualitative,
             }
         }
-        ColorBy::Mode(MapMode::Markets) if let Some(tones) = request.market_tones => {
-            let tone_of = |idx| {
+        ColorBy::Price(price) => {
+            let price_color = |idx| {
                 values.owner(idx)?;
-                tones.get(&MarketId::new(values.market_id(idx)?)).copied()
+                let market = MarketId::new(values.market_id(idx)?);
+                Some(price.markets.get(&market)?.color)
             };
             PaintedMap {
                 primary: locations
                     .map(|idx| {
                         terrain_color(layout, idx)
-                            .or_else(|| tone_of(idx))
+                            .or_else(|| price_color(idx))
                             .unwrap_or(GpuColor::UNOWNED)
                     })
                     .collect(),

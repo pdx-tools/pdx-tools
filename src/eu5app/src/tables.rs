@@ -234,6 +234,9 @@ pub struct TradeTable {
     pub goods: Vec<GoodRef>,
     /// The price in ducats that the game files give each good, by good.
     pub base_price: Vec<f64>,
+    /// What the world's buyers paid for a unit last month on average, in ducats, by
+    /// good. 0 where nobody bought it.
+    pub average_paid: Vec<f64>,
     /// The market rows of every table.
     pub markets: Vec<MarketRef>,
     /// The save's id of each market's center, by market. It is the same in every
@@ -243,12 +246,15 @@ pub struct TradeTable {
     pub center: Vec<u32>,
 
     /// Market row. This column and the next name the cell that the columns
-    /// down to `asked` are of.
+    /// down to `surplus` are of.
     pub market: Vec<u32>,
     /// Good row.
     pub good: Vec<u32>,
     /// Ducats a unit. 0 where the save has no price.
     pub price: Vec<f32>,
+    /// The color of the price on the map of the good's prices, as 0xRRGGBB. 0 where the
+    /// good has no average.
+    pub price_color: Vec<u32>,
     pub supply: Vec<f32>,
     /// 0 for the few cells that the save has below it.
     pub demand: Vec<f32>,
@@ -271,6 +277,10 @@ pub struct TradeTable {
     pub short: Vec<f32>,
     /// Units asked for by the same.
     pub asked: Vec<f32>,
+    /// `asked` beyond `made`, and the other way around: before trade, so a market that
+    /// sold its surplus can still be short.
+    pub deficit: Vec<f32>,
+    pub surplus: Vec<f32>,
     /// The save has production by source. Patches from 1.3 do.
     pub sources_recorded: bool,
 

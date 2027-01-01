@@ -105,7 +105,6 @@ beforeEach(() => {
     clear_focus_or_selection: vi.fn(change),
     change_area: vi.fn(change),
     paint: vi.fn(change),
-    tone_markets: vi.fn(change),
     set_timeline_date: () => ({ colorsChanged: false, flagsChanged: false }),
   };
   mocks.map.syncSave.mockResolvedValue(undefined);
@@ -210,15 +209,6 @@ it("names the whole map for a recording, whatever the player filters meanwhile",
   expect(shown()).toBe("all");
   await save.setRecording(false);
   expect(shown()).toBe("selected");
-});
-
-it("films to the end in the colors of a page that closes meanwhile", async () => {
-  const { save } = await open();
-  await save.setRecording(true);
-  await save.toneMarkets(null);
-  expect(mocks.app.tone_markets).not.toHaveBeenCalled();
-  await save.setRecording(false);
-  expect(mocks.app.tone_markets).toHaveBeenCalledOnce();
 });
 
 it("tells a click with Shift from one with Alt", async () => {

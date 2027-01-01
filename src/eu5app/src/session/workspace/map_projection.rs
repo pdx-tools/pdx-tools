@@ -213,7 +213,6 @@ impl Eu5Workspace<'_> {
         let request = PaintRequest {
             color_by: ColorBy::Mode(mode),
             scope: None,
-            market_tones: None,
         };
         let painted = map_painter::paint(&values, &layout, &request);
         let mut arrays = self.location_arrays.clone();

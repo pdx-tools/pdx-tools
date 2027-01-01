@@ -30,11 +30,11 @@ import {
 import type { Column } from "@/components/panel/DataTable";
 import type { Total } from "@/components/panel/Panel";
 import type { SmallChart } from "@/components/panel/Series";
+import { PaintButton, useIsPainted } from "../../paint";
 import { byCountry, NONE } from "../../tables";
 import { goodsOf, knowsMakers, mainSource, makersOf, tradersOf } from "./figures";
 import type { Maker, Trader, TradeModel } from "./figures";
 import { MarketGoodPanel } from "./MarketGoodPanel";
-import { priceTone, usePriceMap } from "./priceMap";
 import { PriceProfile } from "./PriceProfile";
 import {
   GoodEmblem,
@@ -67,7 +67,8 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   const { trade, countries, countryGoods } = tables;
   const own = largestMarket(inScope, ownCountry);
   const { key, name } = trade.goods[good];
-  const price = world[good].paid;
+  const price = trade.averagePaid[good] || null;
+  const isOnMap = useIsPainted({ kind: "price", good: key });
 
   const { traders, chosen, over, making } = useMemo(() => {
     const inside = new Set(inScope.map(({ row }) => row));
@@ -79,7 +80,6 @@ function World({ model, good }: { model: TradeModel; good: number }) {
       making: trade.good.filter((row, i) => row === good && trade.made[i] > 0).length,
     };
   }, [trade, inScope, good]);
-  usePriceMap(model, good, traders, chosen);
   const makers = useMemo(() => makersOf(model, good), [model, good]);
 
   const isWorld = scope.kind === "world";
@@ -116,7 +116,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         markets,
         good,
         { head, help },
-        price === null ? undefined : (trader) => priceTone(trader.price / price),
+        isOnMap ? ({ color }) => color : undefined,
       );
     return {
       lacking: [
@@ -136,7 +136,7 @@ function World({ model, good }: { model: TradeModel; good: number }) {
         priced,
       ],
     };
-  }, [markets, good, price, isShort]);
+  }, [markets, good, isShort, isOnMap]);
 
   const countryColumns = useMemo(
     (): Column<Maker>[] => [
@@ -209,6 +209,11 @@ function World({ model, good }: { model: TradeModel; good: number }) {
   return (
     <Panel
       name={name}
+      action={
+        price !== null && (
+          <PaintButton label="Show price on map" paint={{ kind: "price", good: key }} />
+        )
+      }
       emblem={<GoodEmblem good={key} />}
       scope={line}
       totals={

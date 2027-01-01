@@ -1,7 +1,9 @@
+import type { CSSProperties, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "class-variance-authority";
 import type { CountryRef } from "@/wasm/wasm_eu5";
 import { atlasGlyphButton } from "@/components/atlas/buttons";
+import { usePlateLayout } from "@/components/atlas/plateLayout";
 import { focusRing } from "@/components/game/focusRing";
 import { Cross } from "@/components/panel/icons";
 import { nameLine } from "@/components/panel/names";
@@ -12,8 +14,55 @@ import { CountryFlag } from "../../panel";
 import { useJumpToEntity } from "../../useJumpToEntity";
 import { useEu5Context, useEu5Engine, useEu5MapMode, useEu5Timelapse } from "../../store";
 
+/** The key of a paint that is not a map mode: what it is of, its colors, and the way back */
+export function PaintKey({
+  name,
+  width,
+  style,
+  leave,
+  children,
+}: {
+  name: ReactNode;
+  /** A class for the width of the colors in the top line. On a phone they have a row of their own. */
+  width: string;
+  style?: CSSProperties;
+  leave: ReactNode;
+  children: ReactNode;
+}) {
+  const isPhone = usePlateLayout() === "phone";
+  return (
+    <div
+      className={cx(
+        "items-center",
+        isPhone
+          ? "grid grid-cols-[minmax(0,1fr)_auto] gap-x-1 pb-1"
+          : // `TopLine` hangs the key from a short line, where it is as on a phone.
+            "flex gap-x-3 pointer-coarse:@max-[960px]/top:grid pointer-coarse:@max-[960px]/top:grid-cols-[minmax(0,1fr)_auto] pointer-coarse:@max-[960px]/top:gap-x-1",
+      )}
+    >
+      {name}
+      <div
+        className={cx(
+          "@container/key",
+          isPhone
+            ? "order-last col-span-2"
+            : [
+                width,
+                "pointer-coarse:@max-[960px]/top:order-last pointer-coarse:@max-[960px]/top:col-span-2 pointer-coarse:@max-[960px]/top:w-full",
+              ],
+        )}
+        style={style}
+      >
+        {children}
+      </div>
+      {leave}
+    </div>
+  );
+}
+
 export const paintName = "flex min-w-0 shrink-0 items-center gap-1.5 text-[13px] leading-4";
-export const paintWords = "max-w-32 truncate @max-[1060px]/top:max-w-24 @max-[1000px]/top:max-w-12";
+export const paintWords =
+  "max-w-32 truncate @max-[1060px]/top:max-w-24 @max-[1000px]/top:max-w-12 pointer-coarse:@max-[960px]/top:max-w-32";
 
 /** What the map paints, by name. It leads to its page, and only opens the inset if that shows already. */
 export function PaintName({
@@ -34,7 +83,7 @@ export function PaintName({
   const { path, picked } = usePanelNav();
   const opened = path.at(-1);
   const isShown = opened
-    ? dequal(opened.subject, page.subject)
+    ? dequal(opened.subject, page.subject) && !opened.within
     : picked?.kind === "country" && picked.key === country?.country.key;
   return (
     <button

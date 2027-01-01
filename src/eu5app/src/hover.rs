@@ -13,6 +13,9 @@ use eu5save::models::{LocationIdx, MarketId, ReligionId};
 // happened to it last up to the date of the map, and the subject that holds it for
 // the country since `holder_year`, if one does. `LandEvent` names no other country
 // for land that nobody owned.
+//
+// `HoverStat::MarketValue` is in ducats of goods bought last month. `HoverStat::Price`
+// is what the good of a price map costs a unit in the market, in ducats.
 present_dto! {
     pub(crate) mod workspace;
     pub mod presentation;
@@ -24,6 +27,8 @@ present_dto! {
         Development { value: f64 },
         Population { value: u32 },
         Markets { access: f64 },
+        MarketValue { value: f64 },
+        Price { value: f64 },
         RgoLevel { value: f64 },
         BuildingLevels { value: f64 },
         Wealth { value: f64 },
@@ -74,7 +79,7 @@ present_dto! {
         Market {
             location_id: u32,
             market: MarketId => Localized<UiMarketId>,
-            market_value: f64,
+            stat: HoverStat => HoverStat,
         },
     }
 }

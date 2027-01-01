@@ -407,22 +407,6 @@ impl<'bump> Eu5Workspace<'bump> {
         self.reflag()
     }
 
-    /// Paint the land of the markets in these packed colors, or with `None`, in
-    /// their own. Another map mode ends this.
-    pub fn tone_markets(&mut self, tones: Option<Vec<(MarketId, u32)>>) -> MapChange {
-        if self.get_map_mode() != MapMode::Markets {
-            return self.no_map_change();
-        }
-        self.market_tones = tones.map(|tones| {
-            let packed = |(market, color)| (market, GpuColor::from_packed(color));
-            tones.into_iter().map(packed).collect()
-        });
-        MapChange {
-            dirty: MapDirty::COLORS,
-            legend: self.paint_live(),
-        }
-    }
-
     /// Move the stroke of the pointer on a map of a country's land.
     pub(super) fn stroke(&mut self, land: impl IntoIterator<Item = LocationIdx>) {
         let land = land.into_iter().collect();
@@ -503,9 +487,6 @@ impl<'bump> Eu5Workspace<'bump> {
     pub(super) fn set_shown(&mut self, map: PreparedMap) -> MapChange {
         // The pointer lights up land on one map and strokes it on another.
         self.clear_highlights();
-        if self.get_map_mode() != map.mode() {
-            self.market_tones = None;
-        }
         self.shown = map;
         self.repaint()
     }
@@ -659,7 +640,6 @@ impl<'bump> Eu5Workspace<'bump> {
         let request = PaintRequest {
             color_by: self.color_by(),
             scope: self.map_scope(),
-            market_tones: self.market_tones.as_ref(),
         };
         let painted = map_painter::paint(&self.live_values(), &self.map_layout(), &request);
         painted.write(&self.gpu_indices, &mut self.location_arrays);
@@ -670,6 +650,7 @@ impl<'bump> Eu5Workspace<'bump> {
         match &self.shown {
             PreparedMap::Mode(mode) => ColorBy::Mode(*mode),
             PreparedMap::Land { history, .. } => ColorBy::Land(history, self.timeline_date()),
+            PreparedMap::Price(price) => ColorBy::Price(price),
         }
     }
 

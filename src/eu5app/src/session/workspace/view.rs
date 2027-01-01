@@ -1,12 +1,14 @@
 //! The live map as a [`View`], and back.
 
+use super::price::GoodPrice;
 use super::*;
 use crate::filter::{
     Filter, FilterSubject, LastingCountry, LastingFilter, LastingSubject, ResolvedFilter,
     find_lasting,
 };
 use crate::land::LandHistory;
-use crate::view::{Paint, View};
+use crate::presentation::Present;
+use crate::view::{MapKey, Paint, View};
 use eu5save::Eu5Date;
 use eu5save::models::RealCountryId;
 
@@ -17,6 +19,7 @@ pub(super) enum PreparedMap {
         country: LastingCountry,
         history: LandHistory,
     },
+    Price(GoodPrice),
 }
 
 impl PreparedMap {
@@ -25,6 +28,7 @@ impl PreparedMap {
         match self {
             Self::Mode(mode) => *mode,
             Self::Land { .. } => MapMode::Political,
+            Self::Price(_) => MapMode::Markets,
         }
     }
 
@@ -33,6 +37,9 @@ impl PreparedMap {
             Self::Mode(mode) => Paint::Mode { mode: *mode },
             Self::Land { country, .. } => Paint::Land {
                 country: country.clone(),
+            },
+            Self::Price(price) => Paint::Price {
+                good: price.good.clone(),
             },
         }
     }
@@ -67,8 +74,8 @@ impl Eu5Workspace<'_> {
     }
 
     /// Show a view of another save of the campaign. What this save lacks leaves the
-    /// view: a part of the filter, the focus, or the land of a country for the
-    /// political map.
+    /// view: a part of the filter, the focus, and the land of a country or the price of a
+    /// good for a plain map mode.
     pub fn carry_in(&mut self, view: &View) -> MapChange {
         self.show(view, Origin::OfCampaign).0
     }
@@ -79,14 +86,19 @@ impl Eu5Workspace<'_> {
         self.show_paint(paint, self.timeline_date(), Origin::ThisSave)
     }
 
-    /// The live map always shows something: a paint without a past shows on the date of
-    /// the save, and land that the save cannot show is the political map.
+    /// The live map always shows something. A paint without a past shows on the date of
+    /// the save. Land that the save cannot show is the political map, and such a price the
+    /// map of markets.
     fn show_paint(&mut self, paint: &Paint, date: Eu5Date, origin: Origin) -> MapChange {
         let save_date = self.save_date();
+        let plain = match paint {
+            Paint::Price { .. } => (PreparedMap::Mode(MapMode::Markets), save_date),
+            _ => (PreparedMap::Mode(MapMode::Political), date),
+        };
         let prepare = |date| Some((self.prepare(paint, date, origin)?, date));
         let (map, date) = prepare(date)
             .or_else(|| prepare(save_date))
-            .unwrap_or((PreparedMap::Mode(MapMode::Political), date));
+            .unwrap_or(plain);
         self.step_timeline_to(date);
         self.set_shown(map)
     }
@@ -127,8 +139,8 @@ impl Eu5Workspace<'_> {
     }
 
     /// Exactly what `paint` asks for on a date of the campaign. `None` when this save
-    /// cannot show it: a country that it does not know, land without a dated history, or
-    /// a past date of what has no past.
+    /// cannot show it: a country that it does not know, land without a dated history, a
+    /// good that nobody bought, or a past date of what has no past.
     fn prepare(&self, paint: &Paint, date: Eu5Date, origin: Origin) -> Option<PreparedMap> {
         let map = match paint {
             Paint::Mode { mode } => PreparedMap::Mode(*mode),
@@ -138,6 +150,7 @@ impl Eu5Workspace<'_> {
                 let history = self.land_history(id).filter(LandHistory::can_show)?;
                 PreparedMap::Land { country, history }
             }
+            Paint::Price { good } => PreparedMap::Price(self.good_price(good)?),
         };
         self.can_date(map.mode(), date).then_some(map)
     }
@@ -218,5 +231,29 @@ impl Eu5Workspace<'_> {
         };
         let parts = parts.iter().cloned().filter_map(|part| part.and_then(find));
         Filter::new(parts.collect()).resolve(&self.places)
+    }
+}
+
+impl Eu5Presenter<'_, '_> {
+    /// The key of a map whose mode does not say what the colors stand for
+    pub fn map_key(&self) -> Option<MapKey> {
+        match &self.workspace.shown {
+            PreparedMap::Mode(_) => None,
+            PreparedMap::Land { history, .. } => self.land_key(history),
+            PreparedMap::Price(price) => Some(self.price_key(price)),
+        }
+    }
+
+    /// What a picture of the map is of
+    pub fn overlay_title(&self) -> String {
+        match &self.workspace.shown {
+            PreparedMap::Mode(mode) => mode.name().to_string(),
+            PreparedMap::Land { country, history } => {
+                let name = self.workspace.owner_name(history.country);
+                let name = name.map_or_else(|| country.tag.clone(), |name| name.present(&self.ctx));
+                format!("{name}: territorial changes")
+            }
+            PreparedMap::Price(price) => format!("{} price", self.good_ref(&price.good).name),
+        }
     }
 }

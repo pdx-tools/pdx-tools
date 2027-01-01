@@ -401,15 +401,16 @@ impl<'bump> Eu5Workspace<'bump> {
             return;
         }
 
-        let scope = self.scope_subject();
-        if scope.is_some_and(|scope| self.shows_as(location_idx, scope)) {
+        if self.points_at_location(location_idx) {
             self.highlight(MapSubject::Location(location_idx));
             return;
         }
 
         let subject = if self.get_map_mode() == MapMode::Markets {
             let location = self.gamestate.locations.index(location_idx).location();
-            location.market.map(MapSubject::Market)
+            // The tooltip names no market on the sea and on land that nobody owns.
+            let market = location.market.filter(|_| !location.owner.is_dummy());
+            market.map(MapSubject::Market)
         } else {
             self.country_at(location_idx)
                 .and_then(|owner| self.gamestate.countries.get(owner))

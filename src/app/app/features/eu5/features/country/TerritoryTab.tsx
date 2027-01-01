@@ -90,6 +90,7 @@ function TerritorialChanges({
       <span className="text-[14px] font-semibold text-ink">Territorial changes</span>
       {row !== undefined && (
         <PaintButton
+          label="Show on map"
           paint={{
             kind: "land",
             country: {

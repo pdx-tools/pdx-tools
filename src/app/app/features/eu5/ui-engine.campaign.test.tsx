@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import type { Eu5DateComponents, LastingFilter, MapMode, View } from "@/wasm/wasm_eu5";
+import type { Eu5DateComponents, LastingFilter, MapMode, Paint, View } from "@/wasm/wasm_eu5";
 import { Eu5UndoProvider } from "./Eu5UndoProvider";
 import { Eu5UIEngine } from "./ui-engine";
 import type { GameInstance, PaletteGradients } from "./game-adapter";
@@ -109,25 +109,29 @@ it("publishes all of a view together, whose land is no pick of the reader", asyn
 it.each(["paint", "restoreView"] as const)(
   "drops a date that waits when %s brings back the save date",
   async (trigger) => {
+    const paint: Paint = { kind: "price", good: "cloth" };
     const drawn = Promise.withResolvers<void>();
     const setTimelineDate = vi.fn(async (date: Eu5DateComponents) => {
       await drawn.promise;
       return replyOf(1, "political", date);
     });
     // The worker answers in turn, so the save date comes after the date that it is drawing.
-    const back = () => drawn.promise.then(() => replyOf(2, "control", end));
+    const back = vi.fn<(asked: Paint | View) => Promise<MapReply>>(() =>
+      drawn.promise.then(() => replyOf(2, "markets", end, { paint })),
+    );
     const { engine } = engineOf({ setTimelineDate, paint: back, restoreView: back });
     engine.trigger.setTimelineDate(start);
     engine.trigger.setTimelineDate(middle);
-    const view = viewOf("control");
+    const view = { ...viewOf("markets"), paint };
     const done =
-      trigger === "paint" ? engine.trigger.paint(view.paint) : engine.trigger.restoreView(view);
+      trigger === "paint" ? engine.trigger.paint(paint) : engine.trigger.restoreView(view);
     drawn.resolve();
     await done;
     await vi.waitFor(() =>
-      expect(engine.state).toMatchObject({ currentMapMode: "control", timelineDate: end }),
+      expect(engine.state).toMatchObject({ paint, currentMapMode: "markets", timelineDate: end }),
     );
     expect(setTimelineDate).toHaveBeenCalledExactlyOnceWith(start);
+    expect(back.mock.lastCall?.[0]).toEqual(trigger === "paint" ? paint : view);
   },
 );
 

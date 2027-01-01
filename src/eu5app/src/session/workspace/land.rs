@@ -130,7 +130,7 @@ impl Eu5Workspace<'_> {
     pub(super) fn shown_land(&self) -> Option<&LandHistory> {
         match &self.shown {
             PreparedMap::Land { history, .. } => Some(history),
-            PreparedMap::Mode(_) => None,
+            _ => None,
         }
     }
 
@@ -181,9 +181,7 @@ impl Eu5Workspace<'_> {
 }
 
 impl Eu5Presenter<'_, '_> {
-    /// The key of a map whose mode does not say what the colors stand for
-    pub fn map_key(&self) -> Option<MapKey> {
-        let history = self.workspace.shown_land()?;
+    pub(super) fn land_key(&self, history: &LandHistory) -> Option<MapKey> {
         let id = history.country;
         let row = self.workspace.country_row(id);
         let country = match self.workspace.gamestate.countries.get(id).zip(row) {
@@ -206,14 +204,5 @@ impl Eu5Presenter<'_, '_> {
             steps: steps.collect(),
             has_lost: history.has_lost(),
         })
-    }
-
-    /// What a picture of the map is of
-    pub fn overlay_title(&self) -> String {
-        let land = self.workspace.shown_land();
-        match land.and_then(|history| self.workspace.owner_name(history.country)) {
-            Some(name) => format!("{}: territorial changes", name.present(&self.ctx)),
-            None => self.workspace.get_map_mode().name().to_string(),
-        }
     }
 }

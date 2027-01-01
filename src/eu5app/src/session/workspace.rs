@@ -72,9 +72,6 @@ pub struct Eu5Workspace<'bump> {
     /// The subject that a panel opened, which has the stroke in place of the
     /// selection until the selection changes.
     outlined: Option<MapSubject>,
-    /// The color of each market while a panel shows a figure of the markets,
-    /// until the map mode changes.
-    market_tones: Option<FxHashMap<MarketId, GpuColor>>,
     /// The land under the pointer on the map of a country's land. It takes
     /// a stroke, because a lighter color would be that of another year.
     stroked: FxHashSet<LocationIdx>,
@@ -126,6 +123,7 @@ mod map_projection;
 mod map_render;
 mod opening_view;
 mod overlay;
+mod price;
 mod production;
 mod selection_ops;
 mod tables;
@@ -229,7 +227,6 @@ impl<'bump> Eu5Workspace<'bump> {
             narrowed: None,
             narrowed_is_listed: false,
             outlined: None,
-            market_tones: None,
             stroked: FxHashSet::default(),
             timeline,
         };

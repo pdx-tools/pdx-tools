@@ -83,6 +83,7 @@ const body = "px-4 pt-3 pb-5 [&>*+*]:mt-[22px]";
 export function Panel({
   name,
   count,
+  action,
   emblem,
   scope,
   totals = [],
@@ -93,6 +94,8 @@ export function Panel({
   name: ReactNode;
   /** How many the panel is of, in a few words beside its name */
   count?: string;
+  /** A control beside the name */
+  action?: ReactNode;
   emblem?: ReactNode;
   /** A part of it can lead to a tab. */
   scope?: ReactNode | ((openTab: (id: string) => void) => ReactNode);
@@ -124,6 +127,7 @@ export function Panel({
               </h1>
               {help && <Help of={typeof name === "string" ? name : "this panel"}>{help}</Help>}
               {count && <span className="ml-2 shrink-0 self-end pb-0.5 text-ink-2">{count}</span>}
+              {action && <span className="ml-2.5 shrink-0">{action}</span>}
               <Stamp />
             </div>
             {scope && (

@@ -235,13 +235,16 @@ test("an older save says what it does not record, and no panel of it fails", asy
   await expect(inset.getByRole("columnheader", { name: "Output" })).toBeVisible();
   await expect(inset.getByRole("columnheader", { name: "Top producer" })).toHaveCount(0);
 
-  // The map has the good's price, and its mode leads back from it.
+  // A press puts the good's price on the map, and the current map mode takes it off.
   await link("Tea").click();
   await expect(heading("Tea")).toBeVisible();
-  await expect(page.getByText("Tea price", { exact: true })).toBeVisible();
+  const key = page.getByRole("button", { name: "Tea price", exact: true });
+  await expect(key).toBeHidden();
+  await inset.getByRole("button", { name: "Show price on map" }).click();
+  await expect(key).toBeVisible();
   await selectMapMode(page, "Markets");
-  await expect(heading("Markets")).toBeVisible();
-  await expect(page.getByText("Tea price", { exact: true })).toBeHidden();
+  await expect(key).toBeHidden();
+  await expect(heading("Tea")).toBeVisible();
 
   await search(page, "Norway", /Norway$/);
   await expect(inset.getByRole("row", { name: "Expenses last month" })).toContainText("26.6");

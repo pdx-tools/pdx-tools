@@ -224,19 +224,20 @@ export function settlementsOf(
 
 /**
  * The average price of each good over all markets of the world, in ducats, where
- * each counts by its `units`: those made there for the worth of an output, or
- * those bought there for what buyers paid. Null for a good without any.
+ * each counts by the units made there. Null for a good that nobody makes.
  */
-export function averagePrices(
-  { goods, good, price }: Pick<Tables["trade"], "goods" | "good" | "price">,
-  units: ArrayLike<number>,
-): (number | null)[] {
-  const all = sumBy(null, good, goods.length, units);
+export function averagePrices({
+  goods,
+  good,
+  price,
+  made,
+}: Pick<Tables["trade"], "goods" | "good" | "price" | "made">): (number | null)[] {
+  const all = sumBy(null, good, goods.length, made);
   const ducats = sumBy(
     null,
     good,
     goods.length,
-    Array.from(units, (units, cell) => units * price[cell]),
+    made.map((units, cell) => units * price[cell]),
   );
   return goods.map((_, row) => (all[row] > 0 ? ducats[row] / all[row] : null));
 }

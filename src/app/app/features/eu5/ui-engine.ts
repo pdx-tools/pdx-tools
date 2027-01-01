@@ -424,7 +424,8 @@ export class Eu5UIEngine implements AppEngine {
     // A recording owns the map until it is done; another paint mid-film would
     // pull the date to the save and spoil what has been encoded.
     if (this.isTimelapseRunning()) return;
-    const hasPast = paint.kind === "land" || isHistoricalMapMode(paint.mode);
+    const hasPast =
+      paint.kind === "land" || (paint.kind === "mode" && isHistoricalMapMode(paint.mode));
     try {
       // What has no past pulls the map back to the save date, also from a date that waits.
       if (hasPast) this.adopt(await this.gameInstance.paint(paint));

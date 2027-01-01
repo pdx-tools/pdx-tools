@@ -168,6 +168,9 @@ fn workspace_scenarios() {
             run_workspace_scenario(save_name, "land of Clanricarde", ws, |ws| {
                 values::clanricarde_lost_its_land_and_got_it_back(ws, &localization)
             });
+            run_workspace_scenario(save_name, "price of cloth", ws, |ws| {
+                values::cloth_is_cheap_in_mubemde(ws, &localization)
+            });
             run_workspace_scenario(
                 save_name,
                 "past owners",
@@ -445,7 +448,7 @@ fn timeline_round_trip_restores_the_live_map(ws: &mut Eu5Workspace, save_name: &
 }
 
 /// The step that the map took is what its view paints afresh on another map of the save,
-/// on dates to and fro, in the political mode and for the land of a country.
+/// on dates to and fro, in the political mode, for the land of a country and for a price.
 /// The app uploads only the buffers that a step reports, so a step that settles or
 /// abandons land must report the flags. The rest must not, because playback would then
 /// upload them on every step.
@@ -522,6 +525,20 @@ fn a_step_is_what_its_view_paints(ws: &mut Eu5Workspace, save_name: &str) {
         ws.clear_selection();
     }
 
+    // A price has no past: it takes the map to the date of the save, and a past date ends it.
+    let cloth = Paint::Price {
+        good: "cloth".into(),
+    };
+    ws.paint(&cloth);
+    assert!(ws.is_timeline_live(), "{save_name}");
+    ws.change_filter(SelectionOp::Replace, vec![FilterSubject::Country(country)]);
+    ws.set_focused_location(own[1]);
+    matches(ws, "the price of cloth with a filter");
+    assert_eq!(ws.view().paint, cloth, "{save_name}");
+    ws.set_timeline_date(summary.start);
+    matches(ws, "on the first date after the price of cloth");
+    assert_eq!(ws.get_map_mode(), MapMode::Political, "{save_name}");
+
     // What the save cannot show has one answer, whatever the map showed before.
     let mode = |mode| Paint::Mode { mode };
     let nobody = Paint::Land {
@@ -530,10 +547,12 @@ fn a_step_is_what_its_view_paints(ws: &mut Eu5Workspace, save_name: &str) {
             tag: "ZZZ".into(),
         },
     };
+    let unknown = Paint::Price { good: "".into() };
     let past = Some(summary.start);
     for (asked, shown, date) in [
-        (mode(MapMode::Population), mode(MapMode::Population), None),
+        (cloth.clone(), cloth, None),
         (nobody, mode(MapMode::Political), past),
+        (unknown, mode(MapMode::Markets), None),
     ] {
         let view = |paint, date: Option<Eu5Date>| View {
             paint,
