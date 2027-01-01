@@ -477,24 +477,20 @@ impl<'bump> Eu5Workspace<'bump> {
     /// subject does. A location stands out in the land of its owner.
     fn outline_look(&self, subject: MapSubject, idx: LocationIdx) -> LocationFlags {
         let source = self.fill_source(idx);
-        let owner = self.owner_at_timeline_date(source);
+        let country = self.places.locations[source].country;
         let is_land = match subject {
             MapSubject::Location(location) if location == idx => {
                 return LocationFlags::PICKED.union(LocationFlags::FOCUSED);
             }
             MapSubject::Location(location) => {
-                !owner.is_dummy() && owner == self.owner_at_timeline_date(location)
+                country.is_some() && country == self.places.locations[location].country
             }
             // A country without land shows at its capital, in the land of another.
-            MapSubject::Country(country) => {
-                self.live_country_of(owner) == Some(country)
+            MapSubject::Country(outlined) => {
+                let outlined = self.gamestate.countries.index(outlined);
+                country.is_some_and(|country| country.country_id() == outlined.id())
                     || self.is_timeline_live()
-                        && self
-                            .gamestate
-                            .countries
-                            .index(country)
-                            .data()
-                            .and_then(|data| data.capital)
+                        && outlined.data().and_then(|data| data.capital)
                             == Some(self.gamestate.locations.index(idx).id())
             }
             MapSubject::Market(market) => {

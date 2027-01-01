@@ -7,7 +7,7 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
   "box_on_filled_terrain": true,
   "filters": {
     "focus_on_unowned_land": true,
-    "gone_countries": 268
+    "gone_countries": 211
   },
   "map_names": {
     "markets": [
@@ -44,8 +44,7 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
       }
     ],
     "dead_id_checked": true,
-    "one_id_dates": 25,
-    "two_id_dates": 0
+    "land_dates": 28
   },
   "selection_cases": {
     "location_without_market": true,
@@ -58,6 +57,6 @@ input_file: src/eu5app/tests/it/saves.d/Poland_1455-01-01.eu5.save
   },
   "timeline": {
     "available": true,
-    "change_dates": 3254
+    "change_dates": 3608
   }
 }

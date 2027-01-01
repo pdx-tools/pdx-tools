@@ -532,8 +532,8 @@ pub fn hover_stats_follow_the_save(ws: &mut Eu5Workspace, localization: &Localiz
 
 /// Poland_1339 is an earlier save of the campaign of Poland_1455, so on its
 /// date the timeline shows the owners of the earlier save: 8,790 locations
-/// change hands in between. The 13 locations that SCO and SBL traded by 1339
-/// are left out, as the game recorded no history entry for the trade.
+/// change hands in between. Only the 13 locations that SCO and SBL traded by 1339
+/// differ, as the game recorded no history entry for the trade.
 pub fn past_owners_match_an_earlier_save(ws: &mut Eu5Workspace) {
     let arena = bumpalo::Bump::new();
     let file = Eu5File::from_file(crate::utils::request_file("Poland_1339-02-03.eu5")).unwrap();
@@ -543,23 +543,28 @@ pub fn past_owners_match_an_earlier_save(ws: &mut Eu5Workspace) {
         .unwrap()
         .gamestate;
     ws.set_timeline_date(earlier.metadata().date);
+    let tag = |owner| {
+        let idx = earlier.countries.get(owner)?;
+        Some(earlier.countries.index(idx).tag().as_str())
+    };
     let (mut changed, mut unrecorded) = (0, 0);
     for entry in earlier.locations.iter() {
-        let location = entry.location();
+        let owner = entry.location().owner;
         let idx = ws.gamestate().locations.get(entry.id()).unwrap();
-        changed +=
-            usize::from(ws.gamestate().locations.index(idx).location().owner != location.owner);
-        let recorded = location.ownership_history.last().map(|owned| owned.owner);
-        if recorded.unwrap_or_default() != location.owner {
-            unrecorded += 1;
+        changed += usize::from(ws.gamestate().locations.index(idx).location().owner != owner);
+        // By tag, because a civil war in between can have given the country another id.
+        let past = ws.country_identity_at_timeline_date(ws.owner_at_timeline_date(idx));
+        if past.map(|past| past.tag) == tag(owner) {
             continue;
         }
-        assert_eq!(
-            ws.owner_at_timeline_date(idx),
-            location.owner,
+        let recorded = entry.location().ownership_history.last();
+        assert_ne!(
+            recorded.map(|owned| owned.owner),
+            Some(owner),
             "location {}",
             entry.id().value()
         );
+        unrecorded += 1;
     }
     assert_eq!((changed, unrecorded), (8_790, 13));
 }

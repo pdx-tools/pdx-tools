@@ -13,7 +13,6 @@ impl<'bump> Eu5Workspace<'bump> {
     pub fn build_grouping_table(&self) -> Vec<GroupId> {
         let len = self.location_arrays.len();
         let mut groups = vec![GroupId::NONE; len];
-        let values = self.live_values();
 
         for entry in self.gamestate.locations.iter() {
             let idx = entry.idx();
@@ -23,8 +22,12 @@ impl<'bump> Eu5Workspace<'bump> {
 
             // Filled terrain goes in the group of the land it takes its color
             // from, so an area over it shows the land that its selection shows.
-            groups[gpu_idx.value() as usize] =
-                super::map_painter::group(&values, self.current_map_mode, idx);
+            let id = match self.subject_at(idx) {
+                Some(FilterSubject::Country(id)) => id.country_id().value(),
+                Some(FilterSubject::Market(id)) => id.value(),
+                _ => continue,
+            };
+            groups[gpu_idx.value() as usize] = GroupId::new(id);
         }
 
         groups
@@ -271,8 +274,7 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     pub fn country_at(&self, idx: LocationIdx) -> Option<RealCountryId> {
-        let owner = self.owner_at_timeline_date(self.fill_source(idx));
-        Some(self.id_today(owner.real_id()?))
+        self.places.locations[self.fill_source(idx)].country
     }
 
     pub fn market_at(&self, idx: LocationIdx) -> Option<MarketId> {
@@ -425,16 +427,6 @@ impl<'bump> Eu5Workspace<'bump> {
         self.fill_donor(location_idx).is_some()
     }
 
-    /// The owner for highlight purposes: a location's own owner, or for
-    /// filled terrain, the owner of its donor.
-    fn resolved_political_owner(
-        &self,
-        location_idx: eu5save::models::LocationIdx,
-    ) -> Option<eu5save::models::RealCountryId> {
-        self.owner_at_timeline_date(self.fill_source(location_idx))
-            .real_id()
-    }
-
     pub fn clear_highlights(&mut self) {
         self.stroke(None);
         let mut iter = self.location_arrays.iter_mut();
@@ -449,8 +441,8 @@ impl<'bump> Eu5Workspace<'bump> {
         let is_lit = |idx: LocationIdx| match subject {
             MapSubject::Location(location) => idx == location && self.can_highlight_location(idx),
             MapSubject::Country(country) => {
-                let owner = self.gamestate.countries.index(country).id().real_id();
-                owner.is_some() && self.resolved_political_owner(idx) == owner
+                let id = self.gamestate.countries.index(country).id().real_id();
+                id.is_some() && self.country_at(idx) == id
             }
             // The sea and the wasteland of a market are in it like its land,
             // but filled terrain goes with the land that it is colored from.
@@ -507,7 +499,7 @@ impl<'bump> Eu5Workspace<'bump> {
             let location = self.gamestate.locations.index(location_idx).location();
             location.market.map(MapSubject::Market)
         } else {
-            self.resolved_political_owner(location_idx)
+            self.country_at(location_idx)
                 .and_then(|owner| self.gamestate.countries.get(owner))
                 .map(MapSubject::Country)
         };
@@ -517,14 +509,14 @@ impl<'bump> Eu5Workspace<'bump> {
     }
 
     fn highlight_owner_at_timeline_date(&mut self, location_idx: eu5save::models::LocationIdx) {
-        let owner = self.owner_at_timeline_date(self.political_fill_source(location_idx));
-        if owner.is_dummy() {
+        let country_at = |idx| self.places.locations[self.political_fill_source(idx)].country;
+        let country = country_at(location_idx);
+        if country.is_none() {
             return;
         }
         let mut idxs = self.gamestate.locations.create_index(false);
         for entry in self.gamestate.locations.iter() {
-            idxs[entry.idx()] =
-                self.owner_at_timeline_date(self.political_fill_source(entry.idx())) == owner;
+            idxs[entry.idx()] = country_at(entry.idx()) == country;
         }
         let mut iter = self.location_arrays.iter_mut();
         while let Some(mut loc) = iter.next_location() {

@@ -8,7 +8,7 @@ use eu5app::ColorIdx;
 use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::map_names::{MapName, MapNames};
-use eu5app::tables::ScopeKind;
+use eu5app::tables::{NONE, ScopeKind, UNKNOWN};
 use eu5app::{
     Eu5SaveLoader, Eu5Workspace, FilterPart, FilterSubject, MapDirty, MapMode, SelectionOp,
 };
@@ -128,6 +128,9 @@ fn workspace_scenarios() {
         });
         run_workspace_scenario(save_name, "selection follows the timeline", ws, |ws| {
             country_selection_follows_the_timeline(ws, &localization, save_name)
+        });
+        run_workspace_scenario(save_name, "one record of owners", ws, |ws| {
+            the_map_and_the_pages_agree_on_past_owners(ws, &localization, save_name)
         });
         run_workspace_scenario(save_name, "no name shows a token", ws, |ws| {
             no_name_shows_a_token(ws, &localization)
@@ -952,16 +955,77 @@ fn country_selection_follows_the_timeline(
     );
 }
 
-/// The land of each id on the timeline date, and how many of the ids hold land.
-fn land_of_ids(ws: &Eu5Workspace, ids: &[CountryId]) -> (FxHashSet<LocationIdx>, usize) {
-    let mut land = FxHashSet::default();
-    let mut holders = 0;
-    for &id in ids {
-        let held = land_on_timeline_date(ws, id);
-        holders += usize::from(!held.is_empty());
-        land.extend(held);
+/// On each date, the map shows the land of a country that the rows of its page add up to.
+fn the_map_and_the_pages_agree_on_past_owners(
+    ws: &mut Eu5Workspace,
+    localization: &Localization,
+    save_name: &str,
+) {
+    let summary = ws.timeline_summary();
+    if !summary.available {
+        return;
     }
-    (land, holders)
+    let owned = ws.ownership_table();
+    let countries = ws.presenter(localization).country_table();
+    let locations = ws.presenter(localization).location_table();
+    let year_1 = Eu5Date::from_ymd_opt(1, 1, 1).expect("a date");
+    let days = summary.start.days_until(&summary.end);
+    for part in 0..=6 {
+        ws.set_timeline_date(summary.start.add_days(days * part / 6));
+        let date = ws.timeline_date();
+        let today = (year_1.days_until(&date) + 365) as u32;
+        let mut rows = vec![NONE; locations.location.len()];
+        for (i, &day) in owned.day.iter().enumerate() {
+            if day <= today {
+                rows[owned.location[i] as usize] = owned.owner[i];
+            }
+        }
+        for (&idx, &row) in locations.location.iter().zip(&rows) {
+            let owner = ws.owner_at_timeline_date(LocationIdx::new(idx));
+            // A country that is gone has a row after all of these.
+            match countries.id.get(row as usize) {
+                Some(&id) => assert_eq!(
+                    ws.known_country(owner).map(|id| id.country_id().value()),
+                    Some(id),
+                    "{save_name}: {idx} on {date:?}"
+                ),
+                None if row == NONE => {
+                    assert!(owner.is_dummy(), "{save_name}: {idx} on {date:?}");
+                }
+                None => {
+                    let is_gone = ws.gamestate().countries.get(owner).is_none();
+                    assert!(
+                        row != UNKNOWN && !owner.is_dummy() && is_gone,
+                        "{save_name}: {idx} on {date:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // The rebels won a civil war of Hungary after 1550, which swapped its id with theirs.
+    if save_name.starts_with("SP_MLO_1617") {
+        let hungary = ws.gamestate().countries.iter();
+        let mut hungary = hungary.filter(|entry| entry.tag().as_str() == "HUN");
+        let hungary = hungary.next().and_then(|entry| entry.id().real_id());
+        ws.set_timeline_date(Eu5Date::from_ymd_opt(1550, 1, 1).expect("a date"));
+        ws.change_filter(
+            SelectionOp::Replace,
+            vec![FilterSubject::Country(hungary.expect("Hungary lives"))],
+        );
+        assert_eq!(ws.selection_state().selected_locations().len(), 437);
+        let caption = ws.presenter(localization).get_overlay_data();
+        let row = serde_json::to_value(&caption.left_table.rows[1]).unwrap();
+        assert_eq!(row[1]["value"], "Hungary");
+        assert_eq!(row[2]["value"], 437);
+    }
+}
+
+/// The land of each id on the timeline date.
+fn land_of_ids(ws: &Eu5Workspace, ids: &[CountryId]) -> FxHashSet<LocationIdx> {
+    ids.iter()
+        .flat_map(|&id| land_on_timeline_date(ws, id))
+        .collect()
 }
 
 /// A country that dies and returns has a new id, and its ids are one country on each
@@ -1011,17 +1075,17 @@ fn returning_countries_stay_one_country(
         .filter(|(_, _, ids)| ids.len() > 1)
         .collect();
 
-    let (mut one_id_dates, mut two_id_dates) = (0, 0);
+    let mut land_dates = 0;
     for (country, _, ids) in &returning {
         let country = *country;
         let id = ws.gamestate().countries.index(country).id().real_id();
         let subject = FilterSubject::Country(id.unwrap());
-        let mut one_id_date = None;
+        let mut land_date = None;
         let mut no_land_date = None;
         for &date in &dates {
             ws.set_timeline_date(date);
             ws.clear_selection();
-            let (land, holders) = land_of_ids(ws, ids);
+            let land = land_of_ids(ws, ids);
             ws.change_filter(SelectionOp::Replace, vec![subject]);
             assert_eq!(
                 ws.selection_state().selected_locations(),
@@ -1029,7 +1093,7 @@ fn returning_countries_stay_one_country(
                 "{save_name}: {date:?} selects the land of each id"
             );
             // With no land, there is nothing to select.
-            if holders > 0 {
+            if !land.is_empty() {
                 assert_eq!(
                     active_country(ws, localization),
                     Some(country.value()),
@@ -1049,7 +1113,7 @@ fn returning_countries_stay_one_country(
                     "{save_name}: {date:?} a click selects the land of each id"
                 );
             }
-            if holders > 0 {
+            if !land.is_empty() {
                 ws.change_filter(SelectionOp::Remove, vec![subject]);
             }
             assert!(
@@ -1062,19 +1126,15 @@ fn returning_countries_stay_one_country(
                 &land,
                 "{save_name}: {date:?} an addition takes the land of each id"
             );
-            match holders {
-                0 => {
-                    no_land_date.get_or_insert(date);
-                }
-                1 => {
-                    one_id_dates += 1;
-                    one_id_date.get_or_insert(date);
-                }
-                _ => two_id_dates += 1,
+            if land.is_empty() {
+                no_land_date.get_or_insert(date);
+            } else {
+                land_dates += 1;
+                land_date.get_or_insert(date);
             }
         }
 
-        let Some(start) = one_id_date else {
+        let Some(start) = land_date else {
             continue;
         };
         ws.set_timeline_date(start);
@@ -1082,7 +1142,7 @@ fn returning_countries_stay_one_country(
         ws.change_filter(SelectionOp::Replace, vec![subject]);
         for &date in dates.iter().chain(dates.iter().rev()) {
             ws.set_timeline_date(date);
-            let (land, _) = land_of_ids(ws, ids);
+            let land = land_of_ids(ws, ids);
             assert_eq!(
                 ws.selection_state().selected_locations(),
                 &land,
@@ -1119,14 +1179,14 @@ fn returning_countries_stay_one_country(
         ws.change_filter(SelectionOp::Add, vec![FilterSubject::Country(other)]);
         ws.change_filter(SelectionOp::Remove, vec![subject]);
         ws.set_timeline_date(start);
-        let (land, _) = land_of_ids(ws, ids);
+        let land = land_of_ids(ws, ids);
         assert!(
             ws.selection_state().selected_locations().is_disjoint(&land),
             "{save_name}: a removed country does not come back with its land"
         );
     }
 
-    ws.set_timeline_date(summary.start);
+    ws.set_timeline_date(dates[dates.len() / 2]);
     let dead_id = ws
         .gamestate()
         .locations
@@ -1155,8 +1215,7 @@ fn returning_countries_stay_one_country(
         .collect();
     serde_json::json!({
         "countries": countries,
-        "one_id_dates": one_id_dates,
-        "two_id_dates": two_id_dates,
+        "land_dates": land_dates,
         "dead_id_checked": dead_id.is_some(),
     })
 }

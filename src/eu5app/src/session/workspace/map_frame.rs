@@ -28,7 +28,7 @@ impl<'bump> Eu5Workspace<'bump> {
         if selection.is_empty() {
             return LandGroups { groups: Vec::new() };
         }
-        let land = self.land_by(selection, |idx, _| Some(self.owner_at_timeline_date(idx)));
+        let land = self.land_by(selection, |idx, _| Some(self.places.locations[idx].country));
         let groups = land.into_iter().map(|(_, land)| land).collect();
         LandGroups { groups }
     }

@@ -15,7 +15,7 @@ use crate::tables::{
 };
 use eu5save::Eu5Date;
 use eu5save::models::{
-    BStr, EstateKind, Location, MarketGood, PopulationChangeCause, RealCountryId, ReligionId,
+    BStr, EstateKind, MarketGood, PopulationChangeCause, RealCountryId, ReligionId,
 };
 use jomini::common::PdsDate;
 use std::collections::BTreeMap;
@@ -121,9 +121,8 @@ impl Eu5Workspace<'_> {
         let mut former = Interner::new();
         for &idx in &locations {
             let land = game.locations.index(idx).location();
-            let history = land.ownership_history.iter();
-            let owners = history.map(|owned| self.id_now(owned.owner, owned.date));
-            for owner in owners.chain(self.previous_owner(land)) {
+            let owners = self.timeline.record.of(idx).iter().map(|held| held.owner);
+            for owner in owners.chain(self.timeline.id_swaps.previous_owner(land)) {
                 if owner.is_dummy() {
                     continue;
                 }
@@ -202,18 +201,6 @@ impl Eu5Workspace<'_> {
     pub(super) fn country_row(&self, id: CountryId) -> Option<u32> {
         let row = self.table_rows().country[self.real_country(id)?];
         (row != NONE).then_some(row)
-    }
-
-    /// The id today of a country that took land on a date. Rebels rarely win without
-    /// a swap of ids. The country then stands twice under its name, as the save has it.
-    fn id_now(&self, id: CountryId, date: Option<Eu5Date>) -> CountryId {
-        self.timeline.id_swaps.id_now(id, date)
-    }
-
-    /// The id today of the country that had the land before its last change.
-    fn previous_owner(&self, land: &Location<'_>) -> Option<CountryId> {
-        let last_day = land.last_owner_change.map(|date| date.add_days(-1));
-        Some(self.id_now(land.previous_owner?, last_day))
     }
 
     /// The row of a present or past owner, by its id today. [`NONE`] for land
@@ -306,24 +293,17 @@ impl Eu5Workspace<'_> {
     }
 
     pub fn ownership_table(&self) -> OwnershipTable {
-        let index = &self.timeline.index;
-        // Without a history, the index has only today's owners.
-        let Some(start) = index.first_date().filter(|&date| date < self.save_date()) else {
-            return OwnershipTable::default();
-        };
+        let record = &self.timeline.record;
         let mut table = OwnershipTable::default();
+        if record.start().is_none() {
+            return table;
+        }
         for (location, &idx) in self.table_rows().locations.iter().enumerate() {
-            let land = self.gamestate.locations.index(idx).location();
-            let owner = self.owner_row(land.owner);
-            let previous = self
-                .previous_owner(land)
-                .map_or(NONE, |id| self.owner_row(id));
-            let taker = |id, date| self.owner_row(self.id_now(id, date));
-            for held in owners_since(land, day(start), owner, previous, taker) {
+            for held in record.of(idx) {
                 table.location.push(location as u32);
-                table.day.push(held.day);
+                table.day.push(held.date.map_or(NONE, day));
                 table.day_known.push(u8::from(held.day_known));
-                table.owner.push(held.owner);
+                table.owner.push(self.owner_row(held.owner));
             }
         }
         table
@@ -572,68 +552,6 @@ fn hegemons(
     .filter_map(|(kind, hegemon)| Some((kind, hegemon?)))
 }
 
-/// An owner of a location, as [`OwnershipTable`] has it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Held {
-    day: u32,
-    day_known: bool,
-    owner: u32,
-}
-
-/// The owners of a location by [`OwnershipTable::day`], oldest first, from the day
-/// `start`. `owner` and `previous` are the rows of the present one and of the one
-/// before it, and `row` is that of a country that took the land on a date.
-fn owners_since(
-    land: &Location<'_>,
-    start: u32,
-    owner: u32,
-    previous: u32,
-    row: impl Fn(CountryId, Option<Eu5Date>) -> u32,
-) -> Vec<Held> {
-    let known = |day, owner| Held {
-        day,
-        day_known: true,
-        owner,
-    };
-    let day = |date| day(date).max(start);
-    let history = land.ownership_history;
-    // An entry without a date is who had the land when the campaign was updated.
-    let mut owners: Vec<_> = history
-        .iter()
-        .map(|owned| known(owned.date.map_or(start, day), row(owned.owner, owned.date)))
-        .collect();
-    let changed = land.last_owner_change.map_or(start, day);
-
-    // The history lacks some changes, such as those to rebels, or has them late. The
-    // land has the date of its last one, and who had it before.
-    let is_known = owners
-        .last()
-        .is_none_or(|last| last.day <= changed || last.owner == owner);
-    if owner != NONE && changed > start && is_known {
-        // Land can pass through several hands on one day.
-        let passed_on = owners.contains(&known(changed, previous));
-        owners.retain(|held| held.day < changed);
-        let before = owners.last().map_or(NONE, |held| held.owner);
-        if previous != NONE && previous != owner && previous != before {
-            owners.push(if history.is_empty() {
-                // Who had it at the start
-                known(start, previous)
-            } else {
-                Held {
-                    day_known: passed_on,
-                    ..known(changed, previous)
-                }
-            });
-        }
-    }
-    if owners.last().map_or(NONE, |last| last.owner) != owner {
-        // The campaign can be older than its history, and so is the last change.
-        let is_dated = is_known && (changed > start || history.is_empty());
-        owners.push(known(if is_dated { changed } else { NONE }, owner));
-    }
-    owners
-}
-
 /// Units by who brought, asked for or took them, the most first.
 fn largest_first<T: std::fmt::Display>(entries: &[(T, f64)]) -> Vec<GoodBreakdownEntry> {
     let mut result: Vec<GoodBreakdownEntry> = entries
@@ -834,7 +752,7 @@ impl Eu5Presenter<'_, '_> {
             table.rgo_level.push(location.rgo_level as f32);
             table.natural.push(location_natural_change(location) as f32);
             let owner = workspace.owner_row(location.owner);
-            let previous = workspace.previous_owner(location);
+            let previous = workspace.timeline.id_swaps.previous_owner(location);
             let previous = previous.map(|id| workspace.owner_row(id));
             // A country that took the land from itself is the first owner, or a
             // civil war gave it another id.
@@ -1009,60 +927,10 @@ impl Eu5Presenter<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arena_serde::{Arena, ArenaDeserialize};
-    use eu5save::models::Locations;
-    use jomini::{TextDeserializer, Utf8Encoding};
 
     #[test]
     fn a_new_market_does_not_bend_the_prices_before_it() {
         let markets: [(f64, &[f64]); 2] = [(1.0, &[1.0, 2.0, 2.0]), (3.0, &[6.0])];
         assert_eq!(average_history(markets.into_iter()), [2.5, 5.0, 5.0]);
-    }
-
-    #[test]
-    fn the_last_change_of_owner_completes_the_history() {
-        let arena = Arena::new();
-        // The update was in 1491.
-        let mut deserializer = TextDeserializer::from_slice(
-            br#"locations={
-                1={ owner=5 previous_owner=4 last_owner_change=1491.1.11
-                    ownership_history={ { owner=4 tag=A } { date=1491.1.11 owner=5 tag=A } } }
-                2={ owner=5 previous_owner=4 last_owner_change=1491.1.11 }
-                3={ owner=5 previous_owner=6 last_owner_change=1491.1.21
-                    ownership_history={ { owner=4 tag=A } { date=1491.1.11 owner=5 tag=A } } }
-                4={ owner=5 previous_owner=4 last_owner_change=1491.1.11
-                    ownership_history={ { owner=4 tag=A } { date=1491.1.21 owner=5 tag=A } } }
-                5={ owner=5 previous_owner=6 last_owner_change=1491.1.21
-                    ownership_history={ { owner=4 tag=A } { date=1491.1.21 owner=6 tag=A }
-                                        { date=1491.1.21 owner=5 tag=A } } }
-            }"#,
-            Utf8Encoding::new(),
-        );
-        let locations = Locations::deserialize_in_arena(&mut deserializer, &arena).unwrap();
-        const START: u32 = 1491 * 365;
-        let row = |id: CountryId| id.real_id().map_or(NONE, |id| id.country_id().value());
-        let owners: Vec<_> = locations
-            .iter()
-            .map(|entry| {
-                let land = entry.location();
-                let previous = land.previous_owner.map_or(NONE, row);
-                owners_since(land, START, row(land.owner), previous, |id, _| row(id))
-                    .into_iter()
-                    .map(|held| (held.day - START, held.day_known, held.owner))
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        let expected: [&[(u32, bool, u32)]; 5] = [
-            // Taken, with an entry in the history and without one
-            &[(0, true, 4), (10, true, 5)],
-            &[(0, true, 4), (10, true, 5)],
-            // Lost and won back, of which the history says nothing
-            &[(0, true, 4), (10, true, 5), (20, false, 6), (20, true, 5)],
-            // With an entry that is late
-            &[(0, true, 4), (10, true, 5)],
-            // Passed on by 6 on the day that it came
-            &[(0, true, 4), (20, true, 6), (20, true, 5)],
-        ];
-        assert_eq!(owners, expected);
     }
 }
