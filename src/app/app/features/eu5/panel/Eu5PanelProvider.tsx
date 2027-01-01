@@ -53,7 +53,8 @@ export function Eu5PanelProvider({ children }: { children: ReactNode }) {
       narrow(part) {
         if (!map) return;
         if (!part) void commands.narrowMap(null);
-        else if (isLandKind(part.kind)) void commands.narrowMap(map.land(part.kind, part.rows));
+        else if (isLandKind(part.kind))
+          void commands.narrowMap(map.land(part.kind, part.rows), part.kind === "location");
       },
     };
   }, [engine, map]);

@@ -11,7 +11,7 @@ import type { CountryLand, PopGroup, Tables } from "../../tables";
 import { useEu5GroupSave, useEu5SaveDate, useEu5Timeline } from "../../store";
 import { useEu5Trigger } from "../../useEu5Trigger";
 import { landHistory, lastMoves } from "./figures";
-import type { BuildingKind, LandHistory } from "./figures";
+import type { BuildingKind, LandHistory, Move } from "./figures";
 
 /** What every tab of a country reads */
 export type World = Pick<Tables, "countries" | "locations" | "trade"> & {
@@ -38,10 +38,7 @@ export function useCountryDetail(row: number): CountryDetail | undefined {
 }
 
 /** Land that came and went since the start of the save's record, or else with the last change of each location */
-export type LandMoves = LandHistory & {
-  /** The save dates its owners. Without that, only `gained` and `lost` have entries. */
-  isDated: boolean;
-};
+export type LandMoves = { history: LandHistory } | { history: null; gained: Move[]; lost: Move[] };
 
 /** Land that came within so many years is recent. */
 export const RECENT_YEARS = 10;
@@ -54,11 +51,10 @@ export function useLandMoves({ countries, locations }: World, row: number): Land
   return useMemo(() => {
     if (!ownership) return undefined;
     if (ownership.day.length === 0) {
-      const { gained, lost } = lastMoves({ countries, locations }, row);
-      return { isDated: false, gained, lost, given: [], recent: null, changes: [] };
+      return { history: null, ...lastMoves({ countries, locations }, row) };
     }
     const isSubject = (other: number) => countries.overlord[other] === row;
-    return { isDated: true, ...landHistory(ownership, row, start, isSubject, recent) };
+    return { history: landHistory(ownership, row, start, isSubject, recent) };
   }, [ownership, countries, locations, row, start, recent]);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inkOn, meanColor } from "./ink";
+import { groundOf, inkOn } from "./ink";
 
 const rgb = (css: string) =>
   css
@@ -41,7 +41,11 @@ describe("inkOn", () => {
   });
 });
 
-it("takes the mean color of the land", () => {
-  const colors = new Uint32Array([0x000000, 0xff0000, 0x0000ff]);
-  expect(meanColor(colors, new Uint16Array([1, 2]))).toEqual([127.5, 0, 127.5]);
+it("tells land of one brightness from land of dark and pale colors", () => {
+  const colors = new Uint32Array([0x000000, 0xff0000, 0x0000ff, 0x0c1c52, 0xb9dcff]);
+  expect(groundOf(colors, new Uint16Array([1, 1, 2, 2]))).toEqual({
+    mean: [127.5, 0, 127.5],
+    isMixed: false,
+  });
+  expect(groundOf(colors, new Uint16Array([3, 4])).isMixed).toBe(true);
 });

@@ -1,5 +1,7 @@
 import type { CountryLand, LandProvince, LocalizedTag } from "@/wasm/wasm_eu4";
 import { dateFromDayNumber, dayNumber, formatLongDate, parseDate } from "@/lib/gameDate";
+import { GAINED, landPeriods, LOST, shadeAt } from "@/features/map/landShades";
+import type { Rgb } from "@/features/map/landShades";
 import { check } from "@/lib/isPresent";
 import type { LaneWar } from "../../campaign/wars";
 
@@ -37,27 +39,6 @@ export const sameRow = (a: LandRow, b: LandRow) =>
   a.gained === b.gained &&
   a.changes[0].day === b.changes[0].day &&
   a.changes[0].provinces[0].id === b.changes[0].provinces[0].id;
-
-/** A span of days whose land has one shade. */
-type LandPeriod = { from: number; to: number; years: string };
-
-/** Round years, in at most nine periods. A first or last one shorter than 0.3 of a step joins its neighbor. */
-export function landPeriods(start: number, end: number): LandPeriod[] {
-  const [first, last] = [dateFromDayNumber(start).year, dateFromDayNumber(end).year];
-  let years: number[] = [];
-  for (const step of [5, 10, 20, 25, 50, 100, 200, 500]) {
-    years = [first];
-    for (let y = Math.ceil((first + step * 0.3) / step) * step; last - y >= step * 0.3; y += step)
-      years.push(y);
-    if (years.length <= 9) break;
-  }
-  const newYear = (year: number) => dayNumber({ year, month: 1, day: 1 });
-  return years.map((year, i) => ({
-    from: i === 0 ? start : newYear(year),
-    to: i === years.length - 1 ? end : newYear(years[i + 1]),
-    years: `${year}–${years[i + 1] ?? last}`,
-  }));
-}
 
 /** What last happened to a province. */
 type Fate = { gained: boolean; period: number };
@@ -148,18 +129,6 @@ export function landOn(model: LandModel, day: number): Map<number, Fate> {
   return land;
 }
 
-type Rgb = readonly [number, number, number];
-/** From the oldest to the newest. */
-const GAINED: readonly Rgb[] = [
-  [29, 67, 173],
-  [79, 151, 240],
-  [185, 220, 255],
-];
-const LOST: readonly Rgb[] = [
-  [156, 47, 8],
-  [238, 132, 36],
-  [255, 217, 138],
-];
 /** What the map adds to each channel of a color that it draws. */
 const MAP_LIGHT = 26;
 /** Land that the country never had. */
@@ -168,11 +137,10 @@ const OTHER_LAND: Rgb = [82, 90, 104];
 /** The color of land by what last happened to it: deeper is longer ago. */
 function shadeOf(model: LandModel, { gained, period }: Fate): Rgb {
   const own = gained ? model.gained : model.lost;
-  const ramp = gained ? GAINED : LOST;
-  const at = own.length > 1 ? (own.indexOf(period) / (own.length - 1)) * 2 : 0;
-  const i = Math.min(1, Math.floor(at));
-  const mix = (c: 0 | 1 | 2) => Math.round(ramp[i][c] + (ramp[i + 1][c] - ramp[i][c]) * (at - i));
-  return [mix(0), mix(1), mix(2)];
+  return shadeAt(
+    gained ? GAINED : LOST,
+    own.length > 1 ? own.indexOf(period) / (own.length - 1) : 0,
+  );
 }
 
 export const cssShade = (model: LandModel, fate: Fate) => `rgb(${shadeOf(model, fate).join(" ")})`;

@@ -169,6 +169,7 @@ table! {
     Eu5OwnershipTable(tables::OwnershipTable) {
         location: Uint32Array,
         day: Uint32Array,
+        day_known as dayKnown: Uint8Array,
         owner: Uint32Array,
     }
 }
@@ -275,15 +276,17 @@ impl Eu5App {
     }
 
     /// Wash out all but these locations, or show the whole map again. The
-    /// selection stays as it is, and its next change ends this.
+    /// selection stays as it is, and its next change ends this. The filter washes
+    /// out what is outside it, except where each location is `listed` in the panel.
     pub fn narrow_map(
         &mut self,
         location_idxs: Option<Vec<u32>>,
+        listed: bool,
     ) -> Result<Ts<MapChangeData>, JsError> {
         let locations = location_idxs
             .map(|idxs| idxs.into_iter().map(|idx| self.location(idx)).collect())
             .transpose()?;
-        map_change_ts(self.app.narrow_map(locations))
+        map_change_ts(self.app.narrow_map(locations, listed))
     }
 
     /// Paint the land of these markets in these packed colors, one for each, or
@@ -298,5 +301,26 @@ impl Eu5App {
             markets.zip(colors).collect()
         });
         map_change_ts(self.app.tone_markets(tones))
+    }
+
+    /// Paint these locations in the political mode in these packed colors, each
+    /// from its day on, and all other land as unowned, or the owners again. A
+    /// location can have several, oldest first. Another map mode ends this.
+    pub fn tone_land(
+        &mut self,
+        location_idxs: Option<Vec<u32>>,
+        days: Option<Vec<u32>>,
+        colors: Option<Vec<u32>>,
+    ) -> Result<Ts<MapChangeData>, JsError> {
+        let tones = location_idxs
+            .zip(days.zip(colors))
+            .map(|(idxs, (days, colors))| {
+                let tones = idxs.into_iter().zip(days.into_iter().zip(colors));
+                tones
+                    .map(|(idx, (day, color))| Ok((self.location(idx)?, day, color)))
+                    .collect::<Result<_, JsError>>()
+            })
+            .transpose()?;
+        map_change_ts(self.app.tone_land(tones))
     }
 }

@@ -245,17 +245,43 @@ export interface Move {
   days: number[];
 }
 
+/** A location that the country had at any time */
+export interface PastLand {
+  /** Location row */
+  location: number;
+  /** When it came to the country's realm and left it, oldest first */
+  changes: LandChange[];
+  /** Everyone who had it, also before the country */
+  owners: Holder[];
+}
+
+/** Who had land from a day on */
+interface Holder {
+  day: number;
+  /** False for one that came at an unknown time up to `day`, which is when the next one came */
+  isDayKnown: boolean;
+  owner: number;
+}
+
+export interface LandChange {
+  /**
+   * `NONE` where the save has no day. For land that went to an owner that the history
+   * lacks, the latest that it can have been: when the next owner came.
+   */
+  day: number;
+  gained: boolean;
+  /** The country had it when the record starts. It can still change hands on that day. */
+  isFirst: boolean;
+  /** Who had it before, or has it next: a country row, also of a former country, `NONE` or `UNKNOWN` */
+  other: number;
+}
+
 export interface LandHistory {
-  /** Owned now and not at the start, by who had it before */
-  gained: Move[];
-  /** Owned at any time and not now, by who had it next. Not what a subject has now. */
-  lost: Move[];
-  /** Owned at any time, and a subject has it now */
-  given: Move[];
+  land: PastLand[];
   /** The locations that someone else had on the day `recent`. Null where the save leaves a day out. */
   recent: ReadonlySet<number> | null;
-  /** Changes in the number of locations, oldest first, then those of day `NONE` */
-  changes: { day: number; by: 1 | -1 }[];
+  /** Changes in the number of locations of the country itself, oldest first, then those of day `NONE` */
+  counts: { day: number; by: 1 | -1 }[];
 }
 
 function addMove(moves: Map<number, Move>, row: number, day: number) {
@@ -265,60 +291,133 @@ function addMove(moves: Map<number, Move>, row: number, day: number) {
   moves.set(row, move);
 }
 
-/** What a country won and lost since the start. A location counts once, by who has it now. */
+/**
+ * Who truly had a location, from all its owners, oldest first. Whoever had it for a
+ * day at most, such as in a revolt put down at once, never did. Nor did one that the
+ * history lacks, if the land went back: nothing says that it was longer. One that
+ * `handsOn` the land did have it.
+ */
+function holdersOf(
+  entries: readonly Holder[],
+  start: number,
+  handsOn: (holder: Holder, next: Holder) => boolean,
+): Holder[] {
+  const isBrief = (held: Holder, next: Holder | undefined) => !!next && next.day - held.day <= 1;
+  const held: Holder[] = [];
+  for (const entry of entries) {
+    // The land went back, so its holder had it all along.
+    if (held.at(-2)?.owner === entry.owner && isBrief(held[held.length - 1], entry)) held.pop();
+    else held.push(entry);
+  }
+  return held
+    .filter((holder, i) => {
+      const next = held[i + 1];
+      const isFirst = i === 0 && holder.day === start;
+      return isFirst || !holder.isDayKnown || !isBrief(holder, next) || handsOn(holder, next);
+    })
+    .filter(({ owner }, i, all) => owner !== all[i - 1]?.owner);
+}
+
+/**
+ * What a country won and lost since the start. Land that a present subject took
+ * over is still the country's: the save has no subjects of the past.
+ */
 export function landHistory(
-  { location, day, owner }: Tables["ownership"],
+  { location, day, dayKnown, owner }: Tables["ownership"],
   country: number,
   /** The first day of the timeline */
   start: number,
   isSubject: (row: number) => boolean,
   recent: number,
 ): LandHistory {
-  const gained = new Map<number, Move>();
-  const lost = new Map<number, Move>();
-  const given = new Map<number, Move>();
+  const land: PastLand[] = [];
   const newly = new Set<number>();
+  const counts: LandHistory["counts"] = [];
   let isDated = true;
-  const changes: LandHistory["changes"] = [];
   for (let first = 0, end = 0; first < location.length; first = end) {
-    // The first entry with which the country took the land, and the last ones with
-    // which it took and left it. A revolt that it put down is no new land.
-    let entered = -1;
-    let took = -1;
-    let left = -1;
-    for (end = first; end < location.length && location[end] === location[first]; end++) {
-      const holds = took > left;
-      if ((owner[end] === country) === holds) continue;
-      changes.push({ day: day[end], by: holds ? -1 : 1 });
-      if (holds) left = end;
-      else {
-        took = end;
-        if (entered < 0) entered = end;
+    let isOurs = false;
+    for (end = first; end < location.length && location[end] === location[first]; end++)
+      isOurs ||= owner[end] === country;
+    // Most land in the world is not, and this runs when any country's page opens.
+    if (!isOurs) continue;
+    const entries: Holder[] = [];
+    for (let i = first; i < end; i++)
+      entries.push({ day: day[i], isDayKnown: dayKnown[i] === 1, owner: owner[i] });
+    const owners = holdersOf(
+      entries,
+      start,
+      (holder, next) => holder.owner === country && isSubject(next.owner),
+    );
+    const changes: LandChange[] = [];
+    let wasOwn = false;
+    let has = false;
+    let everHad = false;
+    const isInRealm = (row: number) => row === country || (everHad && isSubject(row));
+    owners.forEach(({ day, isDayKnown, owner }, i) => {
+      const isOwn = owner === country;
+      if (isOwn !== wasOwn) counts.push({ day, by: isOwn ? 1 : -1 });
+      wasOwn = isOwn;
+      everHad ||= isOwn;
+      const gained = isInRealm(owner);
+      const next = owners[i + 1];
+      if (!isDayKnown && next && isInRealm(next.owner) !== gained) {
+        // It came at an unknown time and was gone by `day`: only a loss by the
+        // realm to the next owner has a day.
+        has ||= gained;
+        return;
       }
+      if (gained === has) return;
+      has = gained;
+      const other = gained ? (owners[i - 1]?.owner ?? NONE) : owner;
+      changes.push({ day, gained, isFirst: i === 0 && day === start, other });
+    });
+    if (!everHad) continue;
+    land.push({ location: location[first], changes, owners });
+    const now = owners[owners.length - 1];
+    if (now.owner === country) {
+      if (owners.some(({ day }) => day === NONE)) isDated = false;
+      if (owners.findLast(({ day }) => day <= recent)?.owner !== country)
+        newly.add(location[first]);
     }
-    if (took < 0) continue;
-    // Land whose first owner came later was empty at the start.
-    const wasOwn = day[first] === start && owner[first] === country;
-    const now = owner[end - 1];
-    if (now === country) {
-      if (!wasOwn) addMove(gained, entered > first ? owner[entered - 1] : NONE, day[entered]);
-      let before = NONE;
-      for (let i = first; i < end; i++) {
-        if (day[i] === NONE) isDated = false;
-        else if (day[i] <= recent) before = owner[i];
-      }
-      if (before !== country) newly.add(location[first]);
-    } else if (isSubject(now)) addMove(given, now, day[left]);
-    else addMove(lost, owner[left], day[left]);
   }
-  const listed = (moves: Map<number, Move>) => [...moves.values()];
   return {
-    gained: listed(gained),
-    lost: listed(lost),
-    given: listed(given),
+    land,
     recent: isDated ? newly : null,
-    changes: changes.sort((a, b) => a.day - b.day),
+    counts: counts.sort((a, b) => a.day - b.day),
   };
+}
+
+/** The land that came and went on one day */
+export interface LandDay {
+  day: number;
+  /** Location rows */
+  locations: Set<number>;
+  gained: number;
+  lost: number;
+  /** How many locations changed hands with each other country, the most first */
+  others: [row: number, locations: number][];
+}
+
+/** Every day on which land changed hands, oldest first, then the day `NONE` */
+export function landDays(land: readonly PastLand[]): LandDay[] {
+  const all = land.flatMap(({ location, changes }) =>
+    changes.filter(({ isFirst }) => !isFirst).map((change) => ({ location, ...change })),
+  );
+  return [...Map.groupBy(all, ({ day }) => day)]
+    .map(([day, changes]) => {
+      const gained = changes.filter((change) => change.gained).length;
+      const others = [...Map.groupBy(changes, ({ other }) => other)];
+      return {
+        day,
+        locations: new Set(changes.map(({ location }) => location)),
+        gained,
+        lost: changes.length - gained,
+        others: others
+          .map(([row, same]): [number, number] => [row, same.length])
+          .sort((a, b) => b[1] - a[1]),
+      };
+    })
+    .sort((a, b) => a.day - b.day);
 }
 
 /**
@@ -331,7 +430,7 @@ export function lastMoves(
     locations: { owner, previousOwner, ownerSince },
   }: Pick<Tables, "countries" | "locations">,
   country: number,
-): Pick<LandHistory, "gained" | "lost"> {
+): { gained: Move[]; lost: Move[] } {
   const gained = new Map<number, Move>();
   const lost = new Map<number, Move>();
   owner.forEach((now, location) => {
@@ -346,14 +445,14 @@ export function lastMoves(
 }
 
 /** How many locations there were each year from the day `start`, and on the last day */
-export function locationsByYear(changes: LandHistory["changes"], start: number, lastDay: number) {
+export function locationsByYear(counts: LandHistory["counts"], start: number, lastDay: number) {
   const days: number[] = [];
   for (let day = start; day < lastDay; day += DAYS_PER_YEAR) days.push(day);
   days.push(lastDay);
   let next = 0;
   let count = 0;
   const values = days.map((day) => {
-    for (; next < changes.length && changes[next].day <= day; next++) count += changes[next].by;
+    for (; next < counts.length && counts[next].day <= day; next++) count += counts[next].by;
     return count;
   });
   return { days, values };

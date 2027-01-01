@@ -12,9 +12,9 @@ use eu5app::tables::ScopeKind;
 use eu5app::{
     Eu5SaveLoader, Eu5Workspace, FilterPart, FilterSubject, MapDirty, MapMode, SelectionOp,
 };
-use eu5save::Eu5File;
 use eu5save::hash::FxHashSet;
 use eu5save::models::{CountryId, LocationIdx, MarketId};
+use eu5save::{Eu5Date, Eu5File};
 use jomini::common::PdsDate;
 
 const ALL_MAP_MODES: [MapMode; 12] = [
@@ -480,6 +480,53 @@ fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_n
     assert_eq!(
         incremental, full,
         "{save_name}: incremental steps drift from a full repaint"
+    );
+
+    // Every second location has a new tone the day after an owner changed.
+    let (Some(&changed), Some(&last)) = (past_dates.get(past_dates.len() / 2), past_dates.last())
+    else {
+        return;
+    };
+    let year_1 = Eu5Date::from_ymd_opt(1, 1, 1).expect("a date");
+    let day = |date: Eu5Date| (year_1.days_until(&date) + 365) as u32;
+    let next = changed.add_days(1);
+    let mut tones = Vec::new();
+    for idx in ws.gamestate().locations.iter().map(|x| x.idx()) {
+        tones.push((idx, day(summary.start), 0xff00_00ff));
+        if idx.value() % 2 == 0 {
+            tones.push((idx, day(next), 0xff00_ff00));
+        }
+    }
+    ws.set_timeline_date(changed);
+    let owners = painted_colors(ws);
+    ws.tone_land(Some(tones.clone()));
+    let locations = ws.gamestate().locations.iter().map(|x| x.idx());
+    let owned: Vec<_> = locations
+        .filter(|&idx| ws.owner_at_timeline_date(idx).real_id().is_some())
+        .collect();
+    let (first_tone, second_tone) = ([0, 0, 0xff], [0, 0xff, 0]);
+    for date in [changed, next, last, changed] {
+        ws.set_timeline_date(date);
+        let stepped = painted_colors(ws);
+        for idx in &owned {
+            let has_second = idx.value() % 2 == 0 && date >= next;
+            let tone = if has_second { second_tone } else { first_tone };
+            assert_eq!(
+                stepped.get(idx),
+                Some(&tone),
+                "{save_name}: {idx:?} on {date:?}"
+            );
+        }
+        ws.tone_land(Some(tones.clone()));
+        assert!(
+            stepped == painted_colors(ws),
+            "{save_name}: tones on {date:?}"
+        );
+    }
+    ws.tone_land(None);
+    assert!(
+        owners == painted_colors(ws),
+        "{save_name}: the colors of the owners come back"
     );
 }
 

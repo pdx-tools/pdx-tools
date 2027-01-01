@@ -126,9 +126,20 @@ export interface MarketTones {
   markets: Uint32Array;
   /** Packed, one for each market */
   colors: Uint32Array;
-  /** What a picture of the map says of it */
-  caption: Pick<wasm_eu5.ScreenshotOverlayData, "title" | "body">;
+  caption: ToneCaption;
 }
+
+/** The colors that the land of a country had, each from a day on */
+export interface LandTones {
+  locations: Uint32Array;
+  days: Uint32Array;
+  /** Packed */
+  colors: Uint32Array;
+  caption: ToneCaption;
+}
+
+/** What a picture of the map says of its tones */
+type ToneCaption = Pick<wasm_eu5.ScreenshotOverlayData, "title" | "body">;
 
 type MapEvents = {
   hover: (event: LocationHoverChangeEvent) => void;
@@ -188,7 +199,11 @@ const indexes = new WeakMap<wasm_eu5.Eu5App, SearchIndexes>();
 function mapNames(app: wasm_eu5.Eu5App, all: boolean): MapNames {
   const found = app.map_names(all);
   try {
-    return { names: found.names(), locations: found.locations() };
+    return {
+      names: found.names(),
+      locations: found.locations(),
+      edgeOnMixedLand: app.has_land_tones(),
+    };
   } finally {
     found.free();
   }
@@ -407,7 +422,8 @@ const loadSaveInner = async (
   let namesScoped = false;
   const currentNames = () => {
     namesScoped = app.is_map_scoped();
-    return mapNames(app, recording);
+    // The land tones reach past the filter, so the names do too.
+    return mapNames(app, recording || app.has_land_tones());
   };
   // The first sync had no names, because the save's text was not loaded yet.
   // A held save gets its names when it shows.
@@ -427,6 +443,21 @@ const loadSaveInner = async (
       flags: change.flagsChanged ? cloneBuffer(app.location_flag_data()) : undefined,
       names: names ? currentNames() : undefined,
     });
+  };
+
+  /** The tones that pages asked for during a recording. A film keeps the colors that it began with. */
+  const tonesAfterFilm: (() => MapChangeData)[] = [];
+  const tone = async (
+    caption: ToneCaption | undefined,
+    paint: () => MapChangeData,
+    options?: { names: boolean },
+  ) => {
+    const apply = () => {
+      toneCaption = caption;
+      return paint();
+    };
+    if (recording) tonesAfterFilm.push(apply);
+    else await syncChangedData(apply(), options);
   };
 
   const syncGroupingTable = () => {
@@ -491,7 +522,8 @@ const loadSaveInner = async (
     },
   };
 
-  let marketCaption: MarketTones["caption"] | undefined;
+  /** Of the tones on the map. Another map mode ends both. */
+  let toneCaption: ToneCaption | undefined;
   let frameSource: { id: string; reader: FrameReader<Eu5Snapshot> } | undefined;
   const opened: OpenSave = {
     events: held ? null : events,
@@ -539,6 +571,7 @@ const loadSaveInner = async (
     presentOverlay: (snapshotId: string, mode: MapMode, token: number) =>
       overlays.request({ snapshotId, mode, token }),
     setMapMode: async (mode: MapMode): Promise<TimelineChange> => {
+      if (mode !== app.get_map_mode()) toneCaption = undefined;
       const change = app.set_map_mode(mode);
       await syncAll(change);
       if (openSave !== opened) throw new DOMException("Save changed", "AbortError");
@@ -551,7 +584,12 @@ const loadSaveInner = async (
     /** The names of the whole map come, also with a filter, until the recording ends. */
     setRecording: (next: boolean) => {
       recording = next;
-      return syncMapData({ names: currentNames() });
+      for (const apply of tonesAfterFilm.splice(0)) apply();
+      return syncMapData({
+        colors: cloneBuffer(app.location_color_data()),
+        flags: cloneBuffer(app.location_flag_data()),
+        names: currentNames(),
+      });
     },
     getTimeline: (): TimelineData => {
       return app.get_timeline();
@@ -562,6 +600,7 @@ const loadSaveInner = async (
       // A date can force the political mode, which is a mode change like any
       // other; a move inside one mode repaints locations only.
       if (change.mapMode !== before) {
+        toneCaption = undefined;
         await syncAll(change);
         pushSelection(change.gradient ?? undefined, {
           kind: "view",
@@ -581,7 +620,7 @@ const loadSaveInner = async (
     getSaveMetadata: () => app.meta(),
     drawScreenshotCaption: (fullResolution: boolean) => {
       const { height } = wasm_eu5.map_settings();
-      const data = { ...app.get_overlay_data(), ...marketCaption };
+      const data = { ...app.get_overlay_data(), ...toneCaption };
       const caption = drawScreenshotCaption(data, fullResolution, height);
       return transfer(caption, [caption]);
     },
@@ -616,13 +655,16 @@ const loadSaveInner = async (
       return syncFlagData();
     },
     /** Show only these locations in full, or all with null, until the selection changes. */
-    narrowMap: (locationIdxs: Uint32Array | null) =>
-      syncChangedData(app.narrow_map(locationIdxs), { names: false }),
+    narrowMap: (locationIdxs: Uint32Array | null, listed = false) =>
+      syncChangedData(app.narrow_map(locationIdxs, listed), { names: false }),
     /** Paint the markets in these colors, or in their own with null, until the map mode changes. */
-    toneMarkets: (tones: MarketTones | null) => {
-      marketCaption = tones?.caption;
-      return syncChangedData(app.tone_markets(tones?.markets, tones?.colors), { names: false });
-    },
+    toneMarkets: (tones: MarketTones | null) =>
+      tone(tones?.caption, () => app.tone_markets(tones?.markets, tones?.colors), {
+        names: false,
+      }),
+    /** Paint the land in the political mode in these colors, each from its day on, or in its owners' with null, until the map mode changes. */
+    toneLand: (tones: LandTones | null) =>
+      tone(tones?.caption, () => app.tone_land(tones?.locations, tones?.days, tones?.colors)),
     /** Move the stroke of the selection to this subject, or give it back with null, until the selection changes. */
     outline: (subject: MapSubjectData | null) =>
       syncChangedData(app.outline(subject), { names: false }),

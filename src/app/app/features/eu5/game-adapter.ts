@@ -224,6 +224,7 @@ export type SaveCommands = Pick<
   | "clearMapHoverHighlight"
   | "narrowMap"
   | "toneMarkets"
+  | "toneLand"
   | "outline"
 >;
 

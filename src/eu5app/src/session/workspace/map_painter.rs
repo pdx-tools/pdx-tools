@@ -4,7 +4,7 @@ use super::terrain_fill::FillComponents;
 use crate::gradient::{self, GradientScale, MapLegend};
 use crate::map_projection::{Fraction, Metric};
 use crate::{MapMode, SelectionState, Terrain};
-use eu5save::hash::FxHashMap;
+use eu5save::hash::{FxHashMap, FxHashSet};
 use eu5save::models::{LocationIdx, LocationIndexedVec, MarketId};
 use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays};
 
@@ -68,6 +68,39 @@ pub(crate) struct PaintRequest<'a> {
     /// The colors of the markets mode in place of the markets' own. Land in
     /// any other market is painted as land that nobody owns.
     pub market_tones: Option<&'a FxHashMap<MarketId, GpuColor>>,
+    /// The colors of the political mode on a day, in place of the owners'.
+    pub land_tones: Option<(&'a LandTones, u32)>,
+}
+
+/// The colors that land has from given days on, as [`crate::tables`] counts them.
+pub(crate) struct LandTones(FxHashMap<LocationIdx, Vec<(u32, GpuColor)>>);
+
+impl LandTones {
+    /// The tones of one location come oldest first.
+    pub fn new(tones: impl IntoIterator<Item = (LocationIdx, u32, GpuColor)>) -> Self {
+        let mut land: FxHashMap<_, Vec<_>> = FxHashMap::default();
+        for (idx, day, color) in tones {
+            land.entry(idx).or_default().push((day, color));
+        }
+        Self(land)
+    }
+
+    /// The land with a new tone after one of these days, up to the other
+    pub fn changed_between(&self, from: u32, to: u32) -> FxHashSet<LocationIdx> {
+        let days = from.min(to) + 1..=from.max(to);
+        let changes =
+            |(_, tones): &(_, &Vec<(u32, _)>)| tones.iter().any(|(day, _)| days.contains(day));
+        self.0.iter().filter(changes).map(|(&idx, _)| idx).collect()
+    }
+
+    /// Land without a tone on that day is painted as land that nobody owns.
+    pub fn color(&self, layout: &MapLayout, idx: LocationIdx, day: u32) -> GpuColor {
+        terrain_color(layout, idx).unwrap_or_else(|| {
+            let tones = self.0.get(&idx).map_or(&[][..], Vec::as_slice);
+            let tone = tones.iter().rev().find(|&&(from, _)| from <= day);
+            tone.map_or(GpuColor::UNOWNED, |&(_, color)| color)
+        })
+    }
 }
 
 /// The colors of each location, by location index.
@@ -280,6 +313,16 @@ pub(crate) fn paint(
     let count = values.location_count();
     let locations = (0..count).map(|idx| LocationIdx::new(idx as u32));
     match request.mode {
+        MapMode::Political if let Some((tones, day)) = request.land_tones => {
+            let owner_fill = values.owner_fill();
+            PaintedMap {
+                primary: locations
+                    .map(|idx| tones.color(layout, owner_fill[idx].unwrap_or(idx), day))
+                    .collect(),
+                secondary: None,
+                legend: MapLegend::Qualitative,
+            }
+        }
         MapMode::Political => {
             // Filled terrain shows stripes only when one controller holds all
             // the land around it. The key holds the owner too, so a location

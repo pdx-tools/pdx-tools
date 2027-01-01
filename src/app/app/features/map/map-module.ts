@@ -122,6 +122,8 @@ export type MapNames = {
   names: MapName[];
   /** The map color ids of the land of each name, in the order of the names */
   locations: Uint16Array;
+  /** Names on land of both dark and pale colors take white letters with a dark edge. */
+  edgeOnMixedLand?: boolean;
 };
 
 const NO_NAMES: MapNames = { names: [], locations: new Uint16Array() };

@@ -29,7 +29,7 @@ export interface LandMoves {
  * no owners, and no counts at all for a save that does not date each change of owner.
  */
 export function landByYear(
-  { location, day, owner }: Tables["ownership"],
+  { location, day, owner }: Pick<Tables["ownership"], "location" | "day" | "owner">,
   countries: number,
   start: number,
   lastYear: number,

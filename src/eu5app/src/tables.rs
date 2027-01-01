@@ -350,9 +350,11 @@ pub struct OwnershipTable {
     /// The day on which the owner took the land. For who had it at the start of the
     /// timeline, it is that start: of the campaign, or of its update when it began
     /// before 1.4. [`NONE`] in the last entry of a location that has another owner
-    /// today than its history ends with, where the save does not date that change. An
-    /// owner that the history lacks has the day on which the next one took the land.
+    /// today than its history ends with, where the save does not date that change.
     pub day: Vec<u32>,
+    /// 0 for an owner that the history lacks. It took the land at an unknown time up
+    /// to `day`, which is when the next owner took it.
+    pub day_known: Vec<u8>,
     /// Country row of the owner from that day on, which can be in
     /// [`CountryTable::former`] or [`UNKNOWN`]. A country that came back under a
     /// new id, or got one in a civil war, has the row that it has today. [`NONE`]

@@ -44,15 +44,36 @@ export function inkOn(land: Rgb, size: number): { letters: string; halo: string 
   return { letters: css(letters), halo: css(land, 0.6) };
 }
 
-/** The mean color of land, from the color of each location by color id */
-export function meanColor(colors: Uint32Array, land: Uint16Array): Rgb {
-  let [r, g, b] = [0, 0, 0];
+/**
+ * The ink of a name on land of pale and dark colors, where no ink of the land's own
+ * color reads on all of it: pale letters with a dark edge.
+ */
+export const ON_MIXED_LAND = { letters: "rgb(255, 255, 255)", halo: "rgb(16, 20, 26)" };
+
+/** The land under a name */
+export interface Ground {
+  mean: Rgb;
+  /** It has both dark and pale land. */
+  isMixed: boolean;
+}
+
+/** The standard deviation of brightness, of 255, from which land is mixed */
+const MIXED = 35;
+
+/** The ground of land, from the color of each location by color id */
+export function groundOf(colors: Uint32Array, land: Uint16Array): Ground {
+  let [r, g, b, light, squares] = [0, 0, 0, 0, 0];
   for (const id of land) {
     const color = colors[id];
-    r += (color >> 16) & 0xff;
-    g += (color >> 8) & 0xff;
-    b += color & 0xff;
+    const [red, green, blue] = [(color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff];
+    r += red;
+    g += green;
+    b += blue;
+    const brightness = 0.299 * red + 0.587 * green + 0.114 * blue;
+    light += brightness;
+    squares += brightness * brightness;
   }
   const count = Math.max(1, land.length);
-  return [r / count, g / count, b / count];
+  const variance = squares / count - (light / count) ** 2;
+  return { mean: [r / count, g / count, b / count], isMixed: variance > MIXED ** 2 };
 }

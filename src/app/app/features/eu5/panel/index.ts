@@ -22,6 +22,7 @@ export {
   GoodLink,
   LocationName,
   MarketName,
+  OwnerFlag,
   ownerName,
 } from "./names";
 export { useOpen } from "./nav";

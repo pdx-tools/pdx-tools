@@ -7,6 +7,18 @@ impl<'bump> Eu5Workspace<'bump> {
         let mode = self.get_map_mode();
         let location = self.gamestate().locations.index(location_idx).location();
 
+        // Each location has a past of its own, which the panel knows.
+        if self.land_tones.is_some() {
+            return match self.toned_source(location_idx) {
+                Some(source) => HoverDisplayDataSource::Location {
+                    location_id: source.value(),
+                    location: source,
+                    stat: HoverStatSource::None,
+                },
+                None => HoverDisplayDataSource::Clear,
+            };
+        }
+
         if !self.is_timeline_live() {
             return self.historical_hover(location_idx);
         }
