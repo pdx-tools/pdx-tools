@@ -767,10 +767,10 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
         // apart from the country's modifiers, and once if it is among them
         ("NAP", &[("landsknechte_act", "discipline", 500)]),
         ("SIE", &[("landsknechte_act", "discipline", 500)]),
-        // Absolutism of 120 counts as 100, unless an age ability raises the
-        // maximum to 130
+        // Absolutism of 140 counts as 100, or as 130 with an age ability that
+        // raises the maximum
         ("MOS", &[("absolutism", "discipline", 500)]),
-        ("HUN", &[("absolutism", "discipline", 600)]),
+        ("HUN", &[("absolutism", "discipline", 650)]),
         // The leader of a federation, and a member
         ("LEN", &[("federation_leader", "land_morale", 1000)]),
         ("WAM", &[]),
@@ -860,7 +860,7 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
                     reforms.push("feuillant_reform".to_string());
                 }
                 "MOS" | "HUN" => {
-                    country.absolutism = 120.0;
+                    country.absolutism = 140.0;
                     if country_tag.as_str() == "HUN" {
                         country.active_age_abilities = vec!["ab_french_absolutism".to_string()];
                     }
