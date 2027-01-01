@@ -1,8 +1,10 @@
 use crate::FileProvider;
 use crate::asset_compilers::{CompileMode, load_images};
+use crate::asset_source::Release;
 use crate::eu4::achievements;
+use crate::eu4::game_version::parse_minor;
 use anyhow::Context;
-use eu4game::game_data::game_install::{GameFileSource, RawGameData, sprites};
+use eu4game::game_data::game_install::{GameFileSource, RawGameData, UiImages, sprites};
 use eu4save::ProvinceId;
 use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
@@ -49,20 +51,23 @@ pub fn parse_game_assets<P, I>(
     fs: &P,
     imaging: &I,
     out_dir: &Path,
-    minor: u16,
-    is_mod: bool,
+    release: &Release,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    let raw = RawGameData::from_source(&FileProviderAdapter { files: fs, is_mod }, minor)?;
+    let minor = parse_minor(&release.version)?;
+    let is_mod = release.mod_id.is_some();
+    let source = FileProviderAdapter { files: fs, is_mod };
+    let raw = RawGameData::from_source(&source, minor)?;
 
     translate_map(fs, imaging, out_dir, mode)?;
     translate_flags(fs, imaging, out_dir, mode).context("country flag error")?;
     if !is_mod {
-        translate_ui_images(fs, imaging, &raw, out_dir, mode)?;
+        let ui = UiImages::from_source(&source)?;
+        translate_ui_images(fs, imaging, &ui, out_dir, mode)?;
         translate_achievements_images(fs, imaging, out_dir, mode)
             .context("achievement images error")?;
         translate_building_images(fs, imaging, out_dir, mode).context("building images error")?;
@@ -88,7 +93,7 @@ where
 fn translate_ui_images<P, I>(
     fs: &P,
     imaging: &I,
-    raw: &RawGameData,
+    ui: &UiImages,
     out_dir: &Path,
     mode: CompileMode,
 ) -> anyhow::Result<()>
@@ -102,7 +107,6 @@ where
     let format = OutputFormat::Webp {
         quality: WebpQuality::Quality(MONTAGE_WEBP_QUALITY),
     };
-    let ui = raw.images();
     let atlases = [
         (
             &ui.trade_company_investments,
@@ -160,7 +164,9 @@ where
     I: crate::images::ImageProcessor,
 {
     // Walk flags directory and get all flag files
-    let flag_files = fs.walk_directory("gfx/flags", &[".tga", ".dds"])?;
+    let mut flag_files = fs.walk_directory("gfx/flags", &[".tga", ".dds"])?;
+    // Mods keep flags that they do not use in subdirectories
+    flag_files.retain(|path| path.matches('/').count() == 2);
     // One flag for each tag, as the app finds a flag by its place among the
     // tags. A TGA, the format of the game's flags, sorts last and thus wins.
     let mut flags_by_tag = BTreeMap::new();

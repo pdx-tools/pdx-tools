@@ -1,3 +1,4 @@
+use crate::asset_source::Release;
 use crate::{FileProvider, Game, images::ImageProcessor};
 use anyhow::{Context, Result};
 use image::RgbaImage;
@@ -73,24 +74,19 @@ pub(crate) fn replace_directory(
 }
 
 impl Game {
-    /// Compile the game files into `out_dir`, the directory of this version.
+    /// Compile the game files into `out_dir`, the directory of this release.
     pub(crate) fn compile_assets<P: FileProvider, I: ImageProcessor>(
         self,
         provider: &P,
         imaging: &I,
-        version: &str,
-        is_mod: bool,
+        release: &Release,
         out_dir: &Path,
         mode: CompileMode,
     ) -> Result<()> {
         match self {
             Game::Eu4 => {
-                let minor = crate::eu4::game_version::parse_minor(version)?;
-                crate::eu4::compiler::parse_game_assets(
-                    provider, imaging, out_dir, minor, is_mod, mode,
-                )
+                crate::eu4::compiler::parse_game_assets(provider, imaging, out_dir, release, mode)
             }
-            game if is_mod => anyhow::bail!("{game} has no support for mods"),
             Game::Eu5 => {
                 crate::eu5::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
             }

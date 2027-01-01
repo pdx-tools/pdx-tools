@@ -1,4 +1,5 @@
-use crate::{FileProvider, LayeredProvider, create_provider};
+use crate::asset_source::Release;
+use crate::{FileProvider, Game, LayeredProvider, create_provider};
 use anyhow::{Context, Result};
 use clap::Args;
 use std::path::{Path, PathBuf};
@@ -27,8 +28,13 @@ fn parse_id(id: &str) -> Result<String, &'static str> {
 }
 
 impl ModArgs {
-    pub fn is_mod(&self) -> bool {
-        self.id.is_some()
+    /// The game to look for, given the one of `--game`. Only EU4 has mods.
+    pub fn game(&self, game: Option<Game>) -> Result<Option<Game>> {
+        match (&self.id, game) {
+            (None, game) => Ok(game),
+            (Some(_), None | Some(Game::Eu4)) => Ok(Some(Game::Eu4)),
+            (Some(_), Some(game)) => anyhow::bail!("{game} has no support for mods"),
+        }
     }
 
     pub fn provider(&self, source: &Path) -> Result<Box<dyn FileProvider>> {
@@ -48,11 +54,10 @@ impl ModArgs {
         Ok(Box::new(LayeredProvider::new(game, &self.dirs)?))
     }
 
-    /// The name of the compiled release: `1.37`, or `anbennar-1.37` for a mod
-    pub fn release(&self, version: &str) -> String {
-        match &self.id {
-            Some(id) => format!("{id}-{version}"),
-            None => version.to_string(),
+    pub fn release(&self, version: String) -> Release {
+        Release {
+            version,
+            mod_id: self.id.clone(),
         }
     }
 }
@@ -60,18 +65,57 @@ impl ModArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FileAccessTracker;
+    use crate::bundler::{AssetBundler, AssetManifest};
 
     #[test]
-    fn a_source_without_the_files_of_the_mod_is_an_error() {
+    fn a_bundle_of_a_mod_has_what_its_directories_had() {
         let dir = tempfile::tempdir().unwrap();
-        let args = ModArgs {
-            id: Some(String::from("anbennar")),
-            dirs: Vec::new(),
-        };
-        for (source, has_mod) in [("eu4-1.37", false), ("eu4-anbennar-1.37", true)] {
-            let source = dir.path().join(source);
-            std::fs::create_dir(&source).unwrap();
-            assert_eq!(args.provider(&source).is_ok(), has_mod, "{source:?}");
+        let path = |name: &str| dir.path().join(name);
+        for (path, contents) in [
+            ("game/common/a.txt", "game"),
+            ("game/common/b.txt", "game"),
+            ("mod/descriptor.mod", ""),
+            ("mod/common/b.txt", "mod"),
+            ("mod/common/c.txt", "mod"),
+            ("submod/descriptor.mod", ""),
+            ("submod/Common/C.TXT", "submod"),
+        ] {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, contents).unwrap();
         }
+        let args = |dirs| ModArgs {
+            id: Some(String::from("anbennar")),
+            dirs,
+        };
+        let contents = |provider: &dyn FileProvider| -> Vec<_> {
+            let files = provider.walk_directory("common", &[".txt"]).unwrap();
+            (files.into_iter())
+                .map(|path| (provider.read_to_string(&path).unwrap(), path))
+                .collect()
+        };
+        let expected = [
+            ("game", "common/a.txt"),
+            ("mod", "common/b.txt"),
+            ("submod", "Common/C.TXT"),
+        ]
+        .map(|(contents, path)| (contents.to_string(), path.to_string()));
+
+        let layers = args(vec![path("mod"), path("submod")]);
+        let layers = FileAccessTracker::new(layers.provider(&path("game")).unwrap());
+        assert_eq!(contents(&layers), expected);
+
+        let bundle = path("eu4-anbennar-1.37.zip");
+        let files = layers.get_accessed_files();
+        let manifest = AssetManifest::new(String::from("1.37"), path("game"), files);
+        AssetBundler::new(manifest, bundle.clone())
+            .bundle(&layers)
+            .unwrap();
+        let bundled = args(vec![]);
+        assert_eq!(contents(&bundled.provider(&bundle).unwrap()), expected);
+
+        // The game alone lacks the files of the mod
+        assert!(bundled.provider(&path("game")).is_err());
     }
 }

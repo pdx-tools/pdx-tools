@@ -1,7 +1,27 @@
 use crate::{FileProvider, Game, create_provider, steam};
 use anyhow::{Context, Result};
 use regex::bytes::Regex;
+use std::fmt;
 use std::path::{Path, PathBuf};
+
+/// A compiled version of a game, or of a mod for it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    /// The asset version of the game, like `1.37`
+    pub version: String,
+    pub mod_id: Option<String>,
+}
+
+/// The name of the release's directory and bundle: `1.37`, or `anbennar-1.37`
+/// for a mod
+impl fmt::Display for Release {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(id) = &self.mod_id {
+            write!(f, "{id}-")?;
+        }
+        f.write_str(&self.version)
+    }
+}
 
 /// The game sources of a command: the supplied path, or else the installed
 /// games. `game` skips the detection for a path, and selects one installation.

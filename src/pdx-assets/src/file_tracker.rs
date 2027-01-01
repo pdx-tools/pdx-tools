@@ -23,12 +23,8 @@ impl<P: FileProvider> FileProvider for FileAccessTracker<P> {
     }
 
     fn file_exists(&self, path: &str) -> bool {
-        // A bundle must give the same answer, also for a file that is not read
-        let exists = self.provider.file_exists(path);
-        if exists {
-            self.track_access(path);
-        }
-        exists
+        // Do not track file exists checks
+        self.provider.file_exists(path)
     }
 
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>> {

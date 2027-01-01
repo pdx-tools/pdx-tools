@@ -278,17 +278,20 @@ pub struct ProvinceRaster {
 }
 
 impl ProvinceRaster {
-    /// Decode provinces.bmp with the colors from definition.csv. A pixel of a
-    /// color that no province has is 0.
+    /// Decode provinces.bmp with the colors from definition.csv
     pub fn decode(definition_csv: &[u8], provinces_bmp: &[u8]) -> anyhow::Result<Self> {
-        Self::from_definitions(&parse_definition(definition_csv)?, provinces_bmp)
+        Self::from_definitions(&parse_definition(definition_csv)?, provinces_bmp, Err)
     }
 
     /// Decode provinces.bmp with the color of each province. Of provinces
     /// that share a color, a pixel of it is the one with the largest id.
+    ///
+    /// Pixels of a color that no province has go to `on_strays`, and are 0 if
+    /// it lets them pass.
     fn from_definitions(
         definitions: &HashMap<ProvinceId, Rgb>,
         provinces_bmp: &[u8],
+        on_strays: impl FnOnce(anyhow::Error) -> anyhow::Result<()>,
     ) -> anyhow::Result<Self> {
         let mut colors: Vec<_> = definitions.iter().map(|(&id, &rgb)| (rgb, id)).collect();
         colors.sort_unstable();
@@ -304,9 +307,20 @@ impl ProvinceRaster {
         validate_bitmap("provinces.bmp", &bmp, width, height, 24)?;
 
         let Pixels::Rgb(pixels) = bmp.pixels();
+        let mut strays = 0;
         let ids = pixels
-            .map(|color| definitions.get(&color).copied().unwrap_or(0))
+            .map(|color| {
+                definitions.get(&color).copied().unwrap_or_else(|| {
+                    strays += 1;
+                    0
+                })
+            })
             .collect();
+        if strays > 0 {
+            on_strays(anyhow::anyhow!(
+                "{strays} pixels of provinces.bmp have a color that definition.csv lacks"
+            ))?;
+        }
 
         Ok(Self { ids, width, height })
     }
@@ -333,9 +347,14 @@ pub(crate) struct ProvinceMap {
 }
 
 impl ProvinceMap {
-    pub(crate) fn decode(definition_csv: &[u8], provinces_bmp: &[u8]) -> anyhow::Result<Self> {
+    /// See [`ProvinceRaster::from_definitions`] for `on_strays`.
+    pub(crate) fn decode(
+        definition_csv: &[u8],
+        provinces_bmp: &[u8],
+        on_strays: impl FnOnce(anyhow::Error) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Self> {
         let mut definitions = parse_definition(definition_csv)?;
-        let raster = ProvinceRaster::from_definitions(&definitions, provinces_bmp)?;
+        let raster = ProvinceRaster::from_definitions(&definitions, provinces_bmp, on_strays)?;
 
         definitions.insert(ProvinceId::new(0), Rgb::from((0, 0, 0)));
         let mut colors: Vec<_> = definitions.into_iter().map(|(id, rgb)| (rgb, id)).collect();

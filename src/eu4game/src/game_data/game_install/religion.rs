@@ -1,9 +1,8 @@
 use anyhow::Context;
 use jomini::{
-    Windows1252Encoding,
+    JominiDeserialize, Windows1252Encoding,
     text::syntax::{self, Block, Value},
 };
-use serde::Deserialize;
 
 #[derive(Debug, PartialEq)]
 pub struct Religion {
@@ -29,9 +28,12 @@ pub struct RawReligion {
     pub allowed_conversions: Vec<String>,
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Debug, PartialEq, JominiDeserialize)]
 pub struct ReligionBody {
     pub color: [u8; 3],
+    /// A religion of a mod can give the list in parts
+    #[jomini(duplicated, alias = "allowed_conversion")]
+    pub allowed_conversions: Vec<Vec<String>>,
 }
 
 pub fn parse_religions(data: &[u8]) -> anyhow::Result<Vec<RawReligion>> {
@@ -53,23 +55,11 @@ pub fn parse_religions(data: &[u8]) -> anyhow::Result<Vec<RawReligion>> {
                 let body: ReligionBody = doc
                     .deserialize_value(value)
                     .with_context(|| format!("unable to parse religion {id}"))?;
-                // A religion of a mod can give the list in parts
-                let mut allowed_conversions = Vec::new();
-                for field in religion
-                    .fields()
-                    .filter(|x| x.key_is(b"allowed_conversion"))
-                {
-                    let value = field.value().context("allowed_conversion lacks a value")?;
-                    let religions: Vec<String> = doc
-                        .deserialize_value(value)
-                        .with_context(|| format!("unable to parse conversions of {id}"))?;
-                    allowed_conversions.extend(religions);
-                }
                 result.push(RawReligion {
                     group: group.key().decode(encoding).into_owned(),
                     id,
                     colors: body.color,
-                    allowed_conversions,
+                    allowed_conversions: body.allowed_conversions.concat(),
                 });
             }
         }

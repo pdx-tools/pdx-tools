@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, anyhow};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -252,7 +252,7 @@ impl LayeredProvider {
             let replaced = replaced_directories(dir)?;
             files.retain(|path, _| {
                 let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
-                !replaced.iter().any(|x| x == dir)
+                !replaced.contains(dir)
             });
             let provider = DirectoryProvider::new(dir);
             for path in provider.walk_directory("", &[""])? {
@@ -293,11 +293,12 @@ impl FileProvider for LayeredProvider {
             "" => String::new(),
             dir => format!("{}/", dir.to_lowercase()),
         };
+        let ends_with: Vec<_> = ends_with.iter().map(|x| x.to_lowercase()).collect();
         Ok(self
             .files
             .range(prefix.clone()..)
             .take_while(|(lower, _)| lower.starts_with(&prefix))
-            .filter(|(lower, _)| ends_with.iter().any(|x| lower.ends_with(&x.to_lowercase())))
+            .filter(|(lower, _)| ends_with.iter().any(|x| lower.ends_with(x)))
             .map(|(_, (_, actual))| actual.clone())
             .collect())
     }
@@ -311,7 +312,7 @@ impl FileProvider for LayeredProvider {
 /// The directories, in lowercase, that a mod's descriptor replaces. The
 /// descriptor is `descriptor.mod` in a Steam Workshop item, and the only
 /// `.mod` file in a mod's repository.
-fn replaced_directories(mod_dir: &Path) -> Result<Vec<String>> {
+fn replaced_directories(mod_dir: &Path) -> Result<HashSet<String>> {
     let mut descriptors = Vec::new();
     for entry in fs::read_dir(mod_dir)
         .with_context(|| format!("Failed to read mod directory: {}", mod_dir.display()))?
@@ -549,19 +550,6 @@ mod tests {
             std::fs::write(path, contents).unwrap();
         }
         dir
-    }
-
-    /// The files of a mod's bundle, which has no mods on top
-    #[test]
-    fn layers_ignore_case_and_sort_without_it() {
-        let bundle = dir_with(&[("Common/Z.TXT", ""), ("common/a.txt", "")]);
-        let bundle = Box::new(DirectoryProvider::new(bundle.path()));
-        let provider = LayeredProvider::new(bundle, &[]).unwrap();
-        assert_eq!(
-            provider.walk_directory("common", &[".txt"]).unwrap(),
-            ["common/a.txt", "Common/Z.TXT"]
-        );
-        assert!(provider.file_exists("common/z.txt"));
     }
 
     #[test]

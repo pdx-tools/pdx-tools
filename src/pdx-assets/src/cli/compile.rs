@@ -41,8 +41,9 @@ pub struct CompileArgs {
 
 impl CompileArgs {
     pub fn run(&self) -> Result<ExitCode> {
+        let game = self.game_mod.game(self.game)?;
         anyhow::ensure!(
-            self.version.is_none() || self.source_path.is_some() || self.game.is_some(),
+            self.version.is_none() || self.source_path.is_some() || game.is_some(),
             "Use --game or a source path with --game-version"
         );
         let base_output = self
@@ -50,7 +51,7 @@ impl CompileArgs {
             .clone()
             .unwrap_or_else(|| PathBuf::from("assets/game"));
 
-        let sources = find_sources(self.source_path.as_deref(), self.game)?;
+        let sources = find_sources(self.source_path.as_deref(), game)?;
 
         let imaging = RustImageProcessor::create()?;
 
@@ -65,17 +66,10 @@ impl CompileArgs {
             let start = Instant::now();
             let provider = self.game_mod.provider(&source_path)?;
             let version = detect_version(&provider, &source_path, game, self.version.as_deref())?;
-            let release = self.game_mod.release(&version);
-            let output = base_output.join(game.to_string()).join(&release);
+            let release = self.game_mod.release(version);
+            let output = base_output.join(game.to_string()).join(release.to_string());
             replace_directory(&output, |dir| {
-                game.compile_assets(
-                    &provider,
-                    &imaging,
-                    &version,
-                    self.game_mod.is_mod(),
-                    dir,
-                    mode,
-                )?;
+                game.compile_assets(&provider, &imaging, &release, dir, mode)?;
 
                 // A minimal compilation has no images, so keep the current ones.
                 let images = output.join("common");

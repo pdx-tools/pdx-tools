@@ -35,8 +35,9 @@ pub struct BundleArgs {
 
 impl BundleArgs {
     pub fn run(&self) -> Result<ExitCode> {
+        let game = self.game_mod.game(self.game)?;
         anyhow::ensure!(
-            self.version.is_none() || self.game_directory.is_some() || self.game.is_some(),
+            self.version.is_none() || self.game_directory.is_some() || game.is_some(),
             "Use --game or a source path with --game-version"
         );
         let imaging = RustImageProcessor::create()?;
@@ -45,7 +46,7 @@ impl BundleArgs {
             None => PathBuf::from("."),
         };
 
-        let sources = find_sources(self.game_directory.as_deref(), self.game)?;
+        let sources = find_sources(self.game_directory.as_deref(), game)?;
 
         // Process each game
         for (game, game_directory) in sources {
@@ -55,24 +56,26 @@ impl BundleArgs {
             let version =
                 detect_version(&provider, &game_directory, game, self.version.as_deref())?;
 
+            let release = self.game_mod.release(version);
+
             let tracking_provider = FileAccessTracker::new(provider);
             // Pack the launcher settings: they give the version of the bundle.
             crate::launcher::raw_version(&tracking_provider)?;
             game.compile_assets(
                 &tracking_provider,
                 &imaging,
-                &version,
-                self.game_mod.is_mod(),
+                &release,
                 &out_dir,
                 CompileMode::Trace,
             )?;
 
-            let zip_filename = format!("{game}-{}.zip", self.game_mod.release(&version));
+            let zip_filename = format!("{game}-{release}.zip");
 
             // Extract tracked file access
             let accessed_files = tracking_provider.get_accessed_files();
 
-            let manifest = AssetManifest::new(version, game_directory.clone(), accessed_files);
+            let manifest =
+                AssetManifest::new(release.version, game_directory.clone(), accessed_files);
 
             {
                 let out = stdout().lock();

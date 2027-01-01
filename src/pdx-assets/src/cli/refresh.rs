@@ -1,5 +1,5 @@
 use crate::asset_compilers::{CompileMode, replace_directory};
-use crate::asset_source::detect_version;
+use crate::asset_source::{Release, detect_version};
 use crate::images::RustImageProcessor;
 use crate::{FileProvider, Game, create_provider, steam};
 use anyhow::{Context, Result};
@@ -42,7 +42,11 @@ impl RefreshArgs {
             || detect_version(&provider, &self.source, game, None),
             |version, dir| {
                 println!("{game} {version}: compiling");
-                game.compile_assets(&provider, &imaging, version, false, dir, CompileMode::Full)
+                let release = Release {
+                    version: version.to_string(),
+                    mod_id: None,
+                };
+                game.compile_assets(&provider, &imaging, &release, dir, CompileMode::Full)
             },
         )?;
         match outcome {
