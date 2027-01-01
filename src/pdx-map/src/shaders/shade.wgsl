@@ -71,8 +71,8 @@ struct ShadeUniforms {
     pick_ink_radius: u32,
     // Width in physical pixels of the paper stroke inside the ink
     pick_paper_radius: u32,
+    enable_region_borders: u32,
     _pad0: u32,
-    _pad1: u32,
 }
 
 @group(0) @binding(0) var resolved_texture: texture_2d<u32>;
@@ -108,10 +108,13 @@ const STATE_IMPASSABLE = 64u; // Bit 6: location is impassable terrain, which no
 const STATE_UNOWNED = 128u; // Bit 7: location is land that no country owns
 const STATE_LAKE = 256u; // Bit 8: location is a lake, which has no coast
 const STATE_PICKED = 512u; // Bit 9: location is in the pick, which a double stroke outlines
+// The high bits number the region of a location, or are 0 without one
+const REGION_SHIFT = 16u;
 
 // Lightness offsets in Oklab. Oklab lightness is perceptual, so the same
 // offset reads the same on a navy fill and on a cream fill.
 const LOCATION_BORDER_DARKEN = 0.07;
+const REGION_BORDER_DARKEN = 0.16;
 const OWNER_BORDER_DARKEN = 0.28;
 const OWNER_GLOW_LIGHTEN = 0.05;
 const COAST_DARKEN = 0.14;
@@ -314,6 +317,25 @@ fn other_stripe_near(p: vec2<i32>, secondary_color: u32, radius: i32) -> bool {
     return false;
 }
 
+// Whether a region ends at a pixel: another region of the same owner and the
+// same kind of land lies within `radius` in L1 (diamond) pixels
+fn region_ends_near(p: vec2<i32>, location: Location, radius: i32) -> bool {
+    let region = location.state_flags >> REGION_SHIFT;
+    let terrain = terrain_class(location.state_flags);
+    for (var y = -radius; y <= radius; y++) {
+        let width = radius - abs(y);
+        for (var x = -width; x <= width; x++) {
+            let neighbor = location_at(resolved_id(p + vec2<i32>(x, y)));
+            if (neighbor.state_flags >> REGION_SHIFT != region
+                && neighbor.border_color == location.border_color
+                && terrain_class(neighbor.state_flags) == terrain) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 fn stripe_blend_factor(screen: vec2<f32>) -> f32 {
     let phase = vec2<f32>(uniforms.stripe_phase_x, uniforms.stripe_phase_y);
     let anchored = screen + phase;
@@ -375,6 +397,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let location_border = draws_location_borders
         && edges.location <= location_r
         && (!in_secondary_zone || other_stripe_near(screen, secondary_color, i32(location_r)));
+    let region_border = uniforms.enable_region_borders != 0u
+        && state_flags >> REGION_SHIFT != 0u
+        && edges.location <= location_r
+        && region_ends_near(screen, location, i32(location_r));
     // The stroke follows the edge of the pick, or goes all round a focused
     // location
     let pick_ink_r = uniforms.pick_ink_radius;
@@ -408,7 +434,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let owner_line = edges.owner <= owner_r;
     let edge_scale = select(1.0, DIMMED_EDGE_SCALE, is_dimmed);
     let edge_strength = uniforms.edge_strength * edge_scale;
-    let location_edge = LOCATION_BORDER_DARKEN * uniforms.location_edge_strength * edge_scale;
+    let inner_edge = select(LOCATION_BORDER_DARKEN, REGION_BORDER_DARKEN, region_border)
+        * uniforms.location_edge_strength * edge_scale;
+    let inner_border = location_border || region_border;
     let rim = OWNER_GLOW_LIGHTEN * edge_scale;
     var tone = TONE_SHIFT;
     var delta = 0.0;
@@ -428,13 +456,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
             && outline_near(screen, location, i32(owner_r))) {
             delta = -IMPASSABLE_EDGE_DARKEN * edge_strength;
             toned = true;
-        } else if (location_border) {
-            delta = -location_edge;
+        } else if (inner_border) {
+            delta = -inner_edge;
             toned = true;
         }
     } else if (center_terrain == TERRAIN_UNOWNED) {
-        if (location_border) {
-            delta = -location_edge;
+        if (inner_border) {
+            delta = -inner_edge;
             toned = true;
         }
     } else if (owner_line) {
@@ -445,10 +473,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         tone = TONE_RIM;
         delta = rim;
         toned = true;
-        // A location border crosses the rim
-        rim_border = location_border;
-    } else if (location_border) {
-        delta = -location_edge;
+        // A location or region border crosses the rim
+        rim_border = inner_border;
+    } else if (inner_border) {
+        delta = -inner_edge;
         toned = true;
     }
 
@@ -466,7 +494,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         rgb = oklab_to_srgb(edge_tone(srgb_to_oklab(rgb), delta, tone));
     }
     if (rim_border) {
-        rgb = oklab_to_srgb(edge_tone(srgb_to_oklab(rgb), -location_edge, TONE_SHIFT));
+        rgb = oklab_to_srgb(edge_tone(srgb_to_oklab(rgb), -inner_edge, TONE_SHIFT));
     }
     // The pick keeps its colors, and so does the map around it. A double
     // stroke inside its edge marks it on any fill and against any

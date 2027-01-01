@@ -2,15 +2,14 @@ import { dequal } from "@/lib/dequal";
 import { create } from "zustand";
 import type { Eu4SaveInput } from "@/features/eu4/store";
 import type { Eu5SaveInput } from "@/features/eu5/store/types";
-import type { Vic3SaveInput } from "@/features/vic3/store";
+import type { LocalSaveRef } from "@/features/campaign/types";
 
 export type SaveGameInput =
   | { kind: "eu4"; data: Eu4SaveInput }
   | { kind: "eu5"; data: Eu5SaveInput }
   | { kind: "ck3"; file: File }
-  | { kind: "hoi4"; file: File }
   | { kind: "imperator"; file: File }
-  | { kind: "vic3"; data: Vic3SaveInput };
+  | { kind: "vic3" | "hoi4"; data: LocalSaveRef };
 
 export type DetectedDataType = SaveGameInput["kind"];
 

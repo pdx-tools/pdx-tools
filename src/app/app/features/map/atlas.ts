@@ -153,6 +153,8 @@ export type RealmName = {
   shape: RealmShape;
   /** The places to try, the best first, in world units */
   spots: readonly WorldPoint[];
+  isQuiet?: boolean;
+  isPlace?: boolean;
 };
 
 /** A name on the map, in world units, so that it pans and zooms with its land */
@@ -177,6 +179,11 @@ const MIN_SIZE = 11;
 /** The largest letters: capitals for a large realm, and title case below their size */
 export const MAX_SIZE = 28;
 export const CAPITALS_FROM = 18;
+/** The largest letters of a quiet name */
+const QUIET_SIZE = 14;
+/** The letters of a place, and the height of a place with its dot in ems */
+export const PLACE_SIZE = 14;
+export const PLACE_LINE = 3;
 /** Each smaller size that a name tries, as a share of the last */
 export const SIZE_STEP = 0.8;
 /** A realm this long on screen, in pixels, can have its name in capitals */
@@ -413,6 +420,13 @@ export function* placeNames(
   for (const [n, realm] of names.entries()) {
     yield;
     const { shape, text, spots } = realm;
+    if (realm.isPlace) {
+      const { x, y } = shape.center;
+      const width = measure(text, false) * PLACE_SIZE;
+      boxes.add(textBox(x * scale, y * scale, width, PLACE_SIZE * PLACE_LINE, 0));
+      placed.push({ realm, x, y, angle: 0, size: PLACE_SIZE / scale, capitals: false });
+      continue;
+    }
     const major = shape.major * scale;
     // A name reads left to right, so a slope folds into the upright half.
     const lean = shape.angle - Math.round(shape.angle / Math.PI) * Math.PI;
@@ -426,7 +440,11 @@ export function* placeNames(
     // A name that showed stands back from the places of those to come only
     // while it can, so that it does not go.
     fit: for (const yields of was ? [true, false] : [true]) {
-      for (let size = MAX_SIZE; size >= MIN_SIZE; size = smaller(size)) {
+      for (
+        let size = realm.isQuiet ? QUIET_SIZE : MAX_SIZE;
+        size >= MIN_SIZE;
+        size = smaller(size)
+      ) {
         const capitals = size >= CAPITALS_FROM && major >= CAPITALS_REALM;
         // Title case stays below the size of capitals, so that a larger name is never the lesser one.
         if (!capitals) size = Math.min(size, CAPITALS_FROM - 1);

@@ -2,6 +2,7 @@ import { createWorkerQueue } from "@/lib/workerQueue";
 import type { WorkerQueueOptions } from "@/lib/workerQueue";
 import type * as Eu4Reader from "@/features/eu4/reader/module";
 import type * as Eu5Reader from "@/features/eu5/workers/reader/module";
+import type * as Hoi4Reader from "@/features/hoi4/workers/reader/module";
 import type { CampaignGame, SaveIdentity } from "./types";
 
 const options: WorkerQueueOptions = { idleMs: 10_000, timeoutMs: 60_000 };
@@ -17,6 +18,11 @@ const readers = {
       new Worker(new URL("../eu5/workers/reader/worker.ts", import.meta.url), { type: "module" }),
     options,
   ),
+  hoi4: createWorkerQueue<typeof Hoi4Reader>(
+    () =>
+      new Worker(new URL("../hoi4/workers/reader/worker.ts", import.meta.url), { type: "module" }),
+    options,
+  ),
 };
 
 export function readSaveIdentity(game: CampaignGame, file: File): Promise<SaveIdentity> {
@@ -26,5 +32,7 @@ export function readSaveIdentity(game: CampaignGame, file: File): Promise<SaveId
       return readers.eu4.run((api) => api.readIdentity(file), { label });
     case "eu5":
       return readers.eu5.run((api) => api.readIdentity(file), { label });
+    case "hoi4":
+      return readers.hoi4.run((api) => api.readIdentity(file), { label });
   }
 }

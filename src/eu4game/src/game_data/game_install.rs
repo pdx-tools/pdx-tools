@@ -17,6 +17,7 @@ use anyhow::Context;
 use eu4save::{CountryTag, ProvinceId};
 use jomini::{Windows1252Encoding, text::syntax};
 use map::GameProvince;
+use pdx_game_data::install::GameFileSource;
 use rawbmp::Rgb;
 use regex::Regex;
 use serde::{Deserialize, de::IgnoredAny};
@@ -25,30 +26,6 @@ use std::path::{Path, PathBuf};
 
 fn deserialize<'a, T: Deserialize<'a>>(data: &'a [u8]) -> Result<T, syntax::de::Error> {
     syntax::parse(data).deserialize(Windows1252Encoding::new())
-}
-
-/// The files of a game installation, by their path relative to its root
-pub trait GameFileSource {
-    fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>>;
-    fn file_exists(&self, path: &str) -> bool;
-
-    /// The files under a directory whose names end with one of `ends_with`,
-    /// in the order of their paths. Where two files define the same thing,
-    /// the parser keeps what the later file has.
-    fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>>;
-
-    /// The script files of a directory, in the order of their paths: its
-    /// `.txt` files, except those that document the directory for modders,
-    /// like `readme.txt` and `_documentation.txt`
-    fn scripts(&self, dir: &str) -> anyhow::Result<Vec<String>> {
-        let mut files = self.walk_directory(dir, &[".txt"])?;
-        files.retain(|path| {
-            let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
-            let stem = name.trim_end_matches(".txt");
-            !(stem == "readme" || stem.ends_with("_readme") || stem == "_documentation")
-        });
-        Ok(files)
-    }
 }
 
 /// The game data of an installation, before it is compiled into the model

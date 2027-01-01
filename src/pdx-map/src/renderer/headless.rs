@@ -306,6 +306,10 @@ impl HeadlessMapRenderer {
         self.scene.config_mut().enable_owner_borders = enabled;
     }
 
+    pub fn set_region_borders(&mut self, enabled: bool) {
+        self.scene.config_mut().enable_region_borders = enabled;
+    }
+
     pub fn add_layer(&mut self, layer: impl RenderLayer + 'static) -> LayerId {
         self.scene.add_layer(layer, &self.target_config)
     }

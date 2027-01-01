@@ -6,7 +6,6 @@ use super::{
     conditions::{any_name, at_least, none},
     fixed_point, parse, read_dir, technology,
 };
-use crate::game_data::game_install::GameFileSource;
 use crate::game_data::{
     ConditionNode, ConditionScope as Root, FlagTrigger, ModifierRole as Role,
     ModifierScale as Scale, ModifierScope as Scope, ModifierSourceKind as Kind,
@@ -14,6 +13,7 @@ use crate::game_data::{
 };
 use anyhow::Context as _;
 use jomini::{Encoding, Windows1252Encoding, text::syntax::Block};
+use pdx_game_data::install::GameFileSource;
 use std::collections::BTreeMap;
 
 pub fn decode(data: &[u8]) -> String {

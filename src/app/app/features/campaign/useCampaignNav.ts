@@ -104,8 +104,10 @@ export function useCampaignNav(
 
   const userId =
     open?.source.kind === "upload" ? open.source.uploaderId : (session.id?.toString() ?? null);
+  // A save of HOI4 is never an upload.
+  const feedGame = game === "hoi4" ? null : game;
   const key =
-    open === null
+    open === null || feedGame === null
       ? null
       : campaignKeyFor({
           playthroughId: open.playthroughId,
@@ -114,7 +116,7 @@ export function useCampaignNav(
         });
 
   const uploads = pdxApi.saves.useCampaign({
-    game: game ?? "eu4",
+    game: feedGame ?? "eu4",
     key: key ?? "",
     enabled: key !== null,
   });

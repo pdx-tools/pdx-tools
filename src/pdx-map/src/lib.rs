@@ -34,10 +34,10 @@ pub use loc_arrays::*;
 pub use main_body::MainBody;
 pub use pixel::{R16, R16Palette, R16SecondaryMap, Rgb};
 pub use units::*;
-pub use viewport::{JumpZoom, MapViewport, PanTarget, ViewportBounds, ViewportInsets};
+pub use viewport::{JumpZoom, MapViewport, PanTarget, ViewportBounds, ViewportInsets, ZoomLevels};
 pub use world::{
-    Aabb, Hemisphere, InvalidTiles, LocationBitset, SpatialIndex, SpatialIndexBuilder,
-    TopologyIndex, World, WorldRows, WorldTiles,
+    Aabb, BorderLine, Hemisphere, InvalidTiles, LocationBitset, SpatialIndex, SpatialIndexBuilder,
+    TopologyIndex, World, WorldBorders, WorldRows, WorldTiles,
 };
 
 #[cfg(feature = "render")]

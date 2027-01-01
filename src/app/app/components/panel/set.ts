@@ -13,6 +13,12 @@ export const PLURALS = {
   location: "locations",
   market: "markets",
   good: "goods",
+  war: "wars",
+  /** A side of a war, by its place in a chart */
+  side: "sides",
+  city: "cities",
+  /** The script values of a country */
+  script: "script values",
 } as const;
 export type SubjectKind = keyof typeof PLURALS;
 

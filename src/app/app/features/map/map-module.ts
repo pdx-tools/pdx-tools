@@ -2,10 +2,10 @@ import type { MapTheme } from "@/components/atlas/colorScheme";
 import { timeAsync, timeSync } from "@/lib/timeit";
 import { log } from "@/lib/log";
 import type {
+  BorderLineStyle,
   CanvasDisplay,
   LandGroups,
   LogLevel,
-  MapZooms,
   PdxMapRenderer,
   WasmCameraView,
   WasmViewportInsets,
@@ -102,7 +102,19 @@ export type MapWorldSettings = {
   /** The size of both hemispheres together */
   width: number;
   height: number;
-  zooms: MapZooms;
+  /** Whether the game sends `BorderLines`, which take longer to load */
+  borderLines?: boolean;
+  /** False where the reader picks one thing at a time: a drag then always moves the map. */
+  boxSelect?: boolean;
+};
+
+/** Lines where two sides that face each other meet, such as the front of a war */
+export type BorderLines = {
+  /** The side of each location by map color id, and 0 for one without, such as sea */
+  sides: Uint16Array;
+  /** The two sides of each pair that faces each other, one pair after another */
+  facing: Uint16Array;
+  style: BorderLineStyle;
 };
 
 /** A name on the map */
@@ -115,6 +127,13 @@ export type MapName = {
    * the name follows. The rest is land across a strait.
    */
   pieceCount: number;
+  /** For land that is not what the map is about: small letters */
+  isQuiet?: boolean;
+  /**
+   * A dot on the first location and the name over it, in one size at every
+   * zoom. It comes first, so that the other names keep clear of it.
+   */
+  isPlace?: boolean;
 };
 
 /** The names on the map, with the land of all of them in one buffer */
@@ -136,6 +155,7 @@ const live: {
   flags?: Uint32Array;
   groups: Uint32Array | null;
   names: MapNames;
+  lines?: BorderLines;
 } = { locations: null, groups: null, names: NO_NAMES };
 
 /** The names to show changed: new names came, or an overlay came or went. */
@@ -145,6 +165,8 @@ let namesDirty = false;
 let overlay: { colors: Uint32Array; flags: Uint32Array; groups: Uint32Array } | null = null;
 /** The overlay must go to the GPU at the next sync. */
 let overlayDirty = false;
+/** The lines on the map */
+let shownLines: BorderLines | undefined;
 /** The newest presentation token. An older frame or clear has no effect. */
 let presentationToken = 0;
 
@@ -236,6 +258,7 @@ const mapGameEndpoint = () => {
       live.colors = undefined;
       live.flags = undefined;
       live.names = names ?? NO_NAMES;
+      live.lines = undefined;
       namesDirty = true;
       newLocations = locations;
       newGroupingTable = overlay ? null : groupingTable;
@@ -250,6 +273,7 @@ const mapGameEndpoint = () => {
     async syncMapData(data: MapDataSync) {
       live.colors = data.colors ?? live.colors;
       live.flags = data.flags ?? live.flags;
+      live.lines = data.lines ?? live.lines;
       if (data.names) {
         live.names = data.names;
         namesDirty = true;
@@ -341,7 +365,8 @@ export const createMapEngine = async (
   try {
     const app = timeSync("Load Map", () => {
       const world = wasm.PdxMapWorld.from_bundle(bundle, settings.width, settings.height);
-      return wasm.PdxMapRenderer.create(canvasInit, world, settings.zooms);
+      if (settings.borderLines) world.index_borders();
+      return wasm.PdxMapRenderer.create(canvasInit, world);
     });
     app.set_theme(theme);
     log(`Map wasm memory: ${formatInt(memory.buffer.byteLength / 2 ** 20)} MiB`);
@@ -403,6 +428,7 @@ export const createMapEngine = async (
   };
 
   const hasBoxSelectModifier = (modifiers?: number): boolean => {
+    if (settings.boxSelect === false) return false;
     if (modifiers !== undefined) {
       return (
         (modifiers & SharedCanvasModifierBits.Shift) !== 0 ||
@@ -745,6 +771,15 @@ export const createMapEngine = async (
       app.sync_grouping_table(overlay.groups);
       overlayDirty = false;
     }
+    const lines = overlay ? undefined : live.lines;
+    if (lines !== shownLines) {
+      app.show_border_lines(
+        lines?.sides ?? new Uint16Array(),
+        lines?.facing ?? new Uint16Array(),
+        (lines ?? shownLines)!.style,
+      );
+      shownLines = lines;
+    }
     if (namesDirty) {
       names.setNames(overlay ? NO_NAMES : live.names);
       namesDirty = false;
@@ -854,6 +889,8 @@ export const createMapEngine = async (
       // The world renders in strips, so borders continue across the seams
       const shot = app.plan_world_screenshot();
       const target = await openExport(shot.stripWidth, shot.height);
+      // The picture is at zoom 1, wherever the camera is.
+      target.renderer.set_location_borders(app.location_borders_at_zoom(1));
       try {
         const scale = fullResolution ? 1 : 0.5;
         const output = { width: shot.width * scale, height: shot.height * scale };
@@ -1003,6 +1040,9 @@ export const createMapEngine = async (
 
     setOwnerBorders: (visible: boolean) => app.set_owner_borders(visible),
 
+    /** Show or hide the borders of states and provinces, inside a country. */
+    setInnerBorders: (visible: boolean) => app.set_inner_borders(visible),
+
     showNames: (visible: boolean) => names.setVisible(visible),
 
     setTheme: (theme: MapTheme) => app.set_theme(theme),
@@ -1089,6 +1129,8 @@ export type MapDataSync = {
   flags?: Uint32Array;
   /** The names on the map, when they changed with the colors. */
   names?: MapNames;
+  /** The lines on the map, when they changed with the colors. */
+  lines?: BorderLines;
 };
 
 type BoxSelectDrag = {

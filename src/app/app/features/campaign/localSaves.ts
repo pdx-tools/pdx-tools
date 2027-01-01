@@ -76,6 +76,7 @@ export function createLocalSaveRegistry(
   const references = {
     eu4: new WeakMap<File | FileSystemFileHandle, string>(),
     eu5: new WeakMap<File | FileSystemFileHandle, string>(),
+    hoi4: new WeakMap<File | FileSystemFileHandle, string>(),
   };
   const revisions = new Map<string, number>();
   let registrations: Promise<unknown> = Promise.resolve();
@@ -360,7 +361,7 @@ export const localSaveRegistry = createLocalSaveRegistry(readSaveIdentity);
 export const registerLocalSaves = localSaveRegistry.register;
 
 export function localSaveInput(game: CampaignGame, ref: LocalSaveRef): SaveGameInput {
-  return game === "eu4" ? { kind: "eu4", data: ref } : { kind: "eu5", data: ref };
+  return { kind: game, data: ref };
 }
 
 /** Match the registered file reference before attaching an analysis result. */

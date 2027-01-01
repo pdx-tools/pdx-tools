@@ -9,6 +9,8 @@ import {
   CAPITAL_SPACING,
   CAPITALS_FROM,
   MAX_SIZE,
+  PLACE_LINE,
+  PLACE_SIZE,
   SIZE_STEP,
   modulo,
   placeNames,
@@ -204,7 +206,7 @@ export class MapNameLayer {
    */
   private inkOf(name: PlacedName, scale: number) {
     const land = this.colors ? meanColor(this.colors, name.realm.land) : GRAY;
-    return inkOn(land, name.size * scale);
+    return inkOn(land, name.size * scale, name.realm.isPlace);
   }
 
   /** Give the names their shapes, only when they are about to show. */
@@ -217,13 +219,13 @@ export class MapNameLayer {
     const shapes = new Map<string, Shaped>();
     const counts = new Map<string, number>();
     let start = 0;
-    this.names = names.flatMap(({ text, locationCount, pieceCount }) => {
+    this.names = names.flatMap(({ text, locationCount, pieceCount, isQuiet, isPlace }) => {
       const land = locations.subarray(start, start + locationCount);
       start += locationCount;
       // Two realms can share a name.
       const count = counts.get(text) ?? 0;
       counts.set(text, count + 1);
-      const key = `${text}#${count}`;
+      const key = `${isPlace ? "place " : ""}${text}#${count}`;
       // A step on the timeline changes the land of few realms. The others keep their shape.
       let known = this.shapes.get(key);
       if (!known || !sameLand(known.land, land)) {
@@ -245,7 +247,7 @@ export class MapNameLayer {
       // The new land, because the last is a part of the buffer of all the names of its date.
       shapes.set(key, { ...known, land });
       const { shape, spots } = known;
-      return shape ? [{ key, text, land, shape, spots }] : [];
+      return shape ? [{ key, text, land, shape, spots, isQuiet, isPlace }] : [];
     });
     // No names, as over a snapshot, keep the shapes for when the names come
     // back. The names of the save go at once, because the land under them is
@@ -487,7 +489,8 @@ export class MapNameLayer {
     const halo = HALO * detail;
     // A picture has a clear edge, so that a label does not show what is next to it in the atlas.
     const width = Math.ceil(this.measure(name.realm.text, name.capitals) * size + halo) + 2;
-    const height = Math.ceil(size * LINE + halo) + 2;
+    const line = name.realm.isPlace ? PLACE_LINE : LINE;
+    const height = Math.ceil(size * line + halo) + 2;
     const { pen } = this;
     if (pen.x + width > atlas.width) {
       pen.x = 0;
@@ -576,7 +579,8 @@ const samePlace = (a: PlacedName, b: PlacedName) =>
   a.x === b.x && a.y === b.y && a.angle === b.angle && a.capitals === b.capitals;
 
 /** The largest letters of a name, in CSS pixels */
-const largest = ({ capitals }: PlacedName) => (capitals ? MAX_SIZE : CAPITALS_FROM - 1);
+const largest = ({ capitals, realm }: PlacedName) =>
+  capitals ? MAX_SIZE : realm.isPlace ? PLACE_SIZE : CAPITALS_FROM - 1;
 
 /** Draw the name in the middle of a picture */
 function drawPicture(
@@ -615,7 +619,13 @@ function drawName(
   ctx.lineWidth = at.halo;
   // The space after the last letter would move the text off its middle.
   const x = at.x + spacing / 2;
-  ctx.strokeText(text, x, at.y);
+  const y = name.realm.isPlace ? at.y - size : at.y;
+  ctx.strokeText(text, x, y);
   ctx.fillStyle = ink.letters;
-  ctx.fillText(text, x, at.y);
+  ctx.fillText(text, x, y);
+  if (!name.realm.isPlace) return;
+  ctx.beginPath();
+  ctx.arc(at.x, at.y, size * 0.32, 0, 2 * Math.PI);
+  ctx.stroke();
+  ctx.fill();
 }

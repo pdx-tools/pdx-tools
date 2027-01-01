@@ -10,9 +10,6 @@ const games = ["eu4", "eu5", "ck3", "hoi4", "imperator", "vic3"] as const;
 
 type Game = (typeof games)[number];
 
-/** Games that the asset pipeline can turn into a compiled bundle */
-const bundledGames: Game[] = ["eu4", "eu5"];
-
 /**
  * `branch` is the Steam beta branch to download; omit it for `public`.
  * `version` names the archive and must match the version the download
@@ -37,11 +34,13 @@ const pdxAssetsBinary = join(
   isWindows ? "pdx-assets.exe" : "pdx-assets",
 );
 
-import { readAssetCatalog } from "./asset-catalog.mts";
+import { catalogGames, readAssetCatalog } from "./asset-catalog.mts";
 
+/** Games that the asset pipeline can turn into a compiled bundle */
+const bundledGames: readonly Game[] = catalogGames;
 const assetCatalog = await readAssetCatalog();
 const targets: BundleTarget[] = [
-  ...(["eu4", "eu5"] as const).flatMap((game) =>
+  ...catalogGames.flatMap((game) =>
     assetCatalog.games[game].releases.map((release) => ({
       game,
       branch: release.branch === "public" ? undefined : release.branch,
@@ -49,7 +48,6 @@ const targets: BundleTarget[] = [
     })),
   ),
   { game: "ck3", version: "1.21.1.1" },
-  { game: "hoi4", version: "1.20.2" },
   { game: "imperator", version: "2.0.5" },
   { game: "vic3", version: "1.15.3" },
 ];

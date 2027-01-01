@@ -118,6 +118,11 @@ impl InteractionController {
         }
     }
 
+    /// Set how close the map zooms.
+    pub fn set_closest_zoom(&mut self, zoom: f32) {
+        self.viewport.set_closest_zoom(zoom);
+    }
+
     /// Handle cursor movement.
     #[cfg_attr(
         feature = "tracing",

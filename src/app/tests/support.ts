@@ -27,7 +27,7 @@ export async function resetDb() {
   });
 }
 
-type Game = "eu4" | "eu5";
+type Game = "eu4" | "eu5" | "hoi4";
 
 const savesDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

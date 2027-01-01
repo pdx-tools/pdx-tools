@@ -14,6 +14,23 @@ pub enum CompileMode {
     Full,
 }
 
+/// The game files for the crates that parse them
+pub(crate) struct GameFiles<'a, P: ?Sized>(pub &'a P);
+
+impl<P: FileProvider + ?Sized> pdx_game_data::install::GameFileSource for GameFiles<'_, P> {
+    fn read_file(&self, path: &str) -> Result<Vec<u8>> {
+        self.0.read_file(path)
+    }
+
+    fn file_exists(&self, path: &str) -> bool {
+        self.0.file_exists(path)
+    }
+
+    fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>> {
+        self.0.walk_directory(path, ends_with)
+    }
+}
+
 /// Decode each keyed image for a full compilation. Tracing only reads them.
 pub(crate) fn load_images<P: FileProvider + ?Sized>(
     fs: &P,
@@ -89,6 +106,9 @@ impl Game {
             }
             Game::Eu5 => {
                 crate::eu5::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
+            }
+            Game::Hoi4 => {
+                crate::hoi4::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
             }
             game => anyhow::bail!("{game} has no asset pipeline. Use fetch-game to download it"),
         }

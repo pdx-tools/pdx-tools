@@ -89,6 +89,9 @@ export function mapControls(mapEngine: MapEngine, isReleased: () => boolean) {
     setOwnerBorders: (visible: boolean) => {
       void mapEngine.setOwnerBorders(visible);
     },
+    setInnerBorders: (visible: boolean) => {
+      void mapEngine.setInnerBorders(visible);
+    },
     showMapNames: (visible: boolean) => {
       void mapEngine.showNames(visible);
     },

@@ -6,10 +6,11 @@ mod map;
 
 pub use map::*;
 
+use pdx_map::layers::LineLayer;
 use pdx_map::{
     CameraView, CanvasDimensions, GpuColor, Length, LocationArrays, MapTheme, PhysicalSize,
     RenderError, ScreenshotRenderer, StripPlan, SurfaceMapRenderer, ViewportBounds, ViewportInsets,
-    WorldPoint, WorldRect, WorldSize,
+    WorldLength, WorldPoint, WorldRect, WorldSize,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -77,16 +78,18 @@ pub struct WasmMapTheme {
 
 impl From<WasmMapTheme> for MapTheme {
     fn from(theme: WasmMapTheme) -> Self {
-        let color = |rgb: u32| {
-            let [_, r, g, b] = rgb.to_be_bytes();
-            GpuColor::from_rgb(r, g, b)
-        };
         Self {
-            paper: color(theme.paper),
-            ink: color(theme.ink),
-            sea: color(theme.sea),
+            paper: rgb(theme.paper),
+            ink: rgb(theme.ink),
+            sea: rgb(theme.sea),
         }
     }
+}
+
+/// The color of a packed `0xRRGGBB`
+fn rgb(color: u32) -> GpuColor {
+    let [_, r, g, b] = color.to_be_bytes();
+    GpuColor::from_rgb(r, g, b)
 }
 
 #[derive(Copy, Clone, Debug, Deserialize, Serialize, tsify::Tsify)]
@@ -112,6 +115,8 @@ impl From<CanvasDisplay> for CanvasDimensions {
 #[wasm_bindgen]
 pub struct PdxScreenshotRenderer {
     renderer: ScreenshotRenderer,
+    /// A copy of the lines of the map, because a layer has one renderer
+    lines: LineLayer,
     /// Size of the surface this renderer draws to, in pixels. Kept so a
     /// caller can ask for a world rectangle and have the zoom derived from it.
     size: PhysicalSize<u32>,
@@ -124,8 +129,22 @@ impl std::fmt::Debug for PdxScreenshotRenderer {
 }
 
 impl PdxScreenshotRenderer {
-    pub fn new(renderer: ScreenshotRenderer, size: PhysicalSize<u32>) -> Self {
-        Self { renderer, size }
+    pub fn new(
+        mut renderer: ScreenshotRenderer,
+        size: PhysicalSize<u32>,
+        world_width: WorldLength<u32>,
+    ) -> Self {
+        let lines = LineLayer::new(world_width);
+        renderer.add_layer(lines.clone());
+        Self {
+            renderer,
+            lines,
+            size,
+        }
+    }
+
+    pub fn lines(&self) -> &LineLayer {
+        &self.lines
     }
 
     /// Upload the location data of a detached renderer.
@@ -227,7 +246,8 @@ pub fn create_screenshot_renderer(
     let size = PhysicalSize::new(canvas.width(), canvas.height());
     let surface_target = get_surface_target(canvas);
     let renderer = map.create_screenshot_renderer(surface_target, size)?;
-    Ok(PdxScreenshotRenderer::new(renderer, size))
+    let world_width = map.hemisphere_size().world().width_length();
+    Ok(PdxScreenshotRenderer::new(renderer, size, world_width))
 }
 
 #[cfg(target_family = "wasm")]

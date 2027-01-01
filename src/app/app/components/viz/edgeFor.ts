@@ -1,4 +1,5 @@
-function luminance(hex: string): number {
+/** Relative luminance of "#rrggbb", from 0 for black to 1 for white */
+export function luminance(hex: string): number {
   const n = parseInt(hex.slice(1), 16);
   const f = (c: number) => {
     const v = c / 255;

@@ -25,10 +25,11 @@ const css = ([r, g, b]: Rgb, alpha = 1) =>
  * as much darker or paler as reads well, so that the name belongs to the land.
  *
  * @param size The size of the letters in CSS pixels. Large letters read with less contrast.
+ * @param isFound Whether the reader looks for this one name, so that it stands out from the rest
  */
-export function inkOn(land: Rgb, size: number): { letters: string; halo: string } {
+export function inkOn(land: Rgb, size: number, isFound = false): { letters: string; halo: string } {
   const large = Math.min(1, Math.max(0, (size - 14) / 12));
-  const target = 5 - large;
+  const target = isFound ? 9 : 5 - large;
   const ground = luminance(land);
   const reads = (letters: Rgb) => contrast(luminance(letters), ground) >= target;
   let letters: Rgb = mix(land, ground > 0.18 ? 0 : 255, 1);

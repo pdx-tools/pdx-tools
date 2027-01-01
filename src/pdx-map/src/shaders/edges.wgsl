@@ -138,27 +138,29 @@ fn edges_around(p: vec2<i32>, draws_owner: bool) -> Edges {
     if (!draws_owner) {
         nearest.y = NO_EDGE;
     } else if (nearest.x < nearest.y && nearest.y != NO_EDGE) {
-        nearest.y = own_edge_distance(p);
+        nearest.y = own_edge_distance(p, nearest.y);
     }
     let far = select(nearest + 1u, vec4<u32>(FAR), nearest == vec4<u32>(NO_EDGE));
     return Edges(far.x, far.y, far.z, far.w);
 }
 
 // The distance from a pixel to the nearest pixel of the same owner that
-// touches an owner edge
-fn own_edge_distance(p: vec2<i32>) -> u32 {
+// touches an owner edge. The nearest owner edge of all is at `start`, and most
+// are of this owner, so a search outward from there ends soon.
+fn own_edge_distance(p: vec2<i32>, start: u32) -> u32 {
     let owner = owner_at(p);
-    let last = i32(uniforms.edge_reach) - 1;
-    var nearest = NO_EDGE;
-    for (var y = -last; y <= last; y++) {
-        let width = last - abs(y);
-        for (var x = -width; x <= width; x++) {
-            let q = p + vec2<i32>(x, y);
-            let distance = u32(abs(x) + abs(y));
-            if (distance < nearest && row_distances(q).y == 0u && owner_at(q) == owner) {
-                nearest = distance;
+    for (var d = i32(start); d < i32(uniforms.edge_reach); d++) {
+        for (var x = -d; x <= d; x++) {
+            let y = d - abs(x);
+            if (is_own_edge(p + vec2<i32>(x, y), owner)
+                || is_own_edge(p + vec2<i32>(x, -y), owner)) {
+                return u32(d);
             }
         }
     }
-    return nearest;
+    return NO_EDGE;
+}
+
+fn is_own_edge(p: vec2<i32>, owner: u32) -> bool {
+    return row_distances(p).y == 0u && owner_at(p) == owner;
 }

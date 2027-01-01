@@ -103,7 +103,7 @@ export function PriceChart({
   return (
     <LineChart
       at={chart.at}
-      isMonthly
+      reads="month"
       lines={chart.courses}
       colored={chart.named}
       kind="good"

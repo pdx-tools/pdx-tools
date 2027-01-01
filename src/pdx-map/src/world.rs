@@ -1,9 +1,11 @@
+mod borders;
 mod hemisphere;
 mod ingest;
 mod spatial;
 mod tiles;
 mod topology;
 
+pub use borders::{BorderLine, WorldBorders};
 pub use hemisphere::Hemisphere;
 pub use spatial::{Aabb, LocationBitset, SpatialIndex, SpatialIndexBuilder};
 pub use tiles::{InvalidTiles, WorldTiles};

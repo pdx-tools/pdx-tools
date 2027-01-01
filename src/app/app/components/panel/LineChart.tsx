@@ -6,7 +6,7 @@ import { useColorScheme } from "@/components/atlas/colorScheme";
 import type { ColorScheme } from "@/components/atlas/colorScheme";
 import { focusRing } from "@/components/game/focusRing";
 import { edgeFor } from "@/components/viz/edgeFor";
-import { dayNumber, MONTH_ABBR, startOfYear } from "@/lib/gameDate";
+import { dayNumber, formatPlateDate, MONTH_ABBR, startOfYear } from "@/lib/gameDate";
 import type { DateComponents } from "@/lib/gameDate";
 import { figure, tick } from "./forms";
 import type { Form } from "./forms";
@@ -40,20 +40,33 @@ const LEAD = 8;
 const STUB = 9;
 const LINE = 15;
 /** The height is for at least and at most so many names. */
-const NAMES = [19, 22] as const;
+const NAMES = { wide: [19, 22], small: [14, 14] } as const;
 /** A longer name is cut. The line under the chart has it in full. */
 const NAME = 110;
 const REACH = { mouse: 16, touch: 28 };
 
 /** Its value at each date. It can start later than the chart, and ends with it. */
-interface Line {
+export interface Line {
   row: number;
   name: string;
   /** Its color in the game */
   colorHex: string;
   emblem: ReactNode;
   values: readonly number[];
+  /** Has no page to open */
+  isPlain?: boolean;
 }
+
+/** How exactly a date is written for the reader */
+type Reads = "year" | "month" | "day";
+/** The number of dates that one press of an arrow key moves over */
+const STRIDE: Record<Reads, number> = { year: 1, month: 12, day: 1 };
+const dateName = (date: DateComponents, reads: Reads) =>
+  reads === "day"
+    ? formatPlateDate(date)
+    : reads === "month"
+      ? `${MONTH_ABBR[date.month]} ${date.year}`
+      : `${date.year}`;
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -78,14 +91,14 @@ interface Stroke {
   edge: string | null;
 }
 
-/** A country has its color on the map, which is beside the chart, also where two are alike. */
+/** A country or a side has its color on the map, which is beside the chart, also where two are alike. */
 function strokesOf(
   named: readonly Line[],
   kind: SubjectKind,
   scheme: ColorScheme,
   own: number | null,
 ) {
-  if (kind !== "country")
+  if (kind === "good")
     return new Map(
       Array.from(tonesOf(named, scheme), ([row, color]): [number, Stroke] => [
         row,
@@ -154,7 +167,6 @@ function awayFrom(a: Point, b: Point, px: number, py: number): number {
 }
 
 const lastOf = ({ values }: Line) => values[values.length - 1];
-const percent = (value: number) => figure(value, "percent");
 
 /** Over both halves of a wide panel */
 export const wide = "@min-[920px]/inset:col-span-2";
@@ -165,13 +177,15 @@ export const wide = "@min-[920px]/inset:col-span-2";
  */
 export function LineChart({
   at,
-  isMonthly = false,
+  reads = "year",
   lines: courses,
   colored,
   own = null,
   kind,
   form = "percent",
   measure: label,
+  about,
+  isSmall = false,
   others: otherNames,
   othersLeave = false,
   around,
@@ -180,8 +194,7 @@ export function LineChart({
 }: {
   /** From the first to the last, not always equally far apart */
   at: readonly DateComponents[];
-  /** Whether the reader is told the month, and an arrow goes a year on */
-  isMonthly?: boolean;
+  reads?: Reads;
   lines: readonly Line[];
   /**
    * The rows with a color, eight goods at most. All of them have a name. The largest of the
@@ -193,8 +206,12 @@ export function LineChart({
   kind: SubjectKind;
   form?: Form;
   measure: string;
+  /** A line under the heading of a small chart */
+  about?: string;
+  /** Stands in a half of the page, is lower, and has its measure as a heading */
+  isSmall?: boolean;
   /** What those without a color are called */
-  others: string;
+  others?: string;
   /** Another line can rise out of the plot before the last date, so that it does not press those in color down. */
   othersLeave?: boolean;
   /**
@@ -335,7 +352,7 @@ export function LineChart({
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "Enter") {
       event.preventDefault();
-      if (lit) onOpen(lit.row);
+      if (lit && !lit.isPlain) onOpen(lit.row);
       return;
     }
     // The figure that is read goes before anything else that Esc takes back.
@@ -346,7 +363,7 @@ export function LineChart({
       return;
     }
     const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-    const along = isMonthly ? 12 : 1;
+    const along = STRIDE[reads];
     const steps = { ArrowLeft: -along, ArrowRight: along, Home: -last, End: last }[event.key];
     if (by === undefined && steps === undefined) return;
     event.preventDefault();
@@ -367,22 +384,28 @@ export function LineChart({
       : null;
   const date = lit ? Math.max(Math.min(step ?? 0, last), last + 1 - lit.values.length) : last;
   const then = lit?.values[date - last - 1 + lit.values.length];
-  const dateName = ({ year, month }: DateComponents) =>
-    isMonthly ? `${MONTH_ABBR[month]} ${year}` : `${year}`;
+  const isPressed = lit && !lit.isPlain;
+  const on = reads === "day" ? "on" : "in";
   const readOut = !lit
     ? ""
     : read
       ? read(lit.row, step === null ? last : date)
       : then !== undefined &&
-        `${percent(lastOf(lit))} ${isMonthly ? "now" : `in ${at[last].year}`}${date === last ? "" : `, ${percent(then)} in ${dateName(at[date])}`}`;
+        `${figure(lastOf(lit), form)} ${reads === "month" ? "now" : `${on} ${dateName(at[last], reads)}`}${date === last ? "" : `, ${figure(then, form)} ${on} ${dateName(at[date], reads)}`}`;
   const title = `${label} since ${at[0].year}`;
+  const [least, most] = NAMES[isSmall ? "small" : "wide"];
   const faded = lit ? "opacity-25" : undefined;
 
   return (
-    <section data-chart="leads" className={cx("min-w-0 text-[12px] leading-4 text-ink-2", wide)}>
-      <h2 className="sr-only">{title}</h2>
-      <div className="mb-1 flex min-h-5 items-center justify-between gap-3">
-        <span>{label}</span>
+    <section
+      data-chart="leads"
+      className={cx("min-w-0 text-[12px] leading-4 text-ink-2", !isSmall && wide)}
+    >
+      <h2 className={isSmall ? "text-[14px] leading-5 font-semibold text-ink" : "sr-only"}>
+        {isSmall ? label : title}
+      </h2>
+      <div className={cx("mb-1 flex items-center justify-between gap-3", !isSmall && "min-h-5")}>
+        <span>{isSmall ? about : label}</span>
         {courses.some(({ row }) => !colored.includes(row)) && (
           <span className="flex items-center gap-[5px] whitespace-nowrap">
             <span aria-hidden className="w-2 border-t-[1.5px] border-mark" />
@@ -396,13 +419,13 @@ export function LineChart({
         role="application"
         data-keys
         aria-roledescription="chart"
-        aria-label={`${title}. Up and down go from one to the next, left and right through the years, Enter opens.`}
+        aria-label={`${title}. Up and down go from one to the next, left and right through the ${reads === "day" ? "dates" : "years"}, Enter opens.`}
         tabIndex={0}
-        className={cx("relative select-none", lit && "cursor-pointer", focusRing)}
+        className={cx("relative select-none", isPressed && "cursor-pointer", focusRing)}
         style={{
           height: isTicks
             ? 270
-            : TOP + BOTTOM + LINE * Math.min(NAMES[1], Math.max(NAMES[0], courses.length)),
+            : TOP + BOTTOM + LINE * Math.min(most, Math.max(least, courses.length)),
         }}
         onPointerMove={(event) => {
           if (event.pointerType === "touch") return;
@@ -420,7 +443,8 @@ export function LineChart({
           const isTouch = (event.nativeEvent as PointerEvent).pointerType === "touch";
           const { row, date } = find(event, isTouch ? REACH.touch : REACH.mouse);
           setByTouch(isTouch);
-          if (!isTouch && row !== null) onOpen(row);
+          if (!isTouch && row !== null && !courses.find((line) => line.row === row)?.isPlain)
+            onOpen(row);
           else {
             light(row);
             setStep(date);
@@ -594,7 +618,7 @@ export function LineChart({
           count=""
           hint=""
           onClear={narrowed ? () => setActions.clear() : undefined}
-          onOpen={byTouch && lit ? () => onOpen(lit.row) : undefined}
+          onOpen={byTouch && isPressed ? () => onOpen(lit.row) : undefined}
         />
       </div>
     </section>

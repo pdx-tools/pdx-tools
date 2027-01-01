@@ -2,15 +2,15 @@ use crate::{
     CanvasDisplay, PdxScreenshotRenderer, WasmCameraView, WasmMapTheme, WasmViewportInsets,
     WorldScreenshotPlan,
 };
-use crate::{create_screenshot_renderer, get_surface_target};
-use pdx_map::layers::{Label, LabelLayer};
+use crate::{create_screenshot_renderer, get_surface_target, rgb};
+use pdx_map::layers::{Label, LabelLayer, LineLayer, LineStyle};
 use pdx_map::{
     Aabb, BundleMap, CanvasDimensions, Clock, GpuColor, GpuLocationIdx, GpuSurfaceContext, GroupId,
-    HemisphereSize, InteractionController, JumpZoom, KeyboardKey, LocationArrays, LocationBitset,
+    HemisphereSize, InteractionController, KeyboardKey, LocationArrays, LocationBitset,
     LocationFlags, LogicalPoint, LogicalSize, MapBundle, MouseButton, PhysicalSize, R16,
-    SpatialIndex, SurfaceMapRenderer, ViewportBounds, ViewportInsets, World, WorldLength,
-    WorldPoint, WorldRect, WorldSize, WorldTiles, default_clock, enclosing_extent,
-    main_land_extent,
+    SpatialIndex, SurfaceMapRenderer, ViewportBounds, ViewportInsets, World, WorldBorders,
+    WorldLength, WorldPoint, WorldRect, WorldSize, WorldTiles, ZoomLevels, default_clock,
+    enclosing_extent, main_land_extent,
 };
 use serde::{Deserialize, Serialize};
 use std::{cmp::Reverse, collections::HashSet, time::Duration};
@@ -18,16 +18,33 @@ use tsify::{Ts, Tsify};
 use wasm_bindgen::prelude::*;
 use web_sys::OffscreenCanvas;
 
-/// The zoom levels that suit the size of a game's locations
+/// How lines along borders look, in logical pixels. Colors are `0xRRGGBB`.
 #[derive(Copy, Clone, Debug, Deserialize, Serialize, Tsify)]
 #[serde(rename_all = "camelCase")]
-pub struct MapZooms {
-    /// The map shows the borders between locations from this zoom on.
-    pub borders: f32,
-    /// Below this zoom, a location is too small to see, so a jump zooms in.
-    pub jump_below: f32,
-    /// The zoom of a jump that zooms in
-    pub jump: f32,
+pub struct BorderLineStyle {
+    pub color: u32,
+    pub width: f32,
+    /// The edge on both sides of the line
+    pub casing_color: u32,
+    pub casing_width: f32,
+    /// The map leaves out a line that is shorter than this on the screen.
+    /// Joined lines count as one.
+    pub min_open: f32,
+    /// The same for lines that go around something, such as a pocket
+    pub min_closed: f32,
+}
+
+impl From<BorderLineStyle> for LineStyle {
+    fn from(style: BorderLineStyle) -> Self {
+        Self {
+            color: rgb(style.color),
+            width: style.width,
+            casing_color: rgb(style.casing_color),
+            casing_width: style.casing_width,
+            min_open: style.min_open,
+            min_closed: style.min_closed,
+        }
+    }
 }
 
 /// Land for the map to frame, in groups of map color ids
@@ -43,6 +60,7 @@ pub struct PdxMapWorld {
     map: BundleMap,
     /// The first colors, if the world came with any
     locations: LocationArrays,
+    borders: Option<WorldBorders>,
 }
 
 #[wasm_bindgen]
@@ -57,7 +75,19 @@ impl PdxMapWorld {
         Ok(PdxMapWorld {
             map,
             locations: LocationArrays::new(),
+            borders: None,
         })
+    }
+
+    /// Find where all neighbors meet, for a game that calls
+    /// `show_border_lines`. It takes time and memory, so other games go
+    /// without.
+    #[wasm_bindgen]
+    pub fn index_borders(&mut self) -> Result<(), JsError> {
+        let borders = WorldBorders::from_tiles(&self.map.tiles)
+            .map_err(|e| JsError::new(&format!("Failed to find the borders of the map: {e}")))?;
+        self.borders = Some(borders);
+        Ok(())
     }
 
     /// The world in an image that has one color per location. The map shows
@@ -80,6 +110,7 @@ impl PdxMapWorld {
                 index: world.build_spatial_index(),
             },
             locations,
+            borders: None,
         })
     }
 }
@@ -157,6 +188,9 @@ pub struct PdxMapRenderer {
     spatial_scratch: LocationBitset,
     /// The layer over the map for the names on it
     labels: LabelLayer,
+    borders: Option<WorldBorders>,
+    /// The layer for lines along borders, under the names
+    lines: LineLayer,
     location_arrays: LocationArrays,
     /// The locations inside the current box-select drag.
     preview_locations: LocationBitset,
@@ -164,9 +198,9 @@ pub struct PdxMapRenderer {
     committed_locations: LocationBitset,
     /// The group of each location, by color id
     groups: Vec<GroupId>,
-    /// Location borders show from this zoom on.
-    border_zoom: f32,
-    jump_zoom: JumpZoom,
+    zooms: ZoomLevels,
+    /// Whether land has borders inside an owner's land
+    inner_borders: bool,
     clock: Box<dyn Clock>,
     last_tick: Option<Duration>,
 }
@@ -181,12 +215,7 @@ impl std::fmt::Debug for PdxMapRenderer {
 impl PdxMapRenderer {
     /// Start the map: the tiles of the world go to the GPU.
     #[wasm_bindgen]
-    pub fn create(
-        surface: PdxCanvasSurface,
-        world: PdxMapWorld,
-        zooms: Ts<MapZooms>,
-    ) -> Result<Self, JsError> {
-        let zooms = zooms.to_rust()?;
+    pub fn create(surface: PdxCanvasSurface, world: PdxMapWorld) -> Result<Self, JsError> {
         let BundleMap {
             tiles,
             index: spatial_index,
@@ -199,16 +228,23 @@ impl PdxMapRenderer {
             gpu_tiles,
             display.physical_size(),
         );
+        let map_size = renderer.hemisphere_size().world();
+        let zooms = ZoomLevels::for_world(map_size.width_length());
+        renderer.set_close_zoom(zooms.close);
+        let lines = LineLayer::new(map_size.width_length());
+        renderer.add_layer(lines.clone());
         let labels = LabelLayer::default();
         renderer.add_layer(labels.clone());
-        let map_size = renderer.hemisphere_size().world();
 
         // Initialize input controller with map size
-        let input = InteractionController::new(display.logical_size(), map_size);
+        let mut input = InteractionController::new(display.logical_size(), map_size);
+        input.set_closest_zoom(zooms.closest);
 
         let mut app = PdxMapRenderer {
             map: renderer,
             labels,
+            borders: world.borders,
+            lines,
             view: input.viewport_bounds(),
             input,
             tiles: cfg!(feature = "webgl").then_some(tiles),
@@ -218,8 +254,8 @@ impl PdxMapRenderer {
             preview_locations: LocationBitset::new(),
             committed_locations: LocationBitset::new(),
             groups: Vec::new(),
-            border_zoom: zooms.borders,
-            jump_zoom: JumpZoom::new(zooms.jump_below, zooms.jump),
+            zooms,
+            inner_borders: true,
             clock: default_clock(),
             last_tick: None,
         };
@@ -230,12 +266,18 @@ impl PdxMapRenderer {
         Ok(app)
     }
 
+    /// Show the borders between locations at every zoom.
+    pub fn show_all_location_borders(&mut self) {
+        self.zooms.location_borders = 0.0;
+        self.apply_viewport();
+    }
+
     /// Whether the map at `zoom` shows the borders between locations. The
     /// same rule the live map applies as the player zooms, for a surface that
     /// renders at a zoom of its own.
     #[wasm_bindgen]
     pub fn location_borders_at_zoom(&self, zoom: f32) -> bool {
-        zoom >= self.border_zoom
+        self.inner_borders && zoom >= self.zooms.location_borders
     }
 
     /// Get current raw zoom value
@@ -498,15 +540,21 @@ impl PdxMapRenderer {
         surface: PdxExportSurface,
     ) -> Result<PdxScreenshotRenderer, JsError> {
         let (Some(gpu), Some(tiles)) = (surface.own_gpu, &self.tiles) else {
-            return create_screenshot_renderer(&self.map, surface.canvas)
-                .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")));
+            let mut renderer = create_screenshot_renderer(&self.map, surface.canvas)
+                .map_err(|e| JsError::new(&format!("Failed to create screenshot renderer: {e}")))?;
+            self.sync_screenshot_renderer(&mut renderer);
+            return Ok(renderer);
         };
 
         let size = PhysicalSize::new(surface.canvas.width(), surface.canvas.height());
         let renderer = self
             .map
             .create_detached_screenshot_renderer(gpu, tiles, size);
-        let mut renderer = PdxScreenshotRenderer::new(renderer, size);
+        let mut renderer = PdxScreenshotRenderer::new(
+            renderer,
+            size,
+            self.map.hemisphere_size().world().width_length(),
+        );
         self.sync_screenshot_renderer(&mut renderer);
         Ok(renderer)
     }
@@ -518,6 +566,7 @@ impl PdxMapRenderer {
         if self.tiles.is_some() {
             renderer.update_locations(&self.location_arrays);
         }
+        renderer.lines().copy_from(&self.lines);
     }
 
     #[wasm_bindgen]
@@ -615,6 +664,42 @@ impl PdxMapRenderer {
         }
     }
 
+    /// Draw a line where two sides that face each other meet, such as the
+    /// front of a war, in place of the lines before.
+    ///
+    /// `sides` has the side of each location by color id, and 0 for a location
+    /// without one, such as sea. `facing` has the two sides of each pair that
+    /// faces each other, one pair after another. The world must come with
+    /// `index_borders`.
+    #[wasm_bindgen]
+    pub fn show_border_lines(
+        &mut self,
+        sides: &[u16],
+        facing: &[u16],
+        style: Ts<BorderLineStyle>,
+    ) -> Result<(), JsError> {
+        let style = style.to_rust()?.into();
+        let (facing, rest) = facing.as_chunks();
+        if !rest.is_empty() {
+            return Err(JsError::new("Sides that face each other come in pairs"));
+        }
+        let borders = self
+            .borders
+            .as_ref()
+            .ok_or_else(|| JsError::new("The world has no index of its borders"))?;
+        let facing: HashSet<[u16; 2]> =
+            facing.iter().flat_map(|&[a, b]| [[a, b], [b, a]]).collect();
+        let side = |location: R16| sides.get(usize::from(location.value())).copied();
+        let lines = borders.lines(|a, b| {
+            let sides = side(a).zip(side(b));
+            sides.is_some_and(|(a, b)| facing.contains(&[a, b]))
+        });
+        if self.lines.show(&lines, style) {
+            self.map.request_frame();
+        }
+        Ok(())
+    }
+
     /// Draw the current picture. A failed frame stays due.
     #[wasm_bindgen]
     pub fn render(&mut self) -> Result<(), JsError> {
@@ -656,7 +741,7 @@ impl PdxMapRenderer {
         let Some(target) = self.location_point(color_id) else {
             return Ok(());
         };
-        self.input.jump_to(target, insets, self.jump_zoom);
+        self.input.jump_to(target, insets, self.zooms.jump);
         self.apply_viewport();
         Ok(())
     }
@@ -709,7 +794,7 @@ impl PdxMapRenderer {
             && let [color] = group.as_slice()
         {
             if let Some(target) = self.location_point(*color) {
-                self.input.frame_point(target, insets, self.jump_zoom);
+                self.input.frame_point(target, insets, self.zooms.jump);
                 self.apply_viewport();
             }
             return Ok(());
@@ -728,7 +813,7 @@ impl PdxMapRenderer {
             .filter(|&all| self.input.can_frame(all, insets))
             .or(areas.first().copied());
         if let Some(area) = area {
-            self.input.frame(area, insets, self.jump_zoom.to());
+            self.input.frame(area, insets, self.zooms.jump.to());
             self.apply_viewport();
         }
         Ok(())
@@ -750,6 +835,15 @@ impl PdxMapRenderer {
     #[wasm_bindgen]
     pub fn set_owner_borders(&mut self, enabled: bool) {
         self.map.set_owner_borders(enabled);
+    }
+
+    /// Show or hide the borders inside an owner's land: those of regions, and
+    /// those of locations, which also need a close enough view.
+    #[wasm_bindgen]
+    pub fn set_inner_borders(&mut self, enabled: bool) {
+        self.inner_borders = enabled;
+        self.map.set_region_borders(enabled);
+        self.apply_viewport();
     }
 
     /// Print the map on the page's paper, sea and ink from the atlas

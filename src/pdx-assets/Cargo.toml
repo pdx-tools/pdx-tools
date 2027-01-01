@@ -14,10 +14,12 @@ eu4save = { workspace = true, default-features = false }
 eu5app = { workspace = true, features = ["game-install"] }
 eu5save = { workspace = true, default-features = false }
 flate2 = { workspace = true, default-features = false, features = ["zlib-rs"] }
+hoi4app = { workspace = true, features = ["game-install"] }
 image = { workspace = true, features = ["bmp", "png", "tga"] }
 image-extras = { workspace = true, default-features = false, features = ["dds"] }
 image_dds = { workspace = true }
 jomini = { workspace = true, features = ["syntax"] }
+pdx-game-data = { workspace = true, features = ["game-install"] }
 pdx-map = { workspace = true, default-features = false, features = ["bundle"] }
 pdx-zstd = { workspace = true }
 rawbmp = { workspace = true }

@@ -44,7 +44,7 @@ const input = (name: string, lastModified: number): FileKind => ({
   kind: "file",
   file: new File(["save"], name, { lastModified }),
 });
-it.each(["eu4", "eu5"])(
+it.each(["eu4", "eu5", "hoi4"])(
   "registers all %s files and opens the newest when nothing is loaded",
   async (game) => {
     // The newest last, so a choice of the first would open the older.

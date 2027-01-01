@@ -27,7 +27,7 @@ use jomini::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::GameFileSource;
+use pdx_game_data::install::GameFileSource;
 
 /// Modifier values and condition numbers are fixed point in ten-thousandths.
 /// Thousandths do not suffice: 1.37 has values like `0.0025`.

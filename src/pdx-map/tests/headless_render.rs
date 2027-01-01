@@ -2,11 +2,11 @@
 //! sufficient) and skip when none is available. Set `PDX_REQUIRE_GPU=1` to
 //! make a missing adapter fail the tests.
 
-use pdx_map::layers::{Label, LabelLayer};
+use pdx_map::layers::{Label, LabelLayer, LineLayer, LineStyle};
 use pdx_map::{
     GpuColor, GpuContext, GpuLocationIdx, HeadlessMapRenderer, HemisphereLength, HemisphereSize,
     LocationArrays, LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder,
-    WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
+    WorldBorders, WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
 };
 use std::sync::OnceLock;
 
@@ -1060,4 +1060,132 @@ fn labels_stand_in_the_world() {
         "bottom half of the turned label",
     );
     frame.assert_px(64, 16, GREEN, "right of the turned label");
+}
+
+/// Regions 1 and 2 of one owner meet at x = 32.
+#[test]
+fn regions_draw_inside_an_owners_land() {
+    let region = |id| LocationFlags::empty().with_region(id);
+    let arrays = location_arrays([
+        region(1),
+        region(2),
+        LocationFlags::empty(),
+        LocationFlags::empty(),
+    ]);
+    let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
+    renderer.set_location_borders(false);
+    let size = PhysicalSize::new(HEMI_W * 2, HEMI_H);
+    let frame = capture(&mut renderer, full_world().as_f32(), size);
+
+    let region_border = |fill| shift_lightness(fill, -0.16);
+    frame.assert_px(31, 12, region_border(RED), "end of region 1");
+    frame.assert_px(32, 12, region_border(GREEN), "end of region 2");
+    frame.assert_px(
+        2,
+        12,
+        owner_border(RED),
+        "owner border in the color of the owner",
+    );
+
+    renderer.set_owner_borders(false);
+    let frame = capture(&mut renderer, full_world().as_f32(), size);
+    frame.assert_px(61, 12, GREEN, "no region border on a frontier");
+
+    renderer.set_region_borders(false);
+    let frame = capture(&mut renderer, full_world().as_f32(), size);
+    frame.assert_px(31, 12, RED, "hidden region border");
+}
+
+#[test]
+fn lines_keep_their_width_and_leave_out_short_borders() {
+    let [west, east] = [hemisphere(0), hemisphere(HEMI_W)];
+    let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
+    let mut renderer = or_skip!(headless(&west, &east, &arrays));
+    renderer.set_location_borders(false);
+    renderer.set_owner_borders(false);
+    let layer = LineLayer::new(full_world().size.width_length());
+    renderer.add_layer(layer.clone());
+    let rows = WorldRows::new(0, &west, &east, HEMI_WIDTH);
+    let borders = WorldBorders::from_tiles(&WorldTiles::from_rows(rows)).unwrap();
+    // The border at x = 32 is 24 long, those at x = 2 and x = 62 too. That of
+    // the corner block is 12 long.
+    let lines = borders.lines(|_, _| true);
+    let style = LineStyle {
+        color: GpuColor::from_rgb(0, 0, 0),
+        width: 4.0,
+        casing_color: GpuColor::from_rgb(255, 255, 255),
+        casing_width: 1.0,
+        min_open: 0.0,
+        min_closed: 0.0,
+    };
+    layer.show(&lines, style);
+
+    // One pixel per world pixel, then four. The second view crosses the edge
+    // of the world.
+    for (left, zoom, line) in [(24.0, 1, 8), (56.0, 4, 24), (56.0, 4, 40)] {
+        let rect = Rect::new(WorldPoint::new(left, 10.0), WorldSize::new(16.0, 8.0));
+        let frame = capture(&mut renderer, rect, PhysicalSize::new(16 * zoom, 8 * zoom));
+        let y = 4 * zoom;
+        frame.assert_px(line - 3, y, [255; 3], "casing");
+        for x in line - 2..line + 2 {
+            frame.assert_px(x, y, [0; 3], "line");
+        }
+        frame.assert_px(line + 2, y, [255; 3], "casing");
+        assert_ne!(frame.px(line + 3, y), [255; 3], "past the casing");
+    }
+
+    // The corner block's border joins the one at x = 2, so it stays with it.
+    // The middle border is alone.
+    layer.show(
+        &lines,
+        LineStyle {
+            min_open: 30.0,
+            ..style
+        },
+    );
+    let size = PhysicalSize::new(HEMI_W * 2, HEMI_H);
+    let frame = capture(&mut renderer, full_world().as_f32(), size);
+    frame.assert_px(8, 3, [0; 3], "a joined border");
+    frame.assert_px(31, 12, RED, "a border that is too short");
+}
+
+#[test]
+fn a_line_around_a_pocket_has_corners_and_its_own_least_length() {
+    // A block of 8 by 8 in the middle of the west, whose border is 32 long
+    let west: Vec<R16> = (0..HEMI_H)
+        .flat_map(|y| (0..HEMI_W).map(move |x| (x, y)))
+        .map(|(x, y)| R16::new(((12..20).contains(&x) && (8..16).contains(&y)) as u16))
+        .collect();
+    let east = vec![R16::new(0); west.len()];
+    let arrays = location_arrays([LocationFlags::empty(); LOCATIONS]);
+    let mut renderer = or_skip!(headless(&west, &east, &arrays));
+    renderer.set_location_borders(false);
+    renderer.set_owner_borders(false);
+    let layer = LineLayer::new(full_world().size.width_length());
+    renderer.add_layer(layer.clone());
+    let tiles = WorldTiles::from_rows(WorldRows::new(0, &west, &east, HEMI_WIDTH));
+    let lines = WorldBorders::from_tiles(&tiles).unwrap().lines(|_, _| true);
+
+    let mut draw = |min_open, min_closed| {
+        let black = GpuColor::from_rgb(0, 0, 0);
+        let style = LineStyle {
+            color: black,
+            width: 2.0,
+            casing_color: black,
+            casing_width: 0.0,
+            min_open,
+            min_closed,
+        };
+        layer.show(&lines, style);
+        capture(
+            &mut renderer,
+            full_world().as_f32(),
+            PhysicalSize::new(HEMI_W * 2, HEMI_H),
+        )
+    };
+    let shown = draw(100.0, 0.0);
+    shown.assert_px(12, 12, [0; 3], "a side");
+    shown.assert_px(12, 8, [0; 3], "a corner");
+    let hidden = draw(0.0, 100.0);
+    hidden.assert_px(12, 12, GREEN, "a pocket that is too small");
 }
