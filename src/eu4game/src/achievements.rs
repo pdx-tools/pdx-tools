@@ -3050,9 +3050,7 @@ impl<'a> AchievementHunter<'a> {
         let desc = "currently Lucca";
         result.and(AchievementCondition::new(correct_tag, desc));
 
-        let owns_lucknow = self.owns_core_province_id(ProvinceId::from(523));
-        let desc = "owns Lucknow (523)";
-        result.and(AchievementCondition::new(owns_lucknow, desc));
+        result.and(self.owns_core_province_condition(ProvinceId::from(523)));
 
         result
     }
