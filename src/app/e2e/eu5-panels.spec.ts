@@ -153,9 +153,31 @@ test("the panels have the figures of the save, and the path leads back to a pick
   await page.keyboard.press("Escape");
   await expect(day).toHaveAttribute("aria-pressed", "false");
   await expect.poll(async () => (await page.screenshot({ clip: map })).equals(shaded)).toBe(true);
+  // The key's name leads to what it paints, and the key gives its focus away as it goes.
+  await goods.click();
+  await page.getByRole("button", { name: "Milan", exact: true }).first().click();
+  await expect(onMap).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Back to the political map" }).click();
+  await expect(mapModeButton(page)).toBeFocused();
   await expect(onMap).toHaveAttribute("aria-pressed", "false");
   await settledImage(page, map, shaded);
+
+  // The land stays on the map when its page closes, and a press on the map only picks.
+  await onMap.click();
+  await page.getByRole("button", { name: "Collapse the inset" }).click();
+  const closed = page.getByRole("button", { name: /^Open the inset/ });
+  const key = page.getByRole("button", { name: "Milan", exact: true });
+  // France is under this point.
+  await page.mouse.click(300, 300);
+  await expect(closed).toContainText("France");
+  await expect(key).toBeVisible();
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await undo.click();
+  await expect(closed).toContainText("Milan");
+  await expect(key).toBeVisible();
+  await undo.click();
+  await expect(key).toBeHidden();
+  await expect(closed).toContainText("Milan");
 });
 
 test("Undo takes back a page, a pick, a map mode and a run of keys, with the camera", async ({

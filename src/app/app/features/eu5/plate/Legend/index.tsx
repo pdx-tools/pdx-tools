@@ -7,12 +7,12 @@ import { LandLegend } from "./LandLegend";
 import { PriceLegend } from "./PriceLegend";
 
 export function Legend() {
-  const { form }: ModeConfig = MAP_MODES[useEu5MapMode()];
-  const live = useEu5MapModeGradient();
+  const live = { mode: useEu5MapMode(), gradient: useEu5MapModeGradient() };
   const key = useEu5MapKey();
   // A snapshot on the map has its own legend.
   const shown = useMapHistory()?.preview?.shown;
-  const gradient = shown ? shown.gradient : live;
+  const { mode, gradient } = shown ?? live;
+  const { form }: ModeConfig = MAP_MODES[mode];
   if (!shown && key)
     return key.kind === "land" ? <LandLegend {...key} /> : <PriceLegend {...key} />;
   if (!gradient || !form) return null;

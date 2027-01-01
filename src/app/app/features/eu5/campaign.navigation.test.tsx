@@ -290,6 +290,11 @@ it("ignores a late reply after the preview ends, and a reply older than the show
     snapshotId: "b",
     shown: { snapshotId: "b" },
   });
+
+  // Until a frame of another mode comes, the map has the old one, with its legend.
+  mocks.present.mockReturnValueOnce(new Promise(() => {}));
+  previewSnapshot(engine, "campaign", "b", "wealth");
+  expect(usePreviewSession.getState()).toMatchObject({ shown: { mode: "control" } });
 });
 
 it("ends the preview when the user opens another save", async () => {

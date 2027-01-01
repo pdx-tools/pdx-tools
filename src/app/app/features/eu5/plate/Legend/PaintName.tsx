@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { cx } from "class-variance-authority";
 import type { CountryRef } from "@/wasm/wasm_eu5";
 import { atlasGlyphButton } from "@/components/atlas/buttons";
+import { MODE_BUTTON } from "@/components/atlas/ModeMenu";
 import { usePlateLayout } from "@/components/atlas/plateLayout";
 import { focusRing } from "@/components/game/focusRing";
 import { Cross } from "@/components/panel/icons";
@@ -64,7 +65,7 @@ export const paintName = "flex min-w-0 shrink-0 items-center gap-1.5 text-[13px]
 export const paintWords =
   "max-w-32 truncate @max-[1060px]/top:max-w-24 @max-[1000px]/top:max-w-12 pointer-coarse:@max-[960px]/top:max-w-32";
 
-/** What the map paints, by name. It leads to its page, and only opens the inset if that shows already. */
+/** What the map paints, by name. It leads to its page, or to the part of it that `state` opens. */
 export function PaintName({
   page,
   state,
@@ -80,7 +81,7 @@ export function PaintName({
   const store = useEu5Context();
   const openPage = useOpenPage();
   const jumpTo = useJumpToEntity();
-  const { path, picked } = usePanelNav();
+  const { path, picked, reopen } = usePanelNav();
   const opened = path.at(-1);
   const isShown = opened
     ? dequal(opened.subject, page.subject) && !opened.within
@@ -90,6 +91,7 @@ export function PaintName({
       type="button"
       onClick={() => {
         if (!isShown) openPage(page, state);
+        else if (state) reopen(state);
         // First, so that the camera knows what the inset or the sheet covers.
         flushSync(() => store.getState().showPick());
         if (country) jumpTo(country.anchorLocationIdx);
@@ -117,7 +119,11 @@ export function Leave({ label }: { label: string }) {
       disabled={isLocked}
       aria-label={label}
       title={label}
-      onClick={() => void trigger.paint({ kind: "mode", mode })}
+      onClick={() => {
+        // The key goes, and the focus of this button would go with it.
+        document.getElementById(MODE_BUTTON)?.focus();
+        void trigger.paint({ kind: "mode", mode });
+      }}
       // A finger's target reaches past the glyph, over the key under it.
       className={cx(
         atlasGlyphButton,

@@ -19,6 +19,8 @@ export type ShownSnapshot = {
   snapshotId: string;
   date: Eu5DateComponents;
   world: WorldSummary;
+  /** What `gradient` is of: the page can have asked for another since */
+  mode: MapMode;
   gradient: GradientConfig | null;
 };
 
@@ -119,7 +121,7 @@ function present(engine: PreviewEngine, snapshotId: string, mode: MapMode) {
     if (state.kind === "live") return;
     const { world } = reply.observation;
     const date = descriptorDate(reply.observation);
-    set({ ...state, shown: { snapshotId, date, world, gradient: reply.gradient } });
+    set({ ...state, shown: { snapshotId, date, world, mode, gradient: reply.gradient } });
   })().catch((error) => {
     const state = get();
     if (isAbortError(error) || token !== paintToken) return;

@@ -4,7 +4,7 @@ import { localSaveRegistry } from "@/features/campaign/localSaves";
 import { addDays, addMonths, addYears, daysBetween } from "@/lib/gameDate";
 import type { DateComponents } from "@/lib/gameDate";
 import type { TimelineController } from "@/features/timeline/controller";
-import type { GradientConfig } from "@/wasm/wasm_eu5";
+import type { GradientConfig, MapMode } from "@/wasm/wasm_eu5";
 import type { TimelapseOptions } from "@pdx.tools/timelapse";
 import {
   useEu5Context,
@@ -260,11 +260,11 @@ function useMapHistoryState() {
   // The date and legend follow the frame that the map shows, not the request.
   // A recording shows its snapshots, with or without a preview.
   const previewView: {
-    shown: { date: DateComponents; gradient: GradientConfig | null } | null;
+    shown: { date: DateComponents; mode: MapMode; gradient: GradientConfig | null } | null;
   } | null = recordingDate
-    ? { shown: { date: recordingDate, gradient: recordingGradient } }
+    ? { shown: { date: recordingDate, mode: currentMapMode, gradient: recordingGradient } }
     : previewing
-      ? { shown: shown && { date: shown.date, gradient: shown.gradient } }
+      ? { shown }
       : null;
   return {
     controller,
