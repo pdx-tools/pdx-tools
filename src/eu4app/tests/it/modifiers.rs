@@ -742,9 +742,9 @@ fn discipline_and_morale_by_the_rules_of_the_game() {
         ("CAS", &[("karma_just_right", "discipline", 500)]),
         ("ARA", &[("karma_too_low", "discipline", 250)]),
         ("NOR", &[]),
-        // Horde unity, of a horde, from -10% at none to 10% at full
-        ("BOH", &[("horde_unity", "discipline", 1000)]),
-        ("SAX", &[("horde_unity", "discipline", -500)]),
+        // Horde unity, of a horde, from -5% at none to 5% at full
+        ("BOH", &[("horde_unity", "discipline", 500)]),
+        ("SAX", &[("horde_unity", "discipline", -250)]),
         ("HAB", &[]),
         ("FRA", &[("revolution_target", "land_morale", 1000)]),
         // The ancestor of a religion that has them
