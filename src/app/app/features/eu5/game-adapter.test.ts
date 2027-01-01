@@ -6,7 +6,7 @@ it("goes back after the jump that it is from, also when the jump is slow to star
   let at = "start";
   const subscriptions = {
     onHoverDisplayUpdate: vi.fn(),
-    onSelectionUpdate: vi.fn(),
+    onReply: vi.fn(),
     onBoxSelectRectUpdate: vi.fn(),
     onCursorHintUpdate: vi.fn(),
     onViewportChange: vi.fn(),

@@ -58,10 +58,13 @@ const target: CampaignSave = {
 const carry: CampaignCarry = {
   game: "eu5",
   payload: {
-    mapMode: "political",
+    view: {
+      paint: { kind: "mode", mode: "political" },
+      date: undefined,
+      filter: [],
+      focus: undefined,
+    },
     viewport: null,
-    filter: [],
-    focusedLocation: null,
     insetOpen: false,
     mapNames: true,
   },
@@ -229,10 +232,13 @@ describe("campaign navigation", () => {
     const requestedCarry: CampaignCarry = {
       game: "eu5",
       payload: {
-        mapMode: "markets",
+        view: {
+          paint: { kind: "mode", mode: "markets" },
+          date: undefined,
+          filter: [],
+          focus: undefined,
+        },
         viewport: null,
-        filter: [],
-        focusedLocation: null,
         insetOpen: true,
         mapNames: true,
         inspection: { click: { kind: "update", locationIdx: 42, modifiers: 1 } },

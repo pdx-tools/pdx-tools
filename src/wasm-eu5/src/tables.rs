@@ -4,11 +4,10 @@
 use crate::{Eu5App, MapChangeData, into_ts, map_change_ts, vec_into_ts};
 use eu5app::entity_profile::{CountryRef, MarketRef};
 use eu5app::tables::{
-    CountryDetail, FormerCountry, Hegemon, MarketGoodDetail, PriceHistory, ReligionRef, ScopeKind,
-    War,
+    CountryDetail, FormerCountry, Hegemon, LandTable, MarketGoodDetail, PriceHistory, ReligionRef,
+    ScopeKind, War,
 };
 use eu5app::{GoodRef, tables};
-use eu5save::models::MarketId;
 use js_sys::{Float32Array, Float64Array, Int16Array, Uint8Array, Uint16Array, Uint32Array};
 use tsify::Ts;
 use wasm_bindgen::prelude::*;
@@ -107,12 +106,14 @@ table! {
     Eu5TradeTable(tables::TradeTable) {
         goods: Vec<Ts<GoodRef>>,
         base_price as basePrice: Float64Array,
+        average_paid as averagePaid: Float64Array,
         markets: Vec<Ts<MarketRef>>,
         center_id as centerId: Uint32Array,
         center: Uint32Array,
         market: Uint32Array,
         good: Uint32Array,
         price: Float32Array,
+        price_color as priceColor: Uint32Array,
         supply: Float32Array,
         demand: Float32Array,
         taken: Float32Array,
@@ -125,6 +126,8 @@ table! {
         imported: Float32Array,
         short: Float32Array,
         asked: Float32Array,
+        deficit: Float32Array,
+        surplus: Float32Array,
         sources_recorded as sourcesRecorded: bool,
         merchant_market as merchantMarket: Uint32Array,
         merchant_country as merchantCountry: Uint32Array,
@@ -289,38 +292,10 @@ impl Eu5App {
         map_change_ts(self.app.narrow_map(locations, listed))
     }
 
-    /// Paint the land of these markets in these packed colors, one for each, or
-    /// all land in the colors of its markets again. Another map mode ends this.
-    pub fn tone_markets(
-        &mut self,
-        markets: Option<Vec<u32>>,
-        colors: Option<Vec<u32>>,
-    ) -> Result<Ts<MapChangeData>, JsError> {
-        let tones = markets.zip(colors).map(|(markets, colors)| {
-            let markets = markets.into_iter().map(MarketId::new);
-            markets.zip(colors).collect()
-        });
-        map_change_ts(self.app.tone_markets(tones))
-    }
-
-    /// Paint these locations in the political mode in these packed colors, each
-    /// from its day on, and all other land as unowned, or the owners again. A
-    /// location can have several, oldest first. Another map mode ends this.
-    pub fn tone_land(
-        &mut self,
-        location_idxs: Option<Vec<u32>>,
-        days: Option<Vec<u32>>,
-        colors: Option<Vec<u32>>,
-    ) -> Result<Ts<MapChangeData>, JsError> {
-        let tones = location_idxs
-            .zip(days.zip(colors))
-            .map(|(idxs, (days, colors))| {
-                let tones = idxs.into_iter().zip(days.into_iter().zip(colors));
-                tones
-                    .map(|(idx, (day, color))| Ok((self.location(idx)?, day, color)))
-                    .collect::<Result<_, JsError>>()
-            })
-            .transpose()?;
-        map_change_ts(self.app.tone_land(tones))
+    /// How the land of the country in a row came and went. `None` for a save that does
+    /// not date its owners.
+    pub fn land_table(&self, country_row: u32) -> Result<Option<Ts<LandTable>>, JsError> {
+        let table = self.app().land_table(country_row);
+        table.map(into_ts).transpose()
     }
 }

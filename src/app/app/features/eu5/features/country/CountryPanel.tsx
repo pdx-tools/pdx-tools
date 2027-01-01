@@ -8,7 +8,6 @@ import { DiplomacyTab } from "./DiplomacyTab";
 import { isAtWar, warsOf } from "./figures";
 import { GoodsTab } from "./GoodsTab";
 import { History } from "./History";
-import { useLandToggle } from "./landMap";
 import { LocationsTab } from "./LocationsTab";
 import { CountryText, Dotted, useCountryDetail, useLandMoves, usePlayer, useWorld } from "./parts";
 import type { World } from "./parts";
@@ -42,7 +41,6 @@ function Gone({ world, row }: CountryTab) {
   const detail = useCountryDetail(row);
   const records = useTables("records")?.records;
   const moves = useLandMoves(world, row);
-  const map = useLandToggle(world, row, moves?.history);
   const last = records && recordedYears(records, [row]).at(-1);
   return (
     <Panel
@@ -55,7 +53,7 @@ function Gone({ world, row }: CountryTab) {
           <History world={world} row={row} detail={detail} />
           {hasTerritory(moves) && (
             <div className="grid gap-y-[22px]">
-              <Territory world={world} moves={moves} map={map} />
+              <Territory world={world} row={row} moves={moves} />
             </div>
           )}
         </Columns>
@@ -79,7 +77,6 @@ function Country({ world, row }: CountryTab) {
   const buildings = useTables("buildings")?.buildings;
   const moves = useLandMoves(world, row);
   const hasGoods = hasLand || !!buildings?.owner.includes(row);
-  const map = useLandToggle(world, row, moves?.history);
   const union = detail?.relations.find(({ kind }) => kind === "unionLeader");
   const tab = { world, row };
   return (
@@ -137,7 +134,7 @@ function Country({ world, row }: CountryTab) {
               {
                 id: "territory",
                 label: "Territory",
-                body: <TerritoryTab {...tab} moves={moves} map={map} />,
+                body: <TerritoryTab {...tab} moves={moves} />,
               },
             ]
           : []),

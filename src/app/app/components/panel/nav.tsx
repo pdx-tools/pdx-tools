@@ -71,6 +71,8 @@ interface PanelNav {
   pageKey: number;
   /** `kept` is the state in which the page opens: that of `useKept`, and the focus. */
   push: (opened: Page, kept: Record<string, unknown>) => void;
+  /** Shows the top page in another state, such as another tab. */
+  reopen: (state: Record<string, unknown>) => void;
   /** The next selection is one to compare: a single country in it is not `picked`. */
   compare: () => void;
   /** The subject whose page the selection opens, if that is not one to compare */
@@ -146,6 +148,16 @@ export function PathProvider({ children }: { children: ReactNode }) {
     },
     [camera, steps],
   );
+  const reopen = useCallback((state: Record<string, unknown>) => {
+    setState((s) => {
+      const top = s.steps[s.steps.length - 1];
+      const isOther = ([name, value]: [string, unknown]) => top.kept.get(name) !== value;
+      if (!Object.entries(state).some(isOther)) return s;
+      // The scroll place is of what showed.
+      const kept = new Map([...top.kept, [SCROLL, 0], ...Object.entries(state)]);
+      return { ...s, steps: [...s.steps.slice(0, -1), { ...top, key: nextKey++, kept }] };
+    });
+  }, []);
   const trail = useMemo(() => ({ steps, root, isCompared }), [steps, root, isCompared]);
   const follow = useCallback(
     ({ steps, root, isCompared }: Trail) => {
@@ -161,6 +173,7 @@ export function PathProvider({ children }: { children: ReactNode }) {
       pageKey: top.key,
       push,
       popTo,
+      reopen,
       picked,
       compare: () =>
         setCompared((last) =>
@@ -171,7 +184,7 @@ export function PathProvider({ children }: { children: ReactNode }) {
       trail,
       follow,
     }),
-    [steps, top, push, popTo, picked, save, revision, trail, follow],
+    [steps, top, push, popTo, reopen, picked, save, revision, trail, follow],
   );
 
   return (

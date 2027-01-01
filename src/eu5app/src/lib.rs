@@ -8,6 +8,7 @@ pub(crate) mod map_measurements;
 pub mod map_projection;
 
 pub mod hover;
+mod land;
 mod map;
 pub mod map_names;
 mod models;
@@ -21,8 +22,11 @@ mod subject_color;
 pub mod tables;
 pub mod timeline;
 mod upload;
+pub mod view;
 
-pub use filter::{Filter, FilterPart, FilterSubject, LastingFilter, LastingSubject, SelectionOp};
+pub use filter::{
+    Filter, FilterPart, FilterSubject, LastingCountry, LastingFilter, LastingSubject, SelectionOp,
+};
 pub use presentation::{
     Eu5Presenter, GoodRef, LocalizationContext, Localized, Present, UiCountryId, UiCountryIdx,
     UiLocationIdx, UiMarketId,

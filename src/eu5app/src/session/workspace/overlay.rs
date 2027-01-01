@@ -3,9 +3,13 @@ use eu5save::models::RealCountryId;
 use std::cmp::Reverse;
 
 impl<'bump> Eu5Workspace<'bump> {
-    /// Get screenshot overlay data for the current map mode
+    /// What a picture of the map has under it
     pub(crate) fn get_overlay_data(&self) -> crate::OverlayBodyConfigSource<'bump> {
-        self.get_overlay_data_for_map_mode(self.current_map_mode)
+        match &self.shown {
+            PreparedMap::Mode(mode) => self.get_overlay_data_for_map_mode(*mode),
+            PreparedMap::Land { history, .. } => self.land_overlay_data(history),
+            PreparedMap::Price(price) => self.price_overlay_data(price),
+        }
     }
 
     pub(crate) fn get_overlay_data_for_map_mode(

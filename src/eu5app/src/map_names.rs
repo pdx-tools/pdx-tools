@@ -13,6 +13,8 @@ pub(crate) enum MapNameText {
     Country(CountryIdx),
     /// The owner on a past date, named as the hover of that date names it.
     DatedCountry(OwnedCountryName),
+    /// An owner of the past that the save has no record of
+    Unknown,
     Religion(ReligionId),
     /// A market, by its center. The map mode already says that it is a market.
     Market(LocationIdx),
@@ -25,6 +27,7 @@ impl Present for MapNameText {
         match self {
             MapNameText::Country(idx) => idx.present(ctx).name,
             MapNameText::DatedCountry(name) => name.present(ctx),
+            MapNameText::Unknown => "Unknown".to_string(),
             MapNameText::Religion(religion) => religion.present(ctx).name,
             MapNameText::Market(center) => center.present(ctx).name,
         }

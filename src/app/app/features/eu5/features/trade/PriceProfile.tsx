@@ -7,7 +7,6 @@ import { scaleOf, step } from "@/components/panel/scale";
 import type { Key, PlotMark } from "@/components/panel/MarkPlot";
 import { leaders } from "./figures";
 import type { Trader } from "./figures";
-import { priceTone } from "./priceMap";
 
 /** The part of all units under which a market does not stretch the scale of prices */
 const TRACE = 0.003;
@@ -83,8 +82,8 @@ export function PriceProfile({
     });
     const inside = new Set(chosen.map(({ row }) => row));
     const drawn = blocks.map(({ trader, side, from, to }) => {
-      const { row, price, deficit, surplus, short } = trader;
-      const block = { from: at(from), to: at(to), color: priceTone(price / average) };
+      const { row, price, deficit, surplus, short, color } = trader;
+      const block = { from: at(from), to: at(to), color };
       const figures = [
         surplus > 0
           ? `surplus ${figure(surplus, "amount")}`

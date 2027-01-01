@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { landMoves, NONE } from "../../tables";
 import type { Tables } from "../../tables";
-import { expensesOf, landDays, landHistory } from "./figures";
+import { expensesOf } from "./figures";
 
 it("counts land by who had it then and who has it now", () => {
   // The owners of each location as `owner@day`, with `?` for a day that is not known
@@ -38,27 +38,6 @@ it("counts land by who had it then and who has it now", () => {
   expect([...gained]).toEqual([2, 2, 1, 2]);
   expect([...lost]).toEqual([1, 5, 0, 0]);
   expect([...apart]).toEqual([-3, 0, 3, 0]);
-  const history = landHistory(tables.ownership, 0, 0, (row) => row === 2, 100);
-  const days = landDays(history.land).map(({ day, locations, gained, lost: gone, others }) => [
-    day,
-    [...locations],
-    gained,
-    gone,
-    others,
-  ]);
-  expect(days).toEqual([
-    [0, [9], 0, 1, [[1, 1]]],
-    [20, [6], 1, 0, [[1, 1]]],
-    [50, [1], 1, 0, [[1, 1]]],
-    [120, [2], 0, 1, [[1, 1]]],
-    [130, [4], 0, 1, [[3, 1]]],
-    [140, [10], 0, 1, [[3, 1]]],
-    [150, [0, 12, 15], 3, 0, [[1, 3]]],
-    [160, [6], 0, 1, [[3, 1]]],
-    [170, [6], 1, 0, [[3, 1]]],
-    [180, [2], 1, 0, [[1, 1]]],
-    [NONE, [3], 1, 0, [[1, 1]]],
-  ]);
 });
 
 it("sets income and balance against each other from the last month back", () => {

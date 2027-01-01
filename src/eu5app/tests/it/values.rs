@@ -6,15 +6,19 @@ use campaign_analysis::{Query, Selection, Session, SnapshotSource, View};
 use eu5app::analysis::{CountryDimension, CountryMetric, Eu5Analysis, Eu5Answer, Eu5Query};
 use eu5app::game_data::Localization;
 use eu5app::gradient::{MapLegend, palette_stops};
-use eu5app::hover::presentation::{DisplayData, HoverStat};
+use eu5app::hover::presentation::{DisplayData, HoverStat, LandEvent};
 use eu5app::tables::{NONE, WarSide};
-use eu5app::{Eu5SaveLoader, Eu5Workspace, FilterSubject, MapMode, SelectionOp};
-use eu5save::Eu5File;
+use eu5app::view::{MapKey, Paint};
+use eu5app::{
+    Eu5SaveLoader, Eu5Workspace, FilterSubject, LastingCountry, MapMode, OverlayTable, SelectionOp,
+    Srgb, TableCell, UiCountryId,
+};
 use eu5save::models::{
     CountryId, Gamestate, Location, LocationId, LocationIdx, LocationRank, PopulationType,
 };
+use eu5save::{Eu5Date, Eu5File};
 use jomini::common::PdsDate;
-use pdx_map::GpuColor;
+use pdx_map::{GpuColor, LocationFlags};
 
 const GRADIENT_MODES: [MapMode; 9] = [
     MapMode::Control,
@@ -567,6 +571,245 @@ pub fn past_owners_match_an_earlier_save(ws: &mut Eu5Workspace) {
         unrecorded += 1;
     }
     assert_eq!((changed, unrecorded), (8_790, 13));
+}
+
+/// Clanricarde took Kilconnell in 1342, lost it in 1361 and got it back in 1423, by the
+/// save file. The map, the pointer, the key, the page and the picture all say so.
+pub fn clanricarde_lost_its_land_and_got_it_back(
+    ws: &mut Eu5Workspace,
+    localization: &Localization,
+) {
+    let presenter = ws.presenter(localization);
+    let countries = presenter.country_table();
+    let row_of = |name: &str| countries.refs.iter().position(|x| x.country.name == name);
+    let row = row_of("Clanricarde").unwrap();
+    let id = UiCountryId(countries.id[row]);
+    let tag = countries.refs[row].tag.clone();
+    let [hy_many, offaly, england] =
+        ["Hy Many", "Offaly", "England"].map(|name| row_of(name).unwrap() as u32);
+    let locations = presenter.location_table();
+    let place = locations.names.iter().position(|name| name == "Kilconnell");
+    let (place, idx) = (
+        place.unwrap() as u32,
+        LocationIdx::new(locations.location[place.unwrap()]),
+    );
+
+    let land = ws.land_table(row as u32).unwrap();
+    let days = land.days.iter();
+    let days = days.filter(|day| day.locations.contains(&place));
+    let moves: Vec<_> = days
+        .map(|day| (day.day / 365, day.gained > 0, day.others[0].0))
+        .collect();
+    assert_eq!(
+        moves,
+        [
+            (1342, true, hy_many),
+            (1361, false, offaly),
+            (1423, true, england)
+        ]
+    );
+    // It had ten locations until that loss, and today those of the location table.
+    let counts = land.counts.unwrap();
+    let count = |year: usize| counts[year - 1337].locations;
+    let today = locations.owner.iter().filter(|&&owner| owner == row as u32);
+    assert_eq!((count(1361), count(1362)), (10, 0));
+    assert_eq!(counts.last().unwrap().locations as usize, today.count());
+
+    ws.paint(&Paint::Land {
+        country: LastingCountry { id, tag },
+    });
+    let counts = |table: OverlayTable| -> Vec<(String, i64)> {
+        let rows = table.rows.into_iter().map(|row| match &*row {
+            [TableCell::Text(name), TableCell::Integer(count)] => (name.clone(), *count),
+            _ => panic!("{row:?}"),
+        });
+        rows.collect()
+    };
+    let named = |name: &str| Some(name.to_string());
+    // Each event has its year and that of its step in the key. The last date leaves out 1361 to
+    // 1423, so the owner is the same and the shade is not.
+    for (year, event, lost) in [
+        (1340, None, 0),
+        (
+            1400,
+            Some((
+                1361,
+                1360,
+                LandEvent::Lost {
+                    to: named("Offaly"),
+                },
+            )),
+            10,
+        ),
+        (
+            1350,
+            Some((
+                1342,
+                1337,
+                LandEvent::Gained {
+                    from: named("Hy Many"),
+                },
+            )),
+            0,
+        ),
+        (
+            1440,
+            Some((
+                1423,
+                1420,
+                LandEvent::Gained {
+                    from: named("England"),
+                },
+            )),
+            10,
+        ),
+    ] {
+        ws.set_timeline_date(Eu5Date::from_ymd_opt(year, 1, 1).unwrap());
+        let presenter = ws.presenter(localization);
+        let slot = usize::from(ws.center_at(idx).unwrap().value());
+        let painted = ws.location_arrays().buffers().primary_colors()[slot];
+        let Some(MapKey::Land { steps, .. }) = presenter.map_key() else {
+            panic!("no key of land");
+        };
+        let years: Vec<_> = steps.iter().map(|step| step.year).collect();
+        assert_eq!(years, [1337, 1360, 1380, 1400, 1420, 1440]);
+        match (presenter.hover_data(idx), &event) {
+            (DisplayData::HistoricalCountry { name, .. }, None) => {
+                assert_eq!((name.as_str(), painted), ("Hy Many", GpuColor::UNOWNED));
+            }
+            (
+                DisplayData::PastLand {
+                    event,
+                    year,
+                    holder,
+                    ..
+                },
+                Some((day, from, expected)),
+            ) => {
+                assert_eq!((&year, &event, holder), (day, expected, None));
+                let step = steps.iter().find(|step| step.year == *from).unwrap();
+                let (r, g, b) = painted.rgb();
+                let is_lost = matches!(event, LandEvent::Lost { .. });
+                let in_key = if is_lost { step.lost } else { step.gained };
+                assert_eq!(Srgb([r, g, b]), in_key, "{year}");
+            }
+            other => panic!("{other:?}"),
+        }
+        let caption = presenter.get_overlay_data();
+        let lost: Vec<_> = (lost > 0)
+            .then(|| ("Offaly".into(), lost))
+            .into_iter()
+            .collect();
+        assert_eq!(counts(caption.right_table), lost, "{year}");
+    }
+    let presenter = ws.presenter(localization);
+    assert_eq!(
+        presenter.overlay_title(),
+        "Clanricarde: territorial changes"
+    );
+    let gained = counts(presenter.get_overlay_data().left_table);
+    let gained: Vec<_> = gained.iter().map(|(name, n)| (name.as_str(), *n)).collect();
+    assert_eq!(gained[..2], [("England", 9), ("Mayo", 3)]);
+    assert!(gained.contains(&("Hy Many", 2)) && gained.contains(&("Firceall", 1)));
+}
+
+/// The world paid 2.76 ducats for cloth, and Mubemde less than half of that, by the save
+/// file. The map, the pointer, the key, the table and the picture all say so.
+pub fn cloth_is_cheap_in_mubemde(ws: &mut Eu5Workspace, localization: &Localization) {
+    let trade = ws.presenter(localization).trade_table();
+    let good = trade.goods.iter().position(|x| x.key == "cloth").unwrap();
+    let market_of = |name: &str| {
+        let row = trade.markets.iter().position(|x| x.market.name == name);
+        let row = row.unwrap();
+        let center = LocationIdx::new(trade.markets[row].anchor_location_idx.value());
+        (row as u32, center)
+    };
+    let (mubemde, center) = market_of("Mubemde Market");
+    let (_, tongatapu) = market_of("Tongatapu Market");
+    ws.paint(&Paint::Price {
+        good: "cloth".into(),
+    });
+
+    let presenter = ws.presenter(localization);
+    let Some(MapKey::Price {
+        title,
+        average,
+        ramp,
+        ..
+    }) = presenter.map_key()
+    else {
+        panic!("no key of a price");
+    };
+    assert_eq!(
+        (title.as_str(), (average * 100.0).round()),
+        ("Cloth price", 276.0)
+    );
+    let painted = |idx| {
+        let slot = usize::from(ws.center_at(idx).unwrap().value());
+        Srgb::from(ws.location_arrays().buffers().primary_colors()[slot])
+    };
+    assert_eq!(painted(center), ramp[0]);
+    // It neither lacks cloth nor has any over.
+    assert_eq!(painted(tongatapu), Srgb::from(GpuColor::UNOWNED));
+    let mut cells = (0..trade.good.len()).filter(|&i| trade.good[i] == good as u32);
+    let cell = cells.find(|&i| trade.market[i] == mubemde).unwrap();
+    let Srgb([r, g, b]) = ramp[0];
+    assert_eq!(trade.price_color[cell].to_be_bytes(), [0, r, g, b]);
+
+    let priced = |stat: &HoverStat| match stat {
+        HoverStat::Price { value } => Some((value * 1000.0).round()),
+        HoverStat::None => None,
+        other => panic!("{other:?}"),
+    };
+    let market_price = |idx| match presenter.hover_data(idx) {
+        DisplayData::Market { stat, .. } => priced(&stat),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(market_price(center), Some(1346.0));
+    assert_eq!(market_price(tongatapu), None);
+
+    // A country that is picked does not take the pointer off its markets.
+    let owner = FilterSubject::Country(ws.country_at(center).unwrap());
+    ws.change_filter(SelectionOp::Replace, vec![owner]);
+    ws.handle_location_hover(center);
+    let flags = ws.location_arrays().buffers().state_flags();
+    let is_lit = |look: &&LocationFlags| look.contains(LocationFlags::HIGHLIGHTED);
+    assert!(flags.iter().filter(is_lit).count() > 1);
+    let hovered = ws.presenter(localization).hover_data(center);
+    assert!(matches!(hovered, DisplayData::Market { .. }), "{hovered:?}");
+
+    // In the market that is picked, the pointer is on a location. The picture is of the world.
+    ws.click(SelectionOp::Replace, center);
+    let presenter = ws.presenter(localization);
+    match presenter.hover_data(center) {
+        DisplayData::Location { stat, .. } => assert_eq!(priced(&stat), Some(1346.0)),
+        other => panic!("{other:?}"),
+    }
+    let caption = presenter.get_overlay_data();
+    let first = |table: &OverlayTable| match &*table.rows[0] {
+        [
+            TableCell::Text(name),
+            TableCell::Float { value: units, .. },
+            TableCell::Float { value: price, .. },
+        ] => (name.clone(), units.round(), (price * 100.0).round()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(first(&caption.left_table), ("Varanasi".into(), 39.0, 302.0));
+    assert_eq!(
+        first(&caption.right_table),
+        ("Constantinople".into(), 26.0, 246.0)
+    );
+
+    // Nobody bought steel.
+    ws.paint(&Paint::Price {
+        good: "steel".into(),
+    });
+    assert_eq!(
+        ws.view().paint,
+        Paint::Mode {
+            mode: MapMode::Markets
+        }
+    );
 }
 
 /// The land of each country in the tables, joined by their rows, has the sums of the save.

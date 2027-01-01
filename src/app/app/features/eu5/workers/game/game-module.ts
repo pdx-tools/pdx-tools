@@ -1,8 +1,7 @@
 import type { Eu5Snapshot, Eu5SnapshotDescriptor } from "../../history/analysisTypes";
 import { LatestRequest } from "../../history/latestRequest";
 import { FrameReader } from "@/features/campaign/analysis/framePort";
-import { clickChange, restoreCampaignView } from "./restoreCampaignView";
-import type { CarriedView } from "../../campaignCarry";
+import { SharedCanvasModifierBits } from "@/lib/canvas_courier";
 import { fetchOk } from "@/lib/fetch";
 import type {
   MapEndpoint,
@@ -24,7 +23,11 @@ import { readColumns } from "@/lib/wasmColumns";
 import type { Scope, TableName, Tables } from "../../tables/types";
 import type {
   CountryDetail,
+  LandTable,
+  MapState,
   MarketGoodDetail,
+  Paint,
+  View,
   PriceHistory,
   FilterSubjectData,
   SelectionOp,
@@ -34,9 +37,7 @@ import type {
   DisplayData,
   GradientConfig,
   GradientPalette,
-  SelectionSummaryData,
   Eu5DateComponents,
-  TimelineChange,
   TimelineData,
   MapChangeData,
 } from "../../../../wasm/wasm_eu5";
@@ -106,40 +107,16 @@ function openBundles(source: GameBundleSource): OpenedBundles {
   return opened;
 }
 
-/**
- * What changed the selection, when a command did not: a new date or map mode, which can leave its
- * land as it was, or a press on the map.
- */
-export type SelectionCause =
-  | { kind: "view"; hasNewLand: boolean }
-  | { kind: "press"; at: CanvasPoint };
-
-export type SelectionListener = (
-  data: SelectionSummaryData,
-  gradient?: GradientConfig,
-  cause?: SelectionCause,
-) => void | Promise<void>;
-
-/** A figure of each market, which the map shows in place of the markets' own colors */
-export interface MarketTones {
-  /** The keys of the markets. Land of any other is gray, as land that nobody owns. */
-  markets: Uint32Array;
-  /** Packed, one for each market */
-  colors: Uint32Array;
-  caption: ToneCaption;
-}
-
-/** The colors that the land of a country had, each from a day on */
-export interface LandTones {
-  locations: Uint32Array;
-  days: Uint32Array;
-  /** Packed */
-  colors: Uint32Array;
-  caption: ToneCaption;
-}
-
-/** What a picture of the map says of its tones */
-type ToneCaption = Pick<wasm_eu5.ScreenshotOverlayData, "title" | "body">;
+/** What the map shows after a change of it, which replaces all that the page knew. */
+export type MapReply = MapState & {
+  /** Rises with each change. Replies can arrive in another order, and then the last change counts. */
+  order: number;
+  /** The reader picked something else, and the land did not just change hands on the timeline. */
+  isPick: boolean;
+  /** Where on the canvas the press was that made the pick */
+  press: CanvasPoint | null;
+};
+export type ReplyListener = (reply: MapReply) => void | Promise<void>;
 
 type MapEvents = {
   hover: (event: LocationHoverChangeEvent) => void;
@@ -202,7 +179,7 @@ function mapNames(app: wasm_eu5.Eu5App, all: boolean): MapNames {
     return {
       names: found.names(),
       locations: found.locations(),
-      edgeOnMixedLand: app.has_land_tones(),
+      edgeOnMixedLand: found.edge_on_mixed_land(),
     };
   } finally {
     found.free();
@@ -262,6 +239,19 @@ function find(entries: readonly SearchEntry[], wanted: string): SearchResult[] {
     else if (name.includes(wanted) || tag?.includes(wanted)) contains.push(result);
   }
   return [...exact, ...starts, ...contains];
+}
+
+/** Change the selection as a click on the map does. */
+function clickChange(app: wasm_eu5.Eu5App, event: LocationClickChangeEvent): MapChangeData {
+  if (event.kind === "clear") return app.clear_focus_or_selection();
+  if (event.kind === "hold") return app.toggle(event.locationIdx);
+  const op =
+    event.modifiers & SharedCanvasModifierBits.Shift
+      ? "add"
+      : event.modifiers & SharedCanvasModifierBits.Alt
+        ? "remove"
+        : "replace";
+  return app.click(op, event.locationIdx);
 }
 
 let workQueue: Promise<unknown> = Promise.resolve();
@@ -422,8 +412,7 @@ const loadSaveInner = async (
   let namesScoped = false;
   const currentNames = () => {
     namesScoped = app.is_map_scoped();
-    // The land tones reach past the filter, so the names do too.
-    return mapNames(app, recording || app.has_land_tones());
+    return mapNames(app, recording);
   };
   // The first sync had no names, because the save's text was not loaded yet.
   // A held save gets its names when it shows.
@@ -445,19 +434,14 @@ const loadSaveInner = async (
     });
   };
 
-  /** The tones that pages asked for during a recording. A film keeps the colors that it began with. */
-  const tonesAfterFilm: (() => MapChangeData)[] = [];
-  const tone = async (
-    caption: ToneCaption | undefined,
-    paint: () => MapChangeData,
-    options?: { names: boolean },
-  ) => {
-    const apply = () => {
-      toneCaption = caption;
-      return paint();
+  const withClick = (change: MapChangeData, click?: LocationClickChangeEvent): MapChangeData => {
+    if (!click) return change;
+    const clicked = clickChange(app, click);
+    return {
+      ...clicked,
+      colorsChanged: change.colorsChanged || clicked.colorsChanged,
+      flagsChanged: change.flagsChanged || clicked.flagsChanged,
     };
-    if (recording) tonesAfterFilm.push(apply);
-    else await syncChangedData(apply(), options);
   };
 
   const syncGroupingTable = () => {
@@ -466,47 +450,63 @@ const loadSaveInner = async (
     return map.syncGroupingTable(transfer(raw, [raw.buffer]));
   };
 
-  const syncAll = (change: MapChangeData) => {
-    const p = syncChangedData(change);
-    syncGroupingTable();
-    return p;
+  let order = 0;
+  /** The location under the pointer */
+  let pointed: number | null = null;
+  const point = () => {
+    app.clear_highlights();
+    if (pointed === null) return;
+    app.handle_location_hover(pointed);
+    hoverDisplayCallback?.(app.get_hover_data(pointed));
   };
 
-  // Push selection state and the gradient produced by the most recent mutation
-  // back to the UI. `gradient` is undefined when the mode produces no gradient
-  // (e.g. political, markets, religion).
-  const pushSelection = (gradient?: GradientConfig, cause?: SelectionCause) =>
-    selectionCallback?.(app.get_selection_summary(), gradient, cause);
+  /**
+   * Runs after each change of the map, in the same step as the change, so that the reply is of it
+   * and no later one. What the map says at the pointer can be another thing now.
+   */
+  const afterChange = (change: MapChangeData, isPick: boolean, press?: CanvasPoint): MapReply => {
+    // Most days of a playback change nothing. To point again would send the flags and the names.
+    if (pointed !== null && (change.colorsChanged || change.flagsChanged)) {
+      point();
+      change.flagsChanged = true;
+    }
+    return { ...app.map_state(), order: ++order, isPick, press: press ?? null };
+  };
 
-  // Run a selection mutation, sync GPU buffers, and push the new state. The
-  // push has its own channel, so wait for it: a caller that awaits a command
-  // then reads the new selection.
-  const afterMutation = async (change: MapChangeData, cause?: SelectionCause) => {
+  // A pick shows on the page at once. The push has its own channel, so wait for it: a caller that
+  // awaits a command then reads the new selection.
+  const pick = async (change: MapChangeData, press?: CanvasPoint) => {
+    const reply = afterChange(change, true, press);
     await Promise.all([
       // A pick leaves the names as they are, and to place them again has a cost.
       syncChangedData(change, { names: app.is_map_scoped() !== namesScoped }),
-      pushSelection(change.gradient ?? undefined, cause),
+      replyCallback?.(reply),
     ]);
+  };
+
+  // Another view shows on the page once the map has it.
+  const view = async (change: MapChangeData, isPick = false): Promise<MapReply> => {
+    const reply = afterChange(change, isPick);
+    const synced = syncChangedData(change);
+    // New owners and another mode regroup the locations for box selection.
+    if (change.colorsChanged) void syncGroupingTable();
+    await synced;
+    if (openSave !== opened) throw new DOMException("Save changed", "AbortError");
+    return reply;
   };
 
   const events: MapEvents = {
     hover: (event) => {
       // Hover resolution is synchronous and worker messages are ordered. If
       // this handler becomes asynchronous, carry a generation through it.
-      app.clear_highlights();
-
-      if (event.kind === "update") {
-        app.handle_location_hover(event.locationIdx);
-        hoverDisplayCallback?.(app.get_hover_data(event.locationIdx));
-      } else if (event.kind === "clear") {
-        hoverDisplayCallback?.({ kind: "clear" });
-      }
-
+      pointed = event.kind === "update" ? event.locationIdx : null;
+      point();
+      if (event.kind === "clear") hoverDisplayCallback?.({ kind: "clear" });
       syncFlagData();
     },
 
     click: (event, at) => {
-      afterMutation(clickChange(app, event), { kind: "press", at });
+      void pick(clickChange(app, event), at);
     },
 
     boxSelect: (event) => {
@@ -514,16 +514,11 @@ const loadSaveInner = async (
       // The map keeps the area highlight until these flags show. They include
       // the hover, so that the highlight does not go off for a frame.
       app.clear_highlights();
-      if (event.hoverLocationIdx !== null) {
-        app.handle_location_hover(event.hoverLocationIdx);
-        hoverDisplayCallback?.(app.get_hover_data(event.hoverLocationIdx));
-      }
-      return afterMutation(change);
+      pointed = event.hoverLocationIdx;
+      return pick(change);
     },
   };
 
-  /** Of the tones on the map. Another map mode ends both. */
-  let toneCaption: ToneCaption | undefined;
   let frameSource: { id: string; reader: FrameReader<Eu5Snapshot> } | undefined;
   const opened: OpenSave = {
     events: held ? null : events,
@@ -570,21 +565,23 @@ const loadSaveInner = async (
     stopOverlay: () => overlays.stop(),
     presentOverlay: (snapshotId: string, mode: MapMode, token: number) =>
       overlays.request({ snapshotId, mode, token }),
-    setMapMode: async (mode: MapMode): Promise<TimelineChange> => {
-      if (mode !== app.get_map_mode()) toneCaption = undefined;
-      const change = app.set_map_mode(mode);
-      await syncAll(change);
-      if (openSave !== opened) throw new DOMException("Save changed", "AbortError");
-      pushSelection(change.gradient ?? undefined, {
-        kind: "view",
-        hasNewLand: change.selectionChanged,
-      });
-      return change;
+    /** Change what the colors of the map stand for. */
+    paint: (paint: Paint) => view(app.paint(paint)),
+    setTimelineDate: (date: Eu5DateComponents) => view(app.set_timeline_date(date)),
+    /** Show what the map of this save showed before, and then apply a click. */
+    restoreView: (before: View, click?: LocationClickChangeEvent) => {
+      const { change, isPick } = app.restore(before);
+      return view(withClick(change, click), isPick || click !== undefined);
     },
+    /**
+     * Show what the map of another save of the campaign showed, and then apply a click. Only the
+     * click is the reader's doing.
+     */
+    carryIn: (before: View, click?: LocationClickChangeEvent) =>
+      view(withClick(app.carry_in(before), click), click !== undefined),
     /** The names of the whole map come, also with a filter, until the recording ends. */
     setRecording: (next: boolean) => {
       recording = next;
-      for (const apply of tonesAfterFilm.splice(0)) apply();
       return syncMapData({
         colors: cloneBuffer(app.location_color_data()),
         flags: cloneBuffer(app.location_flag_data()),
@@ -594,34 +591,11 @@ const loadSaveInner = async (
     getTimeline: (): TimelineData => {
       return app.get_timeline();
     },
-    setTimelineDate: async (date: Eu5DateComponents): Promise<TimelineChange> => {
-      const before = app.get_map_mode();
-      const change = app.set_timeline_date(date);
-      // A date can force the political mode, which is a mode change like any
-      // other; a move inside one mode repaints locations only.
-      if (change.mapMode !== before) {
-        toneCaption = undefined;
-        await syncAll(change);
-        pushSelection(change.gradient ?? undefined, {
-          kind: "view",
-          hasNewLand: change.selectionChanged,
-        });
-      } else {
-        // Push before the await, in order with the pushes of later clicks.
-        if (change.selectionChanged) {
-          pushSelection(change.gradient ?? undefined, { kind: "view", hasNewLand: true });
-        }
-        // New owners regroup the locations for box selection.
-        await (change.colorsChanged ? syncAll(change) : syncChangedData(change));
-      }
-      return change;
-    },
     getPaletteGradients: () => paletteGradients,
     getSaveMetadata: () => app.meta(),
     drawScreenshotCaption: (fullResolution: boolean) => {
       const { height } = wasm_eu5.map_settings();
-      const data = { ...app.get_overlay_data(), ...toneCaption };
-      const caption = drawScreenshotCaption(data, fullResolution, height);
+      const caption = drawScreenshotCaption(app.get_overlay_data(), fullResolution, height);
       return transfer(caption, [caption]);
     },
     melt: async (): Promise<Blob> => {
@@ -633,19 +607,18 @@ const loadSaveInner = async (
     onHoverDisplayUpdate: (callback: (data: DisplayData) => void) => {
       hoverDisplayCallback = callback;
     },
-    onSelectionUpdate: (callback: SelectionListener) => {
-      selectionCallback = callback;
+    onReply: (callback: ReplyListener) => {
+      replyCallback = callback;
     },
     changeFilter: (op: SelectionOp, subject: FilterSubjectData) =>
-      afterMutation(app.change_filter(op, subject)),
+      pick(app.change_filter(op, subject)),
     /** Take a part out, as if it was never asked for. */
-    dropFilterPart: (subject: FilterSubjectData) => afterMutation(app.drop_filter_part(subject)),
-    setFocusedLocation: (locationIdx: number) =>
-      afterMutation(app.set_focused_location(locationIdx)),
-    clearFocus: () => afterMutation(app.clear_focus()),
-    clearFocusOrSelection: () => afterMutation(app.clear_focus_or_selection()),
-    selectPlayers: () => afterMutation(app.change_filter("replace", { kind: "players" })),
-    clearSelection: () => afterMutation(app.clear_selection()),
+    dropFilterPart: (subject: FilterSubjectData) => pick(app.drop_filter_part(subject)),
+    setFocusedLocation: (locationIdx: number) => pick(app.set_focused_location(locationIdx)),
+    clearFocus: () => pick(app.clear_focus()),
+    clearFocusOrSelection: () => pick(app.clear_focus_or_selection()),
+    selectPlayers: () => pick(app.change_filter("replace", { kind: "players" })),
+    clearSelection: () => pick(app.clear_selection()),
     highlightMapHoverTarget: (target: MapSubjectData) => {
       app.highlight(target);
       return syncFlagData();
@@ -657,14 +630,6 @@ const loadSaveInner = async (
     /** Show only these locations in full, or all with null, until the selection changes. */
     narrowMap: (locationIdxs: Uint32Array | null, listed = false) =>
       syncChangedData(app.narrow_map(locationIdxs, listed), { names: false }),
-    /** Paint the markets in these colors, or in their own with null, until the map mode changes. */
-    toneMarkets: (tones: MarketTones | null) =>
-      tone(tones?.caption, () => app.tone_markets(tones?.markets, tones?.colors), {
-        names: false,
-      }),
-    /** Paint the land in the political mode in these colors, each from its day on, or in its owners' with null, until the map mode changes. */
-    toneLand: (tones: LandTones | null) =>
-      tone(tones?.caption, () => app.tone_land(tones?.locations, tones?.days, tones?.colors)),
     /** Move the stroke of the selection to this subject, or give it back with null, until the selection changes. */
     outline: (subject: MapSubjectData | null) =>
       syncChangedData(app.outline(subject), { names: false }),
@@ -672,16 +637,12 @@ const loadSaveInner = async (
       timeSync(`Read ${name} table`, () => readTable[name](app)),
     getScope: (): Scope => readColumns(app.scope()),
     getCountryDetail: (countryRow: number): CountryDetail => app.country_detail(countryRow),
+    /** Null for a save that does not date its owners */
+    getLandTable: (countryRow: number): LandTable | null => app.land_table(countryRow) ?? null,
     getMarketGoodDetail: (marketRow: number, goodRow: number): MarketGoodDetail | null =>
       app.market_good_detail(marketRow, goodRow) ?? null,
     getPriceHistories: (marketRows: readonly number[]): PriceHistory[] =>
       app.price_histories(Uint32Array.from(marketRows)),
-
-    restoreCampaignView: async (carry: CarriedView) => {
-      const restored = restoreCampaignView(app, carry);
-      await syncAll(restored.change);
-      return restored;
-    },
 
     searchEntities: (query: string): SearchResult[] => {
       const wanted = fold(query);
@@ -699,7 +660,7 @@ const loadSaveInner = async (
 
 let mapEndpoint: MapEndpoint | null = null;
 let hoverDisplayCallback: ((data: DisplayData) => void) | null = null;
-let selectionCallback: SelectionListener | null = null;
+let replyCallback: ReplyListener | null = null;
 
 export async function initialize(port: MessagePort, level: wasm_eu5.LogLevel) {
   const map = wrap<MapEndpoint>(port);

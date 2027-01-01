@@ -8,10 +8,13 @@ const campaign = toPlaythroughId("campaign")!;
 const view: CampaignCarry = {
   game: "eu5",
   payload: {
-    mapMode: "political",
+    view: {
+      paint: { kind: "mode", mode: "political" },
+      date: undefined,
+      filter: [],
+      focus: undefined,
+    },
     viewport: null,
-    filter: [],
-    focusedLocation: null,
     insetOpen: false,
     mapNames: true,
   },

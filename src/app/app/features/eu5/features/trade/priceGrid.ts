@@ -31,7 +31,7 @@ export function priceGrid(
   const ratios = new Map<number, number>();
   const pair = (market: number, good: number) => market * trade.goods.length + good;
   trade.market.forEach((market, i) => {
-    const mean = world[trade.good[i]].paid;
+    const mean = trade.averagePaid[trade.good[i]];
     if (mean && (trade.supply[i] > 0 || trade.demand[i] > 0) && trade.price[i] > 0)
       ratios.set(pair(market, trade.good[i]), trade.price[i] / mean);
   });

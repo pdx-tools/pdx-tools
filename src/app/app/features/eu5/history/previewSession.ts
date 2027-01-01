@@ -19,6 +19,8 @@ export type ShownSnapshot = {
   snapshotId: string;
   date: Eu5DateComponents;
   world: WorldSummary;
+  /** What `gradient` is of: the page can have asked for another since */
+  mode: MapMode;
   gradient: GradientConfig | null;
 };
 
@@ -119,7 +121,7 @@ function present(engine: PreviewEngine, snapshotId: string, mode: MapMode) {
     if (state.kind === "live") return;
     const { world } = reply.observation;
     const date = descriptorDate(reply.observation);
-    set({ ...state, shown: { snapshotId, date, world, gradient: reply.gradient } });
+    set({ ...state, shown: { snapshotId, date, world, mode, gradient: reply.gradient } });
   })().catch((error) => {
     const state = get();
     if (isAbortError(error) || token !== paintToken) return;
@@ -233,8 +235,7 @@ async function openSnapshotSave(
       throw Error("Could not open this save. Try selecting it in the campaign list.");
   } else if (click) {
     // The save of the snapshot is open, so the click applies to it now.
-    const carry = captureEu5Carry(loaded);
-    await state.engine.trigger.restoreCampaignView({ ...carry, inspection: { click } });
+    await state.engine.trigger.restoreView(captureEu5Carry(loaded).view, click);
   }
   // A save that loads in place keeps the panel state of the previous save,
   // so the carry alone does not open the panel. The click is a pick, shown

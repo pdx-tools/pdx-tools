@@ -1,10 +1,12 @@
 //! The coloring rules of each map mode. The live save and a snapshot frame
 //! supply the values through [`LocationValues`].
+use super::price::GoodPrice;
 use super::terrain_fill::FillComponents;
 use crate::gradient::{self, GradientScale, MapLegend};
+use crate::land::LandHistory;
 use crate::map_projection::{Fraction, Metric};
 use crate::{MapMode, SelectionState, Terrain};
-use eu5save::hash::{FxHashMap, FxHashSet};
+use eu5save::Eu5Date;
 use eu5save::models::{LocationIdx, LocationIndexedVec, MarketId};
 use pdx_map::{GpuColor, GpuLocationIdx, GroupId, LocationArrays};
 
@@ -61,46 +63,31 @@ pub(crate) struct MapLayout<'a> {
     pub fill: &'a FillComponents,
 }
 
-pub(crate) struct PaintRequest<'a> {
-    pub mode: MapMode,
-    /// See [`SelectionState::map_scope`].
-    pub scope: Option<&'a SelectionState>,
-    /// The colors of the markets mode in place of the markets' own. Land in
-    /// any other market is painted as land that nobody owns.
-    pub market_tones: Option<&'a FxHashMap<MarketId, GpuColor>>,
-    /// The colors of the political mode on a day, in place of the owners'.
-    pub land_tones: Option<(&'a LandTones, u32)>,
+/// What the color of a location stands for
+pub(crate) enum ColorBy<'a> {
+    Mode(MapMode),
+    /// The land of a country up to a date, with the filled terrain of the political mode
+    Land(&'a LandHistory, Eu5Date),
+    /// The price of a good in the market of the location
+    Price(&'a GoodPrice),
 }
 
-/// The colors that land has from given days on, as [`crate::tables`] counts them.
-pub(crate) struct LandTones(FxHashMap<LocationIdx, Vec<(u32, GpuColor)>>);
+pub(crate) struct PaintRequest<'a> {
+    pub color_by: ColorBy<'a>,
+    /// See [`SelectionState::map_scope`].
+    pub scope: Option<&'a SelectionState>,
+}
 
-impl LandTones {
-    /// The tones of one location come oldest first.
-    pub fn new(tones: impl IntoIterator<Item = (LocationIdx, u32, GpuColor)>) -> Self {
-        let mut land: FxHashMap<_, Vec<_>> = FxHashMap::default();
-        for (idx, day, color) in tones {
-            land.entry(idx).or_default().push((day, color));
-        }
-        Self(land)
-    }
-
-    /// The land with a new tone after one of these days, up to the other
-    pub fn changed_between(&self, from: u32, to: u32) -> FxHashSet<LocationIdx> {
-        let days = from.min(to) + 1..=from.max(to);
-        let changes =
-            |(_, tones): &(_, &Vec<(u32, _)>)| tones.iter().any(|(day, _)| days.contains(day));
-        self.0.iter().filter(changes).map(|(&idx, _)| idx).collect()
-    }
-
-    /// Land without a tone on that day is painted as land that nobody owns.
-    pub fn color(&self, layout: &MapLayout, idx: LocationIdx, day: u32) -> GpuColor {
-        terrain_color(layout, idx).unwrap_or_else(|| {
-            let tones = self.0.get(&idx).map_or(&[][..], Vec::as_slice);
-            let tone = tones.iter().rev().find(|&&(from, _)| from <= day);
-            tone.map_or(GpuColor::UNOWNED, |&(_, color)| color)
-        })
-    }
+/// Land that the country has not had yet is painted as land that nobody owns.
+pub(crate) fn land_color(
+    history: &LandHistory,
+    date: Eu5Date,
+    layout: &MapLayout,
+    idx: LocationIdx,
+) -> GpuColor {
+    terrain_color(layout, idx)
+        .or_else(|| history.color(idx, date))
+        .unwrap_or(GpuColor::UNOWNED)
 }
 
 /// The colors of each location, by location index.
@@ -304,7 +291,7 @@ fn gradient_domains(
         })
 }
 
-/// Paint every location in `request.mode`.
+/// Paint every location.
 pub(crate) fn paint(
     values: &(impl LocationValues + ?Sized),
     layout: &MapLayout,
@@ -312,18 +299,18 @@ pub(crate) fn paint(
 ) -> PaintedMap {
     let count = values.location_count();
     let locations = (0..count).map(|idx| LocationIdx::new(idx as u32));
-    match request.mode {
-        MapMode::Political if let Some((tones, day)) = request.land_tones => {
+    match request.color_by {
+        ColorBy::Land(history, date) => {
             let owner_fill = values.owner_fill();
             PaintedMap {
                 primary: locations
-                    .map(|idx| tones.color(layout, owner_fill[idx].unwrap_or(idx), day))
+                    .map(|idx| land_color(history, date, layout, owner_fill[idx].unwrap_or(idx)))
                     .collect(),
                 secondary: None,
                 legend: MapLegend::Qualitative,
             }
         }
-        MapMode::Political => {
+        ColorBy::Mode(MapMode::Political) => {
             // Filled terrain shows stripes only when one controller holds all
             // the land around it. The key holds the owner too, so a location
             // has a control donor only when it has a fill donor.
@@ -360,7 +347,7 @@ pub(crate) fn paint(
                 legend: MapLegend::Qualitative,
             }
         }
-        MapMode::Religion => {
+        ColorBy::Mode(MapMode::Religion) => {
             let religion_fill = values.religion_fill();
             let mut primary = Vec::with_capacity(count);
             let mut secondary = Vec::with_capacity(count);
@@ -377,16 +364,17 @@ pub(crate) fn paint(
                 legend: MapLegend::Qualitative,
             }
         }
-        MapMode::Markets if let Some(tones) = request.market_tones => {
-            let tone_of = |idx| {
+        ColorBy::Price(price) => {
+            let price_color = |idx| {
                 values.owner(idx)?;
-                tones.get(&MarketId::new(values.market_id(idx)?)).copied()
+                let market = MarketId::new(values.market_id(idx)?);
+                Some(price.markets.get(&market)?.color)
             };
             PaintedMap {
                 primary: locations
                     .map(|idx| {
                         terrain_color(layout, idx)
-                            .or_else(|| tone_of(idx))
+                            .or_else(|| price_color(idx))
                             .unwrap_or(GpuColor::UNOWNED)
                     })
                     .collect(),
@@ -394,7 +382,7 @@ pub(crate) fn paint(
                 legend: MapLegend::Qualitative,
             }
         }
-        MapMode::Markets => {
+        ColorBy::Mode(MapMode::Markets) => {
             let primary = locations
                 .map(|idx| match values.market(idx) {
                     LocationMarket::None => terrain_color(layout, idx).unwrap_or(GpuColor::UNOWNED),
@@ -414,7 +402,7 @@ pub(crate) fn paint(
                 legend: MapLegend::Qualitative,
             }
         }
-        mode => {
+        ColorBy::Mode(mode) => {
             let gradient = gradient(mode).expect("a quantitative map mode");
             let scope = request.scope;
             // Some values are expensive, so the domain and the colors share

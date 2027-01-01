@@ -1,21 +1,37 @@
+use super::price::GoodPrice;
 use super::*;
+use crate::filter::FilterSubject;
+use crate::hover::workspace::LandEvent as LandEventSource;
+use crate::land::LandEvent;
 use crate::population::{location_natural_change, location_natural_rate};
 use crate::presentation::OwnedCountryName;
+use jomini::common::PdsDate;
 
 impl<'bump> Eu5Workspace<'bump> {
     pub(crate) fn hover_data(&self, location_idx: LocationIdx) -> HoverDisplayDataSource {
         let mode = self.get_map_mode();
         let location = self.gamestate().locations.index(location_idx).location();
 
-        // Each location has a past of its own, which the panel knows.
-        if self.land_tones.is_some() {
-            return match self.toned_source(location_idx) {
-                Some(source) => HoverDisplayDataSource::Location {
-                    location_id: source.value(),
-                    location: source,
-                    stat: HoverStatSource::None,
+        if let Some((source, change, holder)) = self.land_at(location_idx)
+            && let Some((date, holder_since)) = change.date.zip(holder.date)
+        {
+            let is_subject = self.shown_land().map(|land| land.country) != Some(holder.owner)
+                && !matches!(change.event, LandEvent::Lost { .. });
+            return HoverDisplayDataSource::PastLand {
+                location_id: source.value(),
+                location: source,
+                event: match change.event {
+                    LandEvent::AtStart => LandEventSource::AtStart,
+                    LandEvent::Gained { from } => LandEventSource::Gained {
+                        from: self.owner_name(from),
+                    },
+                    LandEvent::Lost { to } => LandEventSource::Lost {
+                        to: self.owner_name(to),
+                    },
                 },
-                None => HoverDisplayDataSource::Clear,
+                year: date.year(),
+                holder: is_subject.then(|| self.owner_name(holder.owner)).flatten(),
+                holder_year: holder_since.year(),
             };
         }
 
@@ -36,11 +52,8 @@ impl<'bump> Eu5Workspace<'bump> {
                 .unwrap_or(HoverDisplayDataSource::Clear);
         }
 
-        let should_show_location = self
-            .scope_subject()
-            .is_some_and(|scope| self.shows_as(location_idx, scope));
-
-        if should_show_location {
+        // On the map of a country's land, that has all to say of one location.
+        if self.shown_land().is_none() && self.points_at_location(location_idx) {
             HoverDisplayDataSource::Location {
                 location_id: location_idx.value(),
                 location: location_idx,
@@ -53,6 +66,15 @@ impl<'bump> Eu5Workspace<'bump> {
             self.country_hover(location_idx, location, mode)
                 .unwrap_or(HoverDisplayDataSource::Clear)
         }
+    }
+
+    /// Whether the pointer is on the location alone, and not on all of its country or its
+    /// market. A price is the same in a whole market, so there only a picked market opens up.
+    pub(super) fn points_at_location(&self, idx: LocationIdx) -> bool {
+        self.scope_subject().is_some_and(|scope| {
+            let is_open = self.shown_price().is_none() || matches!(scope, FilterSubject::Market(_));
+            is_open && self.shows_as(idx, scope)
+        })
     }
 
     fn location_stat(
@@ -72,8 +94,11 @@ impl<'bump> Eu5Workspace<'bump> {
             MapMode::Population => HoverStatSource::Population {
                 value: self.gamestate().location_population(location) as u32,
             },
-            MapMode::Markets => HoverStatSource::Markets {
-                access: location.market_access,
+            MapMode::Markets => match self.shown_price() {
+                Some(price) => price_stat(price, location.market),
+                None => HoverStatSource::Markets {
+                    access: location.market_access,
+                },
             },
             MapMode::RgoLevel => HoverStatSource::RgoLevel {
                 value: location.rgo_level,
@@ -147,11 +172,16 @@ impl<'bump> Eu5Workspace<'bump> {
         Some(HoverDisplayDataSource::Market {
             location_id: location_idx.value(),
             market: market_id,
-            market_value: self
-                .gamestate()
-                .market_manager
-                .get(market_id)?
-                .market_value(),
+            stat: match self.shown_price() {
+                Some(price) => price_stat(price, location.market),
+                None => HoverStatSource::MarketValue {
+                    value: self
+                        .gamestate()
+                        .market_manager
+                        .get(market_id)?
+                        .market_value(),
+                },
+            },
         })
     }
 
@@ -299,4 +329,12 @@ impl<'bump> Eu5Workspace<'bump> {
             }
         }
     }
+}
+
+/// A market without a deficit or a surplus has no price on the map.
+fn price_stat(price: &GoodPrice, market: Option<MarketId>) -> HoverStatSource {
+    let market = market.and_then(|market| price.markets.get(&market));
+    market.map_or(HoverStatSource::None, |market| HoverStatSource::Price {
+        value: market.price,
+    })
 }

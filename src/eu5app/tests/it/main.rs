@@ -9,11 +9,13 @@ use eu5app::game_data::Localization;
 use eu5app::hover::presentation::DisplayData as HoverDisplayData;
 use eu5app::map_names::{MapName, MapNames};
 use eu5app::tables::{NONE, ScopeKind, UNKNOWN};
+use eu5app::view::{Paint, View};
 use eu5app::{
-    Eu5SaveLoader, Eu5Workspace, FilterPart, FilterSubject, MapDirty, MapMode, SelectionOp,
+    Eu5SaveLoader, Eu5Workspace, FilterPart, FilterSubject, LastingCountry, MapDirty, MapMode,
+    SelectionOp, UiCountryId,
 };
 use eu5save::hash::FxHashSet;
-use eu5save::models::{CountryId, LocationIdx, MarketId};
+use eu5save::models::{CountryId, LocationIdx, MarketId, RealCountryId};
 use eu5save::{Eu5Date, Eu5File};
 use jomini::common::PdsDate;
 
@@ -123,8 +125,8 @@ fn workspace_scenarios() {
         run_workspace_scenario(save_name, "timeline round trip", ws, |ws| {
             timeline_round_trip_restores_the_live_map(ws, save_name)
         });
-        run_workspace_scenario(save_name, "incremental timeline", ws, |ws| {
-            incremental_timeline_steps_match_a_full_repaint(ws, save_name)
+        run_workspace_scenario(save_name, "steps and views", ws, |ws| {
+            a_step_is_what_its_view_paints(ws, save_name)
         });
         run_workspace_scenario(save_name, "selection follows the timeline", ws, |ws| {
             country_selection_follows_the_timeline(ws, &localization, save_name)
@@ -162,6 +164,12 @@ fn workspace_scenarios() {
         if save_name == "Poland_1455-01-01.eu5" {
             run_workspace_scenario(save_name, "records of Poland", ws, |ws| {
                 values::poland_1455_has_its_records(ws, &localization)
+            });
+            run_workspace_scenario(save_name, "land of Clanricarde", ws, |ws| {
+                values::clanricarde_lost_its_land_and_got_it_back(ws, &localization)
+            });
+            run_workspace_scenario(save_name, "price of cloth", ws, |ws| {
+                values::cloth_is_cheap_in_mubemde(ws, &localization)
             });
             run_workspace_scenario(
                 save_name,
@@ -439,98 +447,136 @@ fn timeline_round_trip_restores_the_live_map(ws: &mut Eu5Workspace, save_name: &
     assert_eq!(ws.get_map_mode(), MapMode::Population);
 }
 
-/// Compare incremental timeline updates with a full map update at the same date.
-/// Each step updates locations with changed owners and the adjacent surrounded terrain.
+/// The step that the map took is what its view paints afresh on another map of the save,
+/// on dates to and fro, in the political mode, for the land of a country and for a price.
 /// The app uploads only the buffers that a step reports, so a step that settles or
 /// abandons land must report the flags. The rest must not, because playback would then
 /// upload them on every step.
-fn incremental_timeline_steps_match_a_full_repaint(ws: &mut Eu5Workspace, save_name: &str) {
+fn a_step_is_what_its_view_paints(ws: &mut Eu5Workspace, save_name: &str) {
     let summary = ws.timeline_summary();
     if !summary.available {
         return;
     }
+    let arena = bumpalo::Bump::new();
+    let mut other = utils::build_workspace(&arena, save_name).workspace;
+    let mut matches = |ws: &Eu5Workspace, step: &str| {
+        // Another paint first, so that the other map does not take the same step.
+        other.set_map_mode(MapMode::Religion);
+        other.restore(&ws.view());
+        assert_eq!(other.view(), ws.view(), "{save_name}: {step}");
+        let (stepped, painted) = (ws.location_arrays(), other.location_arrays());
+        assert!(
+            stepped.as_data() == painted.as_data(),
+            "{save_name}: {step}"
+        );
+    };
 
-    ws.set_map_mode(MapMode::Political);
-    ws.set_timeline_date(summary.start);
-    assert!(!ws.is_timeline_live());
+    // The country with the most land has gained some, and the filter is of its land.
+    let owner = |ws: &Eu5Workspace, idx| ws.owner_at_timeline_date(idx).real_id();
+    let mut held: BTreeMap<_, Vec<LocationIdx>> = BTreeMap::new();
+    for idx in ws.gamestate().locations.iter().map(|entry| entry.idx()) {
+        if let Some(owner) = owner(ws, idx) {
+            held.entry(owner).or_default().push(idx);
+        }
+    }
+    let (&country, own) = held.iter().max_by_key(|(_, land)| land.len()).unwrap();
+    let land = land_of(ws, country);
 
-    // Move forward through the dates with changes, then move back through them.
     let past_dates: Vec<_> = summary
         .change_dates
         .iter()
         .copied()
         .filter(|&date| date < summary.end)
         .collect();
-    let mut flags = ws.location_arrays().buffers().state_flags().to_vec();
-    for &date in past_dates.iter().chain(past_dates.iter().rev()).skip(1) {
-        let change = ws.set_timeline_date(date);
-        assert!(
-            !ws.is_timeline_live(),
-            "{save_name}: {date:?} is a past date"
-        );
-        let stepped = ws.location_arrays().buffers().state_flags();
-        assert_eq!(
-            change.dirty.contains(MapDirty::FLAGS),
-            stepped != flags,
-            "{save_name}: the step to {date:?} reports whether it changed flags"
-        );
-        flags.copy_from_slice(stepped);
-    }
-    let incremental = utils::hash_location_arrays(ws.location_arrays());
-
-    ws.set_map_mode(MapMode::Political);
-    let full = utils::hash_location_arrays(ws.location_arrays());
-    assert_eq!(
-        incremental, full,
-        "{save_name}: incremental steps drift from a full repaint"
-    );
-
-    // Every second location has a new tone the day after an owner changed.
-    let (Some(&changed), Some(&last)) = (past_dates.get(past_dates.len() / 2), past_dates.last())
-    else {
-        return;
-    };
-    let year_1 = Eu5Date::from_ymd_opt(1, 1, 1).expect("a date");
-    let day = |date: Eu5Date| (year_1.days_until(&date) + 365) as u32;
-    let next = changed.add_days(1);
-    let mut tones = Vec::new();
-    for idx in ws.gamestate().locations.iter().map(|x| x.idx()) {
-        tones.push((idx, day(summary.start), 0xff00_00ff));
-        if idx.value() % 2 == 0 {
-            tones.push((idx, day(next), 0xff00_ff00));
-        }
-    }
-    ws.set_timeline_date(changed);
-    let owners = painted_colors(ws);
-    ws.tone_land(Some(tones.clone()));
-    let locations = ws.gamestate().locations.iter().map(|x| x.idx());
-    let owned: Vec<_> = locations
-        .filter(|&idx| ws.owner_at_timeline_date(idx).real_id().is_some())
-        .collect();
-    let (first_tone, second_tone) = ([0, 0, 0xff], [0, 0xff, 0]);
-    for date in [changed, next, last, changed] {
-        ws.set_timeline_date(date);
-        let stepped = painted_colors(ws);
-        for idx in &owned {
-            let has_second = idx.value() % 2 == 0 && date >= next;
-            let tone = if has_second { second_tone } else { first_tone };
+    let every = (past_dates.len() / 6).max(1);
+    for paint in [
+        Paint::Mode {
+            mode: MapMode::Political,
+        },
+        land,
+    ] {
+        ws.set_timeline_date(summary.start);
+        ws.paint(&paint);
+        let mut flags = ws.location_arrays().buffers().state_flags().to_vec();
+        let steps = past_dates.iter().chain(past_dates.iter().rev()).skip(1);
+        for (i, &date) in steps.enumerate() {
+            let change = ws.set_timeline_date(date);
+            let stepped = ws.location_arrays().buffers().state_flags();
             assert_eq!(
-                stepped.get(idx),
-                Some(&tone),
-                "{save_name}: {idx:?} on {date:?}"
+                change.dirty.contains(MapDirty::FLAGS),
+                stepped != flags,
+                "{save_name}: the step to {date:?} reports whether it changed flags"
             );
+            flags.copy_from_slice(stepped);
+            if i % every == 0 {
+                matches(ws, &format!("{paint:?} on {date:?}"));
+            }
         }
-        ws.tone_land(Some(tones.clone()));
-        assert!(
-            stepped == painted_colors(ws),
-            "{save_name}: tones on {date:?}"
-        );
+
+        ws.set_timeline_date(summary.end);
+        matches(ws, "on the date of the save");
+        ws.change_filter(SelectionOp::Replace, vec![FilterSubject::Country(country)]);
+        ws.change_filter(SelectionOp::Remove, vec![FilterSubject::Location(own[0])]);
+        ws.set_focused_location(own[1]);
+        matches(ws, "with a filter");
+        ws.set_timeline_date(summary.start);
+        matches(ws, "on the first date with a filter");
+        assert_eq!(ws.view().paint, paint, "{save_name}: the paint stays");
+        ws.clear_selection();
     }
-    ws.tone_land(None);
-    assert!(
-        owners == painted_colors(ws),
-        "{save_name}: the colors of the owners come back"
-    );
+
+    // A price has no past: it takes the map to the date of the save, and a past date ends it.
+    let cloth = Paint::Price {
+        good: "cloth".into(),
+    };
+    ws.paint(&cloth);
+    assert!(ws.is_timeline_live(), "{save_name}");
+    ws.change_filter(SelectionOp::Replace, vec![FilterSubject::Country(country)]);
+    ws.set_focused_location(own[1]);
+    matches(ws, "the price of cloth with a filter");
+    assert_eq!(ws.view().paint, cloth, "{save_name}");
+    ws.set_timeline_date(summary.start);
+    matches(ws, "on the first date after the price of cloth");
+    assert_eq!(ws.get_map_mode(), MapMode::Political, "{save_name}");
+
+    // What the save cannot show has one answer, whatever the map showed before.
+    let mode = |mode| Paint::Mode { mode };
+    let nobody = Paint::Land {
+        country: LastingCountry {
+            id: UiCountryId(u32::MAX - 1),
+            tag: "ZZZ".into(),
+        },
+    };
+    let unknown = Paint::Price { good: "".into() };
+    let past = Some(summary.start);
+    for (asked, shown, date) in [
+        (cloth.clone(), cloth, None),
+        (nobody, mode(MapMode::Political), past),
+        (unknown, mode(MapMode::Markets), None),
+    ] {
+        let view = |paint, date: Option<Eu5Date>| View {
+            paint,
+            date: date.map(Into::into),
+            ..ws.view()
+        };
+        let (asked, shown) = (view(asked, past), view(shown, date));
+        for _ in 0..2 {
+            other.restore(&asked);
+            assert_eq!(other.view(), shown, "{save_name}: {asked:?}");
+        }
+    }
+}
+
+fn land_of(ws: &Eu5Workspace, country: RealCountryId) -> Paint {
+    let id = country.country_id();
+    let countries = &ws.gamestate().countries;
+    let tag = countries.index(countries.get(id).unwrap()).tag();
+    Paint::Land {
+        country: LastingCountry {
+            id: UiCountryId::from(id),
+            tag: tag.to_str().to_string(),
+        },
+    }
 }
 
 /// A filter is what was asked for, in each kind of part, and the next save gets the same.
@@ -556,9 +602,9 @@ fn a_filter_keeps_what_was_asked_for(
             &land,
             "{save_name}: {parts:?}"
         );
-        let lasting = ws.lasting_filter();
+        let view = ws.view();
         ws.clear_selection();
-        ws.restore_filter(lasting);
+        ws.carry_in(&view);
         assert_eq!(
             ws.selection_state().filter().parts(),
             parts,
@@ -625,14 +671,17 @@ fn a_filter_keeps_what_was_asked_for(
         let parts = [Include(country), Exclude(Location(location))];
         ws.change_filter(SelectionOp::Replace, vec![country]);
         ws.change_filter(SelectionOp::Remove, vec![Location(location)]);
-        let lasting = ws.lasting_filter();
+        let view = ws.view();
         ws.set_focused_location(location);
         ws.set_timeline_date(summary.start);
         assert_eq!(ws.selection_state().focused_location(), Some(location));
         assert!(!ws.selection_state().contains(location));
         assert_eq!(ws.selection_state().filter().parts(), &parts[..1]);
         // The next save can open on a date when the exclusion does nothing.
-        ws.restore_filter(lasting);
+        ws.carry_in(&View {
+            date: Some(summary.start.into()),
+            ..view
+        });
         assert_eq!(ws.selection_state().filter().parts(), parts);
         ws.set_timeline_date(summary.end);
     }

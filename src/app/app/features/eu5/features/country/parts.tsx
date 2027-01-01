@@ -1,17 +1,16 @@
 import { Fragment, useMemo } from "react";
 import type { ReactNode } from "react";
-import { dayNumber, DAYS_PER_YEAR } from "@/lib/gameDate";
-import type { CountryDetail } from "@/wasm/wasm_eu5";
+import type { CountryDetail, LandTable } from "@/wasm/wasm_eu5";
 import { DataTable } from "@/components/panel/DataTable";
 import { NameLink, Swatch } from "@/components/panel/names";
 import { useOpen } from "../../panel";
 import type { Column } from "@/components/panel/DataTable";
 import { landOf, NONE, POP_TYPES, popGroups, useTables, worldScope } from "../../tables";
 import type { CountryLand, PopGroup, Tables } from "../../tables";
-import { useEu5GroupSave, useEu5SaveDate, useEu5Timeline } from "../../store";
+import { useEu5GroupSave } from "../../store";
 import { useEu5Trigger } from "../../useEu5Trigger";
-import { landHistory, lastMoves } from "./figures";
-import type { BuildingKind, LandHistory, Move } from "./figures";
+import { lastMoves } from "./figures";
+import type { BuildingKind, Move } from "./figures";
 
 /** What every tab of a country reads */
 export type World = Pick<Tables, "countries" | "locations" | "trade"> & {
@@ -38,24 +37,20 @@ export function useCountryDetail(row: number): CountryDetail | undefined {
 }
 
 /** Land that came and went since the start of the save's record, or else with the last change of each location */
-export type LandMoves = { history: LandHistory } | { history: null; gained: Move[]; lost: Move[] };
+export type LandMoves = { table: LandTable } | { table: null; gained: Move[]; lost: Move[] };
 
-/** Land that came within so many years is recent. */
-export const RECENT_YEARS = 10;
-
-/** Undefined until the owners are read */
+/** Undefined until it is read */
 export function useLandMoves({ countries, locations }: World, row: number): LandMoves | undefined {
-  const ownership = useTables("ownership")?.ownership;
-  const start = dayNumber(useEu5Timeline().start);
-  const recent = Math.max(start, dayNumber(useEu5SaveDate()) - RECENT_YEARS * DAYS_PER_YEAR);
+  const {
+    data: table,
+    error,
+    loading,
+  } = useEu5Trigger((engine) => engine.queries.getLandTable(row), [row]);
+  if (error) throw error;
   return useMemo(() => {
-    if (!ownership) return undefined;
-    if (ownership.day.length === 0) {
-      return { history: null, ...lastMoves({ countries, locations }, row) };
-    }
-    const isSubject = (other: number) => countries.overlord[other] === row;
-    return { history: landHistory(ownership, row, start, isSubject, recent) };
-  }, [ownership, countries, locations, row, start, recent]);
+    if (loading) return undefined;
+    return table ? { table } : { table: null, ...lastMoves({ countries, locations }, row) };
+  }, [loading, table, countries, locations, row]);
 }
 
 /** The scope line: what there is of these, with dots between them */

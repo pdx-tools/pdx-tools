@@ -1,9 +1,9 @@
-use super::map_painter::{self, LocationMarket, LocationValues, MapLayout, PaintRequest};
+use super::map_painter::{self, ColorBy, LocationMarket, LocationValues, MapLayout, PaintRequest};
 use super::*;
 use crate::Srgb;
 use crate::gradient;
 use crate::map_projection::{Fraction, Metric};
-use eu5save::Eu5Date;
+use crate::view::Paint;
 use eu5save::models::Color;
 use std::cell::RefCell;
 
@@ -219,7 +219,7 @@ impl<'bump> Eu5Workspace<'bump> {
         &self,
         idx: eu5save::models::LocationIdx,
     ) -> Option<eu5save::models::LocationIdx> {
-        map_painter::fill_donor(&self.live_values(), self.current_map_mode, idx)
+        map_painter::fill_donor(&self.live_values(), self.get_map_mode(), idx)
     }
 
     /// The location whose color `idx` shows in the current map mode: its
@@ -356,7 +356,7 @@ impl<'bump> Eu5Workspace<'bump> {
             set_unowned_flag(gpu_location.flags_mut(), unowned);
         }
 
-        self.paint_live(MapMode::Political);
+        self.paint_live();
     }
 
     pub fn location_arrays(&self) -> &pdx_map::LocationArrays {
@@ -376,9 +376,9 @@ impl<'bump> Eu5Workspace<'bump> {
         self.narrowed = None;
         self.outlined = None;
         if self.scope_generation() != self.painted_scope
-            && self.current_map_mode.filter_scopes_domain()
+            && self.get_map_mode().filter_scopes_domain()
         {
-            self.set_map_mode(self.current_map_mode)
+            self.repaint()
         } else {
             self.reflag()
         }
@@ -407,46 +407,7 @@ impl<'bump> Eu5Workspace<'bump> {
         self.reflag()
     }
 
-    /// Paint the land of the markets in these packed colors, or with `None`, in
-    /// their own. Another map mode ends this.
-    pub fn tone_markets(&mut self, tones: Option<Vec<(MarketId, u32)>>) -> MapChange {
-        if self.current_map_mode != MapMode::Markets {
-            return self.no_map_change();
-        }
-        self.market_tones = tones.map(|tones| {
-            let packed = |(market, color)| (market, GpuColor::from_packed(color));
-            tones.into_iter().map(packed).collect()
-        });
-        MapChange {
-            dirty: MapDirty::COLORS,
-            legend: self.paint_live(MapMode::Markets),
-        }
-    }
-
-    /// Paint land in the political mode in these packed colors, each from its day
-    /// on, and all other land as unowned. With `None`, paint the owners again.
-    /// Another map mode ends this.
-    pub fn tone_land(&mut self, tones: Option<Vec<(LocationIdx, u32, u32)>>) -> MapChange {
-        if self.current_map_mode != MapMode::Political {
-            return self.no_map_change();
-        }
-        self.clear_highlights();
-        self.land_tones = tones.map(|tones| {
-            let packed = |(idx, day, color)| (idx, day, GpuColor::from_packed(color));
-            map_painter::LandTones::new(tones.into_iter().map(packed))
-        });
-        self.apply_interaction_flags();
-        MapChange {
-            dirty: MapDirty::COLORS | MapDirty::FLAGS,
-            legend: self.paint_live(MapMode::Political),
-        }
-    }
-
-    pub fn has_land_tones(&self) -> bool {
-        self.land_tones.is_some()
-    }
-
-    /// Move the stroke of the pointer, while land has tones.
+    /// Move the stroke of the pointer on a map of a country's land.
     pub(super) fn stroke(&mut self, land: impl IntoIterator<Item = LocationIdx>) {
         let land = land.into_iter().collect();
         let before = std::mem::replace(&mut self.stroked, land);
@@ -506,30 +467,33 @@ impl<'bump> Eu5Workspace<'bump> {
 
     /// The generation of the selection, if it scopes the map.
     fn scope_generation(&self) -> Option<u64> {
-        self.selection_state
-            .map_scope()
-            .map(SelectionState::selection_generation)
+        self.map_scope().map(SelectionState::selection_generation)
+    }
+
+    /// The selection, if the map shows that it is of its land alone (see
+    /// [`SelectionState::map_scope`]). The map of a country's land reaches past it: to
+    /// all that the country had.
+    pub fn map_scope(&self) -> Option<&SelectionState> {
+        let scope = self.selection_state.map_scope();
+        scope.filter(|_| self.shown_land().is_none())
     }
 
     /// Switch the map mode. A mode without a history pulls the timeline back
     /// to the save date, so the map never shows current data under a past date.
     pub fn set_map_mode(&mut self, mode: MapMode) -> MapChange {
-        if !self.is_timeline_live() && !Self::is_historical_map_mode(mode) {
-            self.step_timeline_to(self.save_date());
-        }
-        self.apply_map_mode(mode)
+        self.paint(&Paint::Mode { mode })
     }
 
-    pub(super) fn apply_map_mode(&mut self, mode: MapMode) -> MapChange {
-        if self.current_map_mode != mode {
-            self.market_tones = None;
-            self.land_tones = None;
-            self.stroked.clear();
-        }
-        self.current_map_mode = mode;
+    pub(super) fn set_shown(&mut self, map: PreparedMap) -> MapChange {
+        // The pointer lights up land on one map and strokes it on another.
+        self.clear_highlights();
+        self.shown = map;
+        self.repaint()
+    }
 
-        let gradient = self.paint_live(mode);
-
+    /// Paint all of the map again.
+    pub(super) fn repaint(&mut self) -> MapChange {
+        let gradient = self.paint_live();
         self.current_map_legend = gradient;
         self.painted_scope = self.scope_generation();
         self.apply_interaction_flags();
@@ -551,13 +515,16 @@ impl<'bump> Eu5Workspace<'bump> {
         let primaries: Vec<GpuColor> = {
             let values = self.live_values();
             let layout = self.map_layout();
+            let color_by = self.color_by();
             locations
                 .iter()
                 .map(|&idx| {
                     let source = self.political_fill_source(idx);
-                    match self.dated_land_tones() {
-                        Some((tones, day)) => tones.color(&layout, source, day),
-                        None => map_painter::political_color(&values, &layout, source),
+                    match color_by {
+                        ColorBy::Land(history, date) => {
+                            map_painter::land_color(history, date, &layout, source)
+                        }
+                        _ => map_painter::political_color(&values, &layout, source),
                     }
                 })
                 .collect()
@@ -620,7 +587,7 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// How a location shows the selection (see [`SelectionState::map_scope`]). A
+    /// How a location shows the selection (see [`Self::map_scope`]). A
     /// focused location takes a stroke of its own.
     fn selection_look(&self, idx: eu5save::models::LocationIdx) -> LocationFlags {
         let selection = &self.selection_state;
@@ -629,8 +596,7 @@ impl<'bump> Eu5Workspace<'bump> {
             LocationFlags::PICKED.union(LocationFlags::FOCUSED)
         } else if selected {
             LocationFlags::PICKED
-        } else if selection.map_scope().is_some() && self.land_tones.is_none() {
-            // The tones reach past the selection: to all that a country had.
+        } else if self.map_scope().is_some() {
             LocationFlags::DIMMED
         } else {
             LocationFlags::empty()
@@ -669,42 +635,27 @@ impl<'bump> Eu5Workspace<'bump> {
         }
     }
 
-    /// Paint `mode` from the loaded save and return its legend.
-    fn paint_live(&mut self, mode: MapMode) -> gradient::MapLegend {
+    /// Paint the map from the loaded save and return its legend.
+    fn paint_live(&mut self) -> gradient::MapLegend {
         let request = PaintRequest {
-            mode,
-            scope: self.selection_state.map_scope(),
-            market_tones: self.market_tones.as_ref(),
-            land_tones: self.dated_land_tones(),
+            color_by: self.color_by(),
+            scope: self.map_scope(),
         };
         let painted = map_painter::paint(&self.live_values(), &self.map_layout(), &request);
         painted.write(&self.gpu_indices, &mut self.location_arrays);
         painted.legend
     }
 
-    /// The land whose tone the timeline changed since `from`, and the terrain that it
-    /// fills. The tones can have days on which the timeline has no new owner.
-    pub(super) fn retoned_since(&self, from: Eu5Date) -> Vec<LocationIdx> {
-        let Some((tones, day)) = self.dated_land_tones() else {
-            return Vec::new();
-        };
-        let changed = tones.changed_between(tables::day(from), day);
-        if changed.is_empty() {
-            return Vec::new();
+    fn color_by(&self) -> ColorBy<'_> {
+        match &self.shown {
+            PreparedMap::Mode(mode) => ColorBy::Mode(*mode),
+            PreparedMap::Land { history, .. } => ColorBy::Land(history, self.timeline_date()),
+            PreparedMap::Price(price) => ColorBy::Price(price),
         }
-        (0..self.fill_donors.len())
-            .map(|idx| LocationIdx::new(idx as u32))
-            .filter(|&idx| changed.contains(&self.political_fill_source(idx)))
-            .collect()
-    }
-
-    fn dated_land_tones(&self) -> Option<(&map_painter::LandTones, u32)> {
-        let tones = self.land_tones.as_ref()?;
-        Some((tones, tables::day(self.timeline_date())))
     }
 
     pub fn get_map_mode(&self) -> MapMode {
-        self.current_map_mode
+        self.shown.mode()
     }
 }
 

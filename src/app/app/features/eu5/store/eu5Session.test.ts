@@ -46,11 +46,11 @@ const save = (saveId: string): Eu5SaveInput => ({
 const game = { show: vi.fn(async () => {}), release: vi.fn(), fitWorldRect: vi.fn() };
 const selectPlayers = vi.fn(async () => {});
 const setMapNamesVisible = vi.fn();
-const restoreCampaignView = vi.fn(async (_carry: Eu5Carry) => {});
+const carryIn = vi.fn(async () => {});
 
 const opened = (players: string[]) => ({
   engine: {
-    trigger: { restoreCampaignView, setMapNamesVisible },
+    trigger: { carryIn, setMapNamesVisible },
     commands: { selectPlayers },
     destroy: () => {},
     getState: () => ({ ownerBordersEnabled: false, mapNamesVisible: false }),
@@ -79,10 +79,13 @@ async function openSession() {
 /** Step to another save of the campaign, as the page does. */
 async function stepWith(carry: Partial<Eu5Carry>) {
   const payload: Eu5Carry = {
-    mapMode: "markets",
+    view: {
+      paint: { kind: "mode", mode: "markets" },
+      date: undefined,
+      filter: [],
+      focus: undefined,
+    },
     viewport: null,
-    filter: [],
-    focusedLocation: null,
     insetOpen: false,
     mapNames: true,
     ...carry,
@@ -91,7 +94,7 @@ async function stepWith(carry: Partial<Eu5Carry>) {
   transition.preserveView(toPlaythroughId("campaign")!, { game: "eu5", payload });
   await session.step(save("next"));
   transition.complete();
-  expect(restoreCampaignView).toHaveBeenCalledExactlyOnceWith(payload);
+  expect(carryIn).toHaveBeenCalledExactlyOnceWith(payload.view, payload.inspection?.click);
   expect(setMapNamesVisible).toHaveBeenCalledExactlyOnceWith(payload.mapNames);
   return shown();
 }
@@ -130,7 +133,7 @@ it("carries the view to a new map, then moves its camera", async () => {
   // A new map shows the borders, whatever the map before it did.
   expect(mocks.open).toHaveBeenLastCalledWith(game, { mapNamesVisible: false });
   expect(game.fitWorldRect).toHaveBeenCalledExactlyOnceWith(viewport);
-  expect(restoreCampaignView).toHaveBeenCalledBefore(game.fitWorldRect);
+  expect(carryIn).toHaveBeenCalledBefore(game.fitWorldRect);
 });
 
 it("opens a group's save on the players, and a step keeps the carried view", async () => {

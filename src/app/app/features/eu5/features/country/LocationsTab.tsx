@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { MapMode } from "@/wasm/wasm_eu5";
+import type { LandTable, MapMode } from "@/wasm/wasm_eu5";
 import { DataTable } from "@/components/panel/DataTable";
 import { Columns, Waiting } from "@/components/panel/Panel";
 import { useNarrowed, useSet } from "@/components/panel/set";
@@ -10,10 +10,12 @@ import { lost } from "../land/measures";
 import { RgoScatter } from "../trade/RgoScatter";
 import type { CountryTab } from "./CountryPanel";
 import { mainReligions, ownLevels, placesOf, provincesOf } from "./figures";
-import type { LandHistory, Place } from "./figures";
+import type { Place } from "./figures";
 import { ControlScatter, fewLevels, LAYOUTS, placeColumns, provinceColumns } from "./land";
-import { RECENT_YEARS } from "./parts";
 import type { LandMoves, World } from "./parts";
+
+/** Land that came within so many years is recent, as `LandTable.recent` counts them. */
+const RECENT_YEARS = 10;
 
 /** The tables that the columns of a map need */
 const NEEDS: Partial<Record<MapMode, TableName[]>> = {
@@ -33,7 +35,7 @@ export function LocationsTab({ world, row, moves }: CountryTab & { moves: LandMo
       row={row}
       mode={mode}
       tables={tables}
-      recent={moves.history?.recent ?? null}
+      recent={moves.table?.recent}
     />
   ) : (
     <Waiting title="Locations" />
@@ -49,7 +51,7 @@ function Locations({
 }: CountryTab & {
   mode: MapMode;
   tables: Partial<Tables>;
-  recent: LandHistory["recent"];
+  recent: LandTable["recent"];
 }) {
   const { locations, trade } = world;
   const places = useMemo(
@@ -94,12 +96,13 @@ function ControlChart({
   recent,
 }: {
   places: readonly Place[];
-  recent: LandHistory["recent"];
+  recent: LandTable["recent"];
 }) {
   const keys = useMemo(() => {
     // A place without a ring would pass for one that was held longer.
     if (!recent) return [];
-    const has = ({ row }: Place) => recent.has(row);
+    const rows = new Set(recent);
+    const has = ({ row }: Place) => rows.has(row);
     return [{ label: `Owned under ${RECENT_YEARS} years`, has, mark: "ring" as const }];
   }, [recent]);
   // Those furthest along the curves, on every map: the places with the most tax stand in the crowd.

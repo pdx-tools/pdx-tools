@@ -12,6 +12,9 @@ import {
 } from "./Menu";
 import { usePlateKey } from "./plateKey";
 
+/** Takes the focus from a control of the map's key that goes away with what the map painted. */
+export const MODE_BUTTON = "map-mode";
+
 /** The lens button: what the plate paints. A menu of radios, so it opens on the current mode; `M` opens it. */
 export function ModeMenu<Mode extends string>({
   value,
@@ -46,6 +49,7 @@ export function ModeMenu<Mode extends string>({
       <MenuTrigger asChild>
         <button
           ref={trigger}
+          id={MODE_BUTTON}
           type="button"
           disabled={disabled}
           aria-label={`Map mode: ${label}`}

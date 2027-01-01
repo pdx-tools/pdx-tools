@@ -234,6 +234,9 @@ pub struct TradeTable {
     pub goods: Vec<GoodRef>,
     /// The price in ducats that the game files give each good, by good.
     pub base_price: Vec<f64>,
+    /// What the world's buyers paid for a unit last month on average, in ducats, by
+    /// good. 0 where nobody bought it.
+    pub average_paid: Vec<f64>,
     /// The market rows of every table.
     pub markets: Vec<MarketRef>,
     /// The save's id of each market's center, by market. It is the same in every
@@ -243,12 +246,15 @@ pub struct TradeTable {
     pub center: Vec<u32>,
 
     /// Market row. This column and the next name the cell that the columns
-    /// down to `asked` are of.
+    /// down to `surplus` are of.
     pub market: Vec<u32>,
     /// Good row.
     pub good: Vec<u32>,
     /// Ducats a unit. 0 where the save has no price.
     pub price: Vec<f32>,
+    /// The color of the price on the map of the good's prices, as 0xRRGGBB. 0 where the
+    /// good has no average.
+    pub price_color: Vec<u32>,
     pub supply: Vec<f32>,
     /// 0 for the few cells that the save has below it.
     pub demand: Vec<f32>,
@@ -271,6 +277,10 @@ pub struct TradeTable {
     pub short: Vec<f32>,
     /// Units asked for by the same.
     pub asked: Vec<f32>,
+    /// `asked` beyond `made`, and the other way around: before trade, so a market that
+    /// sold its surplus can still be short.
+    pub deficit: Vec<f32>,
+    pub surplus: Vec<f32>,
     /// The save has production by source. Patches from 1.3 do.
     pub sources_recorded: bool,
 
@@ -360,6 +370,51 @@ pub struct OwnershipTable {
     /// new id, or got one in a civil war, has the row that it has today. [`NONE`]
     /// is land without an owner.
     pub owner: Vec<u32>,
+}
+
+/// How the land of a country came and went, as [`OwnershipTable`] has it. Land of a
+/// present subject that the country once had is still the country's: the save has no
+/// subjects of the past. Whoever had land for a day at most never did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandTable {
+    /// [`Paint::Land`](crate::view::Paint::Land) can show this country: it had land,
+    /// and every change has a day.
+    pub can_show: bool,
+    /// Every day on which land changed hands, oldest first, then the day [`NONE`]
+    pub days: Vec<LandDay>,
+    /// How many locations the country had itself, each year from the start of the record
+    /// and on the last day. `None` where a location came or went at an unknown time.
+    pub counts: Option<Vec<LandCount>>,
+    /// The locations that it has today and did not have [`RECENT_YEARS`] ago, by row.
+    /// `None` where the save leaves a day out.
+    pub recent: Option<Vec<u32>>,
+}
+
+/// `country/LocationsTab.tsx` has the same number for its words.
+pub const RECENT_YEARS: i32 = 10;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandDay {
+    pub day: u32,
+    /// Location rows
+    pub locations: Vec<u32>,
+    pub gained: u32,
+    pub lost: u32,
+    /// How many locations changed hands with each other country, the most first: by
+    /// country row, which can be as in [`OwnershipTable::owner`]
+    pub others: Vec<(u32, u32)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct LandCount {
+    pub day: u32,
+    pub locations: u32,
 }
 
 /// What the selection covers.

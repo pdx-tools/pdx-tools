@@ -299,7 +299,7 @@ export function tradeModel(tables: TradeTables, scope: Scope): TradeModel {
     addsUp: !isPart || inScope.length < 2,
     visited: byCountry(scope) || scope.kind === "world" ? markets : inScope,
     world: goodsOf(tables.trade, markets),
-    average: averagePrices(tables.trade, tables.trade.made),
+    average: averagePrices(tables.trade),
   };
 }
 
@@ -409,6 +409,8 @@ export interface Trader {
   /** What is made here beyond what is asked for, before trade. A market that sold it can still be short. */
   surplus: number;
   price: number;
+  /** That of the price on the map of the good's prices */
+  color: string;
 }
 
 /** Fewer units than this read as none. */
@@ -416,29 +418,21 @@ const TRACE = 0.05;
 
 /** The markets with a price for a good that do not make just what they ask for */
 export function tradersOf(
-  {
-    market,
-    good: goods,
-    made,
-    asked,
-    short,
-    price,
-  }: Pick<Tables["trade"], "market" | "good" | "made" | "asked" | "short" | "price">,
+  { market, good: goods, made, asked, short, deficit, surplus, price, priceColor }: Tables["trade"],
   good: number,
 ): Trader[] {
-  const units = (value: number) => (value < TRACE ? 0 : value);
   return [...goods.keys()]
-    .filter((i) => goods[i] === good && price[i] > 0)
+    .filter((i) => goods[i] === good && price[i] > 0 && (deficit[i] > 0 || surplus[i] > 0))
     .map((i) => ({
       row: market[i],
       made: made[i],
       asked: asked[i],
-      short: units(short[i]),
-      deficit: units(asked[i] - made[i]),
-      surplus: units(made[i] - asked[i]),
+      short: short[i] < TRACE ? 0 : short[i],
+      deficit: deficit[i],
+      surplus: surplus[i],
       price: price[i],
-    }))
-    .filter(({ deficit, surplus }) => deficit > 0 || surplus > 0);
+      color: `#${priceColor[i].toString(16).padStart(6, "0")}`,
+    }));
 }
 
 /** What the save's kinds of supply and demand are called */

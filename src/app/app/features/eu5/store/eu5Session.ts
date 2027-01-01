@@ -76,7 +76,7 @@ async function openView({ engine, players }: OpenedSave, carry: Eu5Carry | null)
   if (carry !== null) {
     try {
       engine.trigger.setMapNamesVisible(carry.mapNames);
-      await engine.trigger.restoreCampaignView(carry);
+      await engine.trigger.carryIn(carry.view, carry.inspection?.click);
     } catch (error) {
       captureException(error, { tags: { msg: "campaign-carry" } });
     }
