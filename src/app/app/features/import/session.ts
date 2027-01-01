@@ -67,8 +67,8 @@ export function parseOffer(data: Record<string, unknown>): OfferedSave[] | strin
   const games = new Set(offer.map((save) => extensionType(save.name)));
   if (games.size > 1) return "Offer saves of one game";
   const [game] = games;
-  if (offer.length > 1 && game !== "eu4" && game !== "eu5" && game !== "hoi4") {
-    return "Only EU4, EU5 and HOI4 saves can be offered together";
+  if (offer.length > 1 && game !== "eu4" && game !== "eu5" && game !== "hoi4" && game !== "vic3") {
+    return "Only EU4, EU5, HOI4 and Vic3 saves can be offered together";
   }
   return offer;
 }

@@ -9,10 +9,13 @@ doctest = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-jomini = { workspace = true }
+bumpalo = { workspace = true }
+bytemuck = { workspace = true }
+js-sys = { workspace = true }
+pdx-map = { workspace = true, default-features = false }
 serde = { features = ["derive"], workspace = true }
-serde-wasm-bindgen = { workspace = true }
 tsify = { default-features = false, features = ["js"], workspace = true }
+vic3app = { workspace = true }
 vic3save = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-pdx-core = { workspace = true }

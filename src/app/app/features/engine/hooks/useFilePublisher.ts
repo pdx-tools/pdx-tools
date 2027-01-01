@@ -50,7 +50,6 @@ async function publishFiles(
 
   const game = extensionType(localSaveName(latest.ref));
   if (game === "ck3" || game === "imperator") return { kind: game, file: latest.file };
-  if (game === "vic3") return { kind: game, data: latest.ref };
 
   const ofGame = files.filter((file) => extensionType(localSaveName(file.ref)) === game);
   const entries = await registerLocalSaves(

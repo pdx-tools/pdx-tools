@@ -1062,33 +1062,42 @@ fn labels_stand_in_the_world() {
     frame.assert_px(64, 16, GREEN, "right of the turned label");
 }
 
-/// Regions 1 and 2 of one owner meet at x = 32.
+/// Regions 1 and 2 of one owner meet at x = 32. Location 0 has a band.
 #[test]
-fn regions_draw_inside_an_owners_land() {
+fn regions_and_bands_draw_inside_an_owners_land() {
     let region = |id| LocationFlags::empty().with_region(id);
-    let arrays = location_arrays([
-        region(1),
+    let mut arrays = location_arrays([
+        region(1).union(LocationFlags::BANDED),
         region(2),
-        LocationFlags::empty(),
+        LocationFlags::WATER,
         LocationFlags::empty(),
     ]);
+    arrays.set_secondary_colors(
+        &[YELLOW, GREEN, BLUE, YELLOW].map(|[r, g, b]| GpuColor::from_rgb(r, g, b)),
+    );
     let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
     renderer.set_location_borders(false);
     let size = PhysicalSize::new(HEMI_W * 2, HEMI_H);
     let frame = capture(&mut renderer, full_world().as_f32(), size);
 
     let region_border = |fill| shift_lightness(fill, -0.16);
+    frame.assert_px(9, 3, YELLOW, "band along a coast");
     frame.assert_px(31, 12, region_border(RED), "end of region 1");
     frame.assert_px(32, 12, region_border(GREEN), "end of region 2");
+    frame.assert_px(30, 12, RED, "no band where only the region ends");
     frame.assert_px(
         2,
         12,
         owner_border(RED),
         "owner border in the color of the owner",
     );
+    frame.assert_px(3, 12, YELLOW, "start of the band");
+    frame.assert_px(6, 12, YELLOW, "end of the band");
+    frame.assert_px(7, 12, RED, "fill past the band");
 
     renderer.set_owner_borders(false);
     let frame = capture(&mut renderer, full_world().as_f32(), size);
+    frame.assert_px(2, 12, YELLOW, "band without owner borders");
     frame.assert_px(61, 12, GREEN, "no region border on a frontier");
 
     renderer.set_region_borders(false);

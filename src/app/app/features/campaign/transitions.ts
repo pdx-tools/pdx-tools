@@ -3,12 +3,14 @@ import { useStore } from "zustand";
 import type { Eu4Carry } from "@/features/eu4/campaignCarry";
 import type { Eu5Carry } from "@/features/eu5/campaignCarry";
 import type { Hoi4Carry } from "@/features/hoi4/store/hoi4Store";
+import type { Vic3Carry } from "@/features/vic3/campaignCarry";
 import type { CampaignGame, PlaythroughId } from "./types";
 
 type CampaignCarryMap = {
   eu4: Eu4Carry;
   eu5: Eu5Carry;
   hoi4: Hoi4Carry;
+  vic3: Vic3Carry;
 };
 export type CampaignCarry = {
   [Game in CampaignGame]: { game: Game; payload: CampaignCarryMap[Game] };

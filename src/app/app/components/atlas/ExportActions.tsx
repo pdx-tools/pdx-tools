@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import CameraIcon from "@heroicons/react/24/outline/CameraIcon";
 import { LoadingIcon } from "@/components/icons/LoadingIcon";
 import { useTriggeredAction } from "@/hooks/useTriggeredAction";
@@ -10,10 +11,13 @@ import { topLineWords } from "./TopLine";
 /** The save menu's exports: the files that are asked for now and then. */
 export function ExportActions({
   screenshot,
+  children,
   melt,
 }: {
   /** Null on a plate without a map */
   screenshot: Screenshot | null;
+  /** What only this game exports */
+  children?: ReactNode;
   /** Null for a save that is plain text already */
   melt: (Melt & { unavailable?: string | false }) | null;
 }) {
@@ -24,6 +28,7 @@ export function ExportActions({
           Screenshot at full resolution
         </MenuAction>
       )}
+      {children}
       {melt && (
         <MenuAction
           disabled={melt.isLoading || !!melt.unavailable}

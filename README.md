@@ -38,7 +38,7 @@ If you'd like to contribute, you've come to the right place! This README should 
    ```
    Open [http://localhost:3001](http://localhost:3001).
 
-No game is required. If EU4, EU5, or HOI4 is installed through Steam, `mise run dev` compiles the game files that their save pages need, and compiles them again after a game update. Saves from the other games work without game files.
+No game is required. If EU4, EU5, HOI4, or Vic3 is installed through Steam, `mise run dev` compiles the game files that their save pages need, and compiles them again after a game update. Saves from the other games work without game files.
 
 To compile a single directory or bundle, supply its path. `mise run dev` does not replace these assets:
 

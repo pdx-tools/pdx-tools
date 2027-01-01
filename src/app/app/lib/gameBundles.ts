@@ -61,3 +61,12 @@ export function resolveBundle<Part extends string>(
   console.warn(`No game files of version ${version}, so those of ${other.version} are used`);
   return other;
 }
+
+/** Whose map the page has, where it is not that of the save. `version` is that of the map. */
+export function mapNote(
+  { hasMap, isOwnMap, mods }: { hasMap: boolean; isOwnMap: boolean; mods: readonly string[] },
+  version: string | null,
+): string | null {
+  if (!hasMap || isOwnMap) return null;
+  return mods.length > 0 ? "Base game map" : `Map of ${version}`;
+}

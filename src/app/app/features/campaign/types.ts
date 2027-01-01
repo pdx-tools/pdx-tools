@@ -2,7 +2,7 @@ import type { DateComponents } from "@/lib/gameDate";
 import type { FeedGame } from "@/server-lib/fn/feed";
 
 /** The games whose saves form a campaign. Only those of a `FeedGame` can also be uploads. */
-export type CampaignGame = FeedGame | "hoi4";
+export type CampaignGame = FeedGame | "vic3" | "hoi4";
 
 /** Retain a file reference so navigation can check whether it is still available. */
 export type LocalSaveRef =

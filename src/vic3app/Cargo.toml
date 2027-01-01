@@ -1,0 +1,25 @@
+[package]
+name = "vic3app"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+# Compile the files of an installation, for the asset compiler
+game-install = ["dep:anyhow", "dep:image", "pdx-game-data/game-install"]
+
+[dependencies]
+anyhow = { workspace = true, optional = true }
+arena-serde = { workspace = true }
+bitcode = { workspace = true }
+image = { workspace = true, features = ["png"], optional = true }
+jomini = { workspace = true }
+pdx-game-data = { workspace = true }
+pdx-map = { workspace = true, default-features = false, features = ["bundle"] }
+serde = { workspace = true, features = ["derive"] }
+vic3save = { workspace = true }
+
+[dev-dependencies]
+pdx-fixtures = { workspace = true }
+
+[lints]
+workspace = true

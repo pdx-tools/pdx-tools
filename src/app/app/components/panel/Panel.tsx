@@ -87,7 +87,10 @@ export function Panel({
   scope,
   about,
   totals = [],
+  totalsNote,
   tabs,
+  tab: givenTab,
+  onTab,
   help,
   children,
 }: {
@@ -101,14 +104,21 @@ export function Panel({
   /** Under its head: the one thing in it that was searched for */
   about?: ReactNode;
   totals?: Total[];
+  /** Quiet, after the totals: the date that they are of, where the map shows another */
+  totalsNote?: string;
   tabs?: { id: string; label: string; body: ReactNode }[];
+  /** The open tab, where the game keeps it because more than a press on a tab opens one */
+  tab?: string;
+  onTab?: (id: string) => void;
   help?: ReactNode;
   children?: ReactNode;
 }) {
   const page = useArrival<HTMLElement>();
   // The first rank names its whole, and the next ones only another.
   const ranked = totals.find(({ rank }) => rank)?.rank;
-  const [tab, setTab] = useTab(tabs?.map(({ id }) => id) ?? []);
+  const [lastTab, setLastTab] = useTab(tabs?.map(({ id }) => id) ?? []);
+  const tab = givenTab ?? lastTab;
+  const setTab = onTab ?? setLastTab;
   return (
     <article ref={page} className="@container/panel text-[13px] leading-[18px] text-ink">
       {name && (
@@ -167,6 +177,7 @@ export function Panel({
                   )}
                 </li>
               ))}
+              {totalsNote && <li>{totalsNote}</li>}
             </ul>
           )}
         </header>
@@ -229,6 +240,33 @@ export interface SectionChoice {
   onChange: (value: string) => void;
 }
 
+/** The words that a reader chooses one of, in the line of a title */
+export function Choice({ title, options, value, onChange }: SectionChoice & { title: string }) {
+  return (
+    <RadioGroup.Root
+      aria-label={title}
+      value={value}
+      onValueChange={onChange}
+      className="flex flex-wrap gap-x-3.5"
+    >
+      {options.map((option) => (
+        <RadioGroup.Item
+          key={option}
+          value={option}
+          className={cx(
+            "group h-8 text-ink-2 hover:text-ink data-[state=checked]:font-semibold data-[state=checked]:text-ink pointer-coarse:h-11",
+            focusRing,
+          )}
+        >
+          <span className="block border-b-[1.5px] border-transparent leading-5 group-data-[state=checked]:border-ink">
+            <TabWord>{option}</TabWord>
+          </span>
+        </RadioGroup.Item>
+      ))}
+    </RadioGroup.Root>
+  );
+}
+
 /**
  * A part with a heading of its own. A table needs none: its first column's head
  * is its title. A choice changes the measure of the same rows.
@@ -264,29 +302,7 @@ export function Section({
           {(unit || choice || action) && (
             <div className="flex flex-wrap items-center gap-x-3">
               {unit && <span className="text-ink-2">{unit}</span>}
-              {choice && (
-                <RadioGroup.Root
-                  aria-label={title}
-                  value={choice.value}
-                  onValueChange={choice.onChange}
-                  className="flex flex-wrap gap-x-3.5"
-                >
-                  {choice.options.map((option) => (
-                    <RadioGroup.Item
-                      key={option}
-                      value={option}
-                      className={cx(
-                        "group h-8 text-ink-2 hover:text-ink data-[state=checked]:font-semibold data-[state=checked]:text-ink pointer-coarse:h-11",
-                        focusRing,
-                      )}
-                    >
-                      <span className="block border-b-[1.5px] border-transparent leading-5 group-data-[state=checked]:border-ink">
-                        <TabWord>{option}</TabWord>
-                      </span>
-                    </RadioGroup.Item>
-                  ))}
-                </RadioGroup.Root>
-              )}
+              {choice && <Choice title={title} {...choice} />}
               {action}
             </div>
           )}

@@ -13,6 +13,7 @@ pub mod http;
 pub mod images;
 pub mod launcher;
 pub mod steam;
+mod vic3;
 
 pub use cli::*;
 pub use file_provider::*;
@@ -44,7 +45,7 @@ impl Game {
         Game::Vic3,
     ];
 
-    pub const WITH_ASSET_PIPELINE: [Game; 3] = [Game::Eu4, Game::Eu5, Game::Hoi4];
+    pub const WITH_ASSET_PIPELINE: [Game; 4] = [Game::Eu4, Game::Eu5, Game::Hoi4, Game::Vic3];
 
     pub fn steam_app_id(self) -> u32 {
         match self {
@@ -120,6 +121,8 @@ impl Game {
         // EU4 as well.
         if provider.file_exists("game/in_game/map_data/named_locations/00_default.txt") {
             Ok(Game::Eu5)
+        } else if provider.file_exists("game/map_data/default.map") {
+            Ok(Game::Vic3)
         } else if provider.file_exists("common/countries/colors.txt") {
             Ok(Game::Hoi4)
         } else if provider.file_exists("common/country_tags/00_countries.txt") {
@@ -230,6 +233,10 @@ mod tests {
             ])
             .unwrap(),
             Game::Hoi4
+        );
+        assert_eq!(
+            detect_dir(&["game/map_data/default.map"]).unwrap(),
+            Game::Vic3
         );
     }
 

@@ -55,6 +55,12 @@ it.each(["eu4", "eu5", "hoi4"])(
     expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: game, data: newer });
   },
 );
+it("opens a Victoria 3 save by its extension, and no file of another game with it", async () => {
+  const save = input("autosave.v3", 2);
+  await publish([input("old.hoi4", 1), save]);
+  expect(mocks.register).toHaveBeenCalledWith("vic3", [save]);
+  expect(mocks.input).toHaveBeenCalledExactlyOnceWith({ kind: "vic3", data: save });
+});
 it("opens the first of an ordered selection even when a later one is newer", async () => {
   const first = input("first.eu4", 1),
     newer = input("new.eu4", 2);

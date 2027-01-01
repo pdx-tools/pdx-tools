@@ -117,8 +117,10 @@ export function TimelineTransport({
   /** Play as a bare glyph, as on a printed plate, rather than a ringed button. */
   plain?: boolean;
 }) {
-  const { dayOffset, live, locked } = controller;
+  const { dayOffset, live, locked, stepsYears } = controller;
   const atStart = dayOffset <= 0;
+  const unit = stepsYears ? "a year" : "a day";
+  const longer = stepsYears ? "" : " · Shift month · Ctrl year";
 
   return (
     <div className="flex items-center">
@@ -134,8 +136,8 @@ export function TimelineTransport({
       </TransportButton>
       <TransportButton
         plain={plain}
-        label="Back a day"
-        hint="← · Shift month · Ctrl year"
+        label={`Back ${unit}`}
+        hint={`←${longer}`}
         onClick={(event) => controller.step(stepUnitForModifiers(event), -1)}
         disabled={locked || atStart}
       >
@@ -146,8 +148,8 @@ export function TimelineTransport({
 
       <TransportButton
         plain={plain}
-        label="Forward a day"
-        hint="→ · Shift month · Ctrl year"
+        label={`Forward ${unit}`}
+        hint={`→${longer}`}
         onClick={(event) => controller.step(stepUnitForModifiers(event), 1)}
         disabled={locked || live}
       >

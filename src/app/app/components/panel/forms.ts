@@ -13,15 +13,20 @@ import {
 } from "./numberFormatting";
 
 /**
- * How a figure reads. `percent` and `rate` (two decimals, such as a growth rate)
- * take ratios: 0.4 is 40%.
+ * How a figure reads. These take ratios, so 0.4 is 40%: `percent`, `growth` (whole from 10%, as
+ * growth can be large), `rate` (two decimals, such as a growth rate) and `points` (the difference
+ * of two percentages). `pounds` are a sum, and `poundPrice` has pence.
  */
 export type Form =
   | "amount"
   | "count"
   | "people"
   | "price"
+  | "pounds"
+  | "poundPrice"
   | "percent"
+  | "growth"
+  | "points"
   | "rate"
   | "perMillion"
   | "rank"
@@ -43,7 +48,23 @@ const FORMS: Record<Form, FormText> = {
   count,
   people: count,
   price: { text: (x) => formatFixed(x, 2), exact: () => undefined, tick: formatTick },
+  pounds: { ...count, text: (x) => `£${formatCount(x)}`, tick: (x) => `£${formatTick(x)}` },
+  poundPrice: {
+    text: (x) => `£${formatFixed(x, 2)}`,
+    exact: () => undefined,
+    tick: (x) => `£${formatTick(x)}`,
+  },
   percent: { text: formatPercent, exact: formatExactPercent, tick: formatPercentTick },
+  growth: {
+    text: (x) => `${formatFixed(x * 100, Math.abs(x) < 0.0995 ? 1 : 0)}%`,
+    exact: formatExactPercent,
+    tick: formatPercentTick,
+  },
+  points: {
+    text: (x) => `${formatFixed(x * 100, 1)}\u00a0pts`,
+    exact: () => undefined,
+    tick: (x) => `${formatTick(x * 100)}\u00a0pts`,
+  },
   rate: {
     text: (x) => `${formatFixed(x * 100, 2)}%`,
     exact: () => undefined,
@@ -58,7 +79,7 @@ const FORMS: Record<Form, FormText> = {
   year: { text: String, exact: () => undefined, tick: String },
 };
 
-const isShare = (form: Form) => form === "percent" || form === "rate";
+const isShare = (form: Form) => form === "percent" || form === "growth" || form === "rate";
 const minus = (text: string) => text.replace("-", "\u2212");
 
 /** A figure's text. A real zero has no decimals, so it differs from a trace. */

@@ -8,7 +8,7 @@ import type Eu4Ui from "@/features/eu4/Eu4Ui";
 import type Ck3Ui from "@/features/ck3/Ck3Ui";
 import type Hoi4Ui from "@/features/hoi4/Hoi4Ui";
 import type ImperatorUi from "@/features/imperator/ImperatorUi";
-import type Vic3Ui from "@/features/vic3/vic3Ui";
+import type Vic3Ui from "@/features/vic3/Vic3Ui";
 import { timeAsync } from "@/lib/timeit";
 import { useStagedImport } from "@/features/import/useStagedImport";
 
@@ -39,7 +39,7 @@ const DynamicImperator: ComponentType<ComponentProps<typeof ImperatorUi>> = lazy
 );
 
 const DynamicVic3: ComponentType<ComponentProps<typeof Vic3Ui>> = lazy(
-  timeModule(() => import("@/features/vic3/vic3Ui"), "vic3"),
+  timeModule(() => import("@/features/vic3/Vic3Ui"), "vic3"),
 );
 
 const gameRenderer = (savegame: SaveGameInput | null) => {
@@ -69,7 +69,7 @@ const gameRenderer = (savegame: SaveGameInput | null) => {
       } as const;
     case "vic3":
       return {
-        kind: "in-screen",
+        kind: "full-screen",
         component: () => (
           <Suspense fallback={null}>
             <DynamicVic3 save={savegame.data} />

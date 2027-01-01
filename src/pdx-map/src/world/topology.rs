@@ -1,7 +1,7 @@
 use super::World;
 use crate::R16;
 
-#[derive(Debug, Clone, PartialEq, Eq, bitcode::Encode, bitcode::Decode)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, bitcode::Encode, bitcode::Decode)]
 pub struct TopologyIndex {
     neighbors: Vec<R16>,
     meta: Vec<NodeEntry>,

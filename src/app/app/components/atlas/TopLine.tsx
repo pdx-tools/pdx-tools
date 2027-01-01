@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useLayoutEffect, useRef } from "react";
 import type React from "react";
 import { cx } from "class-variance-authority";
@@ -127,14 +128,21 @@ export function RampLegend({
   title,
   background,
   labels,
+  children,
 }: {
   /** What the colors say, where it is not what the lens button does; over the ramp in a narrow place */
   title?: string;
   background: string;
   labels: [string, string, string];
+  /** What else the map needs to say, such as the date of its borders */
+  children?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3">
+    // On a phone, a ramp with words has no room beside the tools, as a key has none.
+    <div
+      data-key-legend={children ? "" : undefined}
+      className="flex flex-wrap items-center gap-x-3"
+    >
       {title && <span className="truncate text-[13px] leading-4">{title}</span>}
       <div
         className={cx(
@@ -152,6 +160,12 @@ export function RampLegend({
           ))}
         </div>
       </div>
+      {children && (
+        // In a short line they go under each other beside the ramp.
+        <div className="flex flex-wrap items-center gap-x-3 text-xs leading-4 whitespace-nowrap @max-[1100px]/top:flex-col @max-[1100px]/top:items-start">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

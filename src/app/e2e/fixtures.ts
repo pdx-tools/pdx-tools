@@ -61,7 +61,7 @@ export async function logIn(page: Page) {
 }
 
 /** Drop a save on the landing page. */
-export async function openSave(page: Page, game: "eu4" | "eu5" | "hoi4", name: string) {
+export async function openSave(page: Page, game: "eu4" | "eu5" | "hoi4" | "vic3", name: string) {
   const file = await saveFixture(game, name);
   if (new URL(page.url()).pathname !== "/") {
     await page.goto("/");

@@ -11,6 +11,7 @@ import { AddSavesActions } from "@/features/campaign/AddSaves";
 import type { AddSaves } from "@/features/campaign/AddSaves";
 import { localSaveName } from "@/features/campaign/types";
 import { useEngineActions } from "@/features/engine";
+import { mapNote } from "@/lib/gameBundles";
 import { formatIsoDate } from "@/lib/gameDate";
 import type { MapMode, SaveSummary } from "@/wasm/wasm_hoi4";
 import { CountryFlag } from "../pages/CountryFlag";
@@ -46,20 +47,14 @@ export function Hoi4ModeMenu() {
   );
 }
 
-/** Whose map the page has, where it is not that of the save */
-const mapNote = ({ summary: { hasMap, isOwnMap, mods }, engine }: Hoi4State) =>
-  !hasMap || isOwnMap
-    ? null
-    : mods.length > 0
-      ? "Base game map"
-      : `Map of ${engine.info.bundleVersion}`;
+const noteOf = ({ summary, engine }: Hoi4State) => mapNote(summary, engine.info.bundleVersion);
 
 export const Hoi4Legend = () => {
   const legend = useHoi4((state) => state.legend);
   const hasMap = useHoi4((state) => state.summary.hasMap);
   const version = useHoi4((state) => state.summary.version);
   const isModded = useHoi4((state) => state.summary.mods.length > 0);
-  const note = useHoi4(mapNote);
+  const note = useHoi4(noteOf);
   if (hasMap) return <KeyLegend entries={legend} note={note} />;
   const [major, minor] = (version ?? "").split(".");
   return <NoMapLegend version={minor && !isModded ? `${major}.${minor}` : null} />;
@@ -100,7 +95,7 @@ export function Hoi4MapTools() {
 
 export function useHoi4Screenshot() {
   const { map } = useHoi4((state) => state.engine);
-  const note = useHoi4(mapNote);
+  const note = useHoi4(noteOf);
   const { date } = useHoi4((state) => state.summary);
   const name = useHoi4((state) => state.name);
   const mode = useHoi4((state) => state.view.mode);

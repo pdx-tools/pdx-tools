@@ -8,7 +8,7 @@ import { focusRing } from "@/components/game/focusRing";
 import { edgeFor } from "@/components/viz/edgeFor";
 import { dayNumber, formatPlateDate, MONTH_ABBR, startOfYear } from "@/lib/gameDate";
 import type { DateComponents } from "@/lib/gameDate";
-import { figure, tick } from "./forms";
+import { figure, NOT_RECORDED, tick } from "./forms";
 import type { Form } from "./forms";
 import { ReadLine, useNameWidth, usePlace } from "./MarkPlot";
 import { setActions, useLitRow, useNarrowed } from "./set";
@@ -43,16 +43,18 @@ const LINE = 15;
 const NAMES = { wide: [19, 22], small: [14, 14] } as const;
 /** A longer name is cut. The line under the chart has it in full. */
 const NAME = 110;
+/** Between a name and its figure */
+const FIGURE_GAP = 14;
 const REACH = { mouse: 16, touch: 28 };
 
-/** Its value at each date. It can start later than the chart, and ends with it. */
+/** Its value at each date, null for a gap. It can start later than the chart, and ends with it. */
 export interface Line {
   row: number;
   name: string;
   /** Its color in the game */
   colorHex: string;
   emblem: ReactNode;
-  values: readonly number[];
+  values: readonly (number | null)[];
   /** Has no page to open */
   isPlain?: boolean;
 }
@@ -138,19 +140,32 @@ function placeEnds<E extends { y: number }>(ends: readonly E[], bottom: number) 
   return blocks.flatMap(({ of, top }) => of.map((end, i) => ({ ...end, top: top + i * LINE })));
 }
 
-/** Between the lines across on a scale from zero: a round step that needs six of them at most */
-function stepTo(high: number) {
-  const power = 10 ** Math.floor(Math.log10(high));
+/** Between the lines across: a round step that a span needs six of at most */
+function stepOf(span: number) {
+  const power = 10 ** Math.floor(Math.log10(span));
   return (
-    [0.1, 0.2, 0.5, 1].map((part) => part * power).find((step) => high / step <= 5) ?? 2 * power
+    [0.1, 0.2, 0.5, 1].map((part) => part * power).find((step) => span / step <= 5) ?? 2 * power
   );
 }
 
-/** From the least to the largest value, with some room on a log scale */
-function plotScale(low: number, high: number, height: number, isLog: boolean) {
-  const place = (value: number) => (isLog ? Math.log(value) : value);
-  const [from, to] = isLog ? [place(low / 1.04), place(high * 1.04)] : [low, high];
+/** `zero` starts at 0, `fit` at the least value, and on a `log` one half is as far as double. */
+type PlotScale = "zero" | "fit" | "log";
+
+/** From the least to the largest value, with some room where it does not start at 0 */
+function plotScale(low: number, high: number, height: number, scale: PlotScale) {
+  const place = (value: number) => (scale === "log" ? Math.log(value) : value);
+  const room = scale === "fit" ? (high - low) * 0.06 : 0;
+  const [from, to] =
+    scale === "log" ? [place(low / 1.04), place(high * 1.04)] : [low - room, high + room];
   return (value: number) => TOP + (height * (to - place(value))) / (to - from);
+}
+
+/** Round values on a log scale, those that matter most first */
+function logValues(low: number, high: number, around: number | undefined) {
+  if (around !== undefined) return ROUND.map((times) => times * around);
+  const powers: number[] = [];
+  for (let unit = 10 ** Math.floor(Math.log10(low)); unit <= high; unit *= 10) powers.push(unit);
+  return [1, 5, 2].flatMap((times) => powers.map((unit) => times * unit));
 }
 
 interface Point {
@@ -166,7 +181,19 @@ function awayFrom(a: Point, b: Point, px: number, py: number): number {
   return Math.hypot(a.x + part * dx - px, a.y + part * dy - py);
 }
 
-const lastOf = ({ values }: Line) => values[values.length - 1];
+/** A line as moves of a pen, which leaves the paper at a gap. A value between two gaps is a dot. */
+function pathOf(points: readonly (Point | null)[]) {
+  return points
+    .map((point, i) => {
+      if (!point) return "";
+      const to = `${point.x.toFixed(1)},${point.y.toFixed(1)}`;
+      if (points[i - 1]) return `L${to}`;
+      return points[i + 1] ? `M${to}` : `M${to}h0`;
+    })
+    .join("");
+}
+
+const lastOf = ({ values }: Line) => values[values.length - 1] ?? -Infinity;
 
 /** Over both halves of a wide panel */
 export const wide = "@min-[920px]/inset:col-span-2";
@@ -189,6 +216,10 @@ export function LineChart({
   others: otherNames,
   othersLeave = false,
   around,
+  scale = around === undefined ? "zero" : "log",
+  guest,
+  hasFigures = false,
+  mark,
   read,
   onOpen,
 }: {
@@ -206,9 +237,9 @@ export function LineChart({
   kind: SubjectKind;
   form?: Form;
   measure: string;
-  /** A line under the heading of a small chart */
+  /** A line above a small chart */
   about?: string;
-  /** Stands in a half of the page, is lower, and has its measure as a heading */
+  /** Stands in a half of the page and is lower, in a `Section` that has the measure as its title */
   isSmall?: boolean;
   /** What those without a color are called */
   others?: string;
@@ -219,6 +250,13 @@ export function LineChart({
    * far as double, and the others are only ticks at their last value: near it they are a tangle.
    */
   around?: number;
+  scale?: PlotScale;
+  /** One more line, which shows while it is lit elsewhere in the panel and leaves the scale as it is */
+  guest?: Line;
+  /** Each name has its figure, at the last date until the reader picks another. */
+  hasFigures?: boolean;
+  /** The date that the rest of the page shows, where that is not the last */
+  mark?: DateComponents;
   /** What the line under the chart says of a row at a date, which is the last one until the reader picks another */
   read?: (row: number, date: number) => ReactNode;
   onOpen: (row: number) => void;
@@ -233,7 +271,7 @@ export function LineChart({
   const [step, setStep] = useState<number | null>(null);
   const last = at.length - 1;
   const isTicks = around !== undefined;
-  const lit = courses.find(({ row }) => row === litRow);
+  const lit = [...courses, ...(guest ? [guest] : [])].find(({ row }) => row === litRow);
 
   const strokes = useMemo(
     () =>
@@ -249,30 +287,52 @@ export function LineChart({
   const drawn = useMemo(() => {
     if (!place) return null;
     const names = Math.min(NAME, Math.max(...courses.map(({ name }) => measure(name, true))));
-    // Amounts all start close to zero, where their emblems would say nothing.
-    const left = AXIS + (form === "percent" ? EMBLEM + LEAD : 0);
-    const right = place.width - names - EMBLEM - LEAD - STUB - 6;
+    const figures = hasFigures
+      ? FIGURE_GAP +
+        Math.max(
+          ...courses.flatMap(({ values }) =>
+            values.map((value) => (value === null ? 0 : measure(figure(value, form), true))),
+          ),
+        )
+      : 0;
+    const right = place.width - names - figures - EMBLEM - LEAD - STUB - 6;
     const height = place.height - TOP - BOTTOM;
-    let [low, high] = [around ?? 0, around ?? 0];
+    let [low, high] = scale === "zero" ? [0, 0] : [around ?? Infinity, around ?? -Infinity];
     for (const { row, values } of courses)
       for (const value of othersLeave && !colored.includes(row) ? values.slice(-1) : values)
-        [low, high] = [Math.min(low, value), Math.max(high, value)];
-    // Those that set the scale can all be at zero.
-    high ||= 1;
-    const y = plotScale(low, high, height, around !== undefined);
+        // A log scale has no place for a 0.
+        if (value !== null && (scale !== "log" || value > 0))
+          [low, high] = [Math.min(low, value), Math.max(high, value)];
+    // Those that set the scale can all be at zero, or have no value.
+    if (!(high > low))
+      [low, high] = high > 0 ? [high / 2, high * 2] : scale === "log" ? [0.5, 2] : [0, 1];
+    const y = plotScale(low, high, height, scale);
+    const yTicks: number[] = [];
+    const step = stepOf(high - low);
+    const even: number[] = [];
+    for (let i = Math.ceil(low / step); i * step <= high; i++) even.push(i * step);
+    if (scale !== "log") yTicks.push(...even);
+    else {
+      const round = logValues(low, high, around).filter((value) => value >= low && value <= high);
+      // A narrow range can lie between two round values.
+      for (const value of round.length > 1 || around !== undefined ? round : even)
+        if (yTicks.every((t) => Math.abs(y(t) - y(value)) > 24)) yTicks.push(value);
+    }
+    const axis = Math.max(AXIS, ...yTicks.map((value) => measure(tick(value, form), false) + 6));
+    // Amounts all start close to zero, where their emblems would say nothing.
+    const hasStarts = form === "percent" && courses.some(({ emblem }) => emblem);
+    const left = axis + (hasStarts ? EMBLEM + LEAD : 0);
     const [start, end] = [dayNumber(at[0]), dayNumber(at[last])];
     const xOf = (day: number) => left + ((right - left) * (day - start)) / (end - start);
     const x = (i: number) => xOf(dayNumber(at[i]));
-    const lines = courses.map((course) => {
+    const draw = (course: Line) => {
       const first = last + 1 - course.values.length;
-      const points = course.values.map((value, i) => ({ x: x(first + i), y: y(value) }));
-      return {
-        ...course,
-        first,
-        points,
-        path: points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" "),
-      };
-    });
+      const points = course.values.map((value, i) =>
+        value === null || (scale === "log" && value <= 0) ? null : { x: x(first + i), y: y(value) },
+      );
+      return { ...course, first, points, path: pathOf(points) };
+    };
+    const lines = courses.map(draw);
     const front = colored.flatMap((row) => lines.filter((line) => line.row === row));
     const others = lines.filter(({ row }) => !colored.includes(row));
     const room = Math.max(0, Math.floor(height / LINE) - front.length);
@@ -288,14 +348,6 @@ export function LineChart({
         })),
         TOP + height,
       );
-    const yTicks: number[] = [];
-    if (around === undefined) {
-      const step = stepTo(high);
-      for (let i = 0; i * step <= high; i++) yTicks.push(i * step);
-    } else
-      for (const value of ROUND.map((times) => times * around))
-        if (value >= low && value <= high && yTicks.every((t) => Math.abs(y(t) - y(value)) > 24))
-          yTicks.push(value);
     const yearly = xOf(startOfYear(1)) - xOf(0);
     const every = [1, 2, 4, 10, 20, 50].find((step) => step * yearly >= 44) ?? 100;
     const years: { year: number; x: number }[] = [];
@@ -304,8 +356,11 @@ export function LineChart({
       if (year % every === 0 && x >= left && x < right - 12) years.push({ year, x });
     }
     return {
+      axis,
       left,
       right,
+      xOf,
+      draw,
       bottom: TOP + height,
       x,
       y,
@@ -313,12 +368,16 @@ export function LineChart({
       front,
       others,
       // One that starts later was not there at the first date.
-      starts: ends(form === "percent" ? front.filter(({ first }) => first === 0) : [], 0),
-      ends: ends([...front, ...alsoNamed], -1),
+      starts: ends(hasStarts ? front.filter(({ first }) => first === 0) : [], 0),
+      // One that ended before the last date has no place there.
+      ends: ends(
+        [...front, ...alsoNamed].filter(({ points }) => points.at(-1)),
+        -1,
+      ),
       yTicks,
       years,
     };
-  }, [place, measure, courses, colored, form, othersLeave, at, last, around]);
+  }, [place, measure, courses, colored, form, othersLeave, at, last, around, scale, hasFigures]);
 
   const light = (row: number | null) => setActions.light(row === null ? null : { kind, row });
 
@@ -342,8 +401,12 @@ export function LineChart({
       const end = points[points.length - 1];
       const away =
         px > right
-          ? Math.abs(end.y - py)
-          : Math.min(...points.map((point, i) => awayFrom(points[i - 1] ?? point, point, px, py)));
+          ? Math.abs((end?.y ?? Infinity) - py)
+          : Math.min(
+              ...points.map((point, i) =>
+                point ? awayFrom(points[i - 1] ?? point, point, px, py) : Infinity,
+              ),
+            );
       if (away < least) [row, least] = [near, away];
     }
     return { row, date: isIn ? date : null };
@@ -369,30 +432,50 @@ export function LineChart({
     event.preventDefault();
     setByTouch(false);
     const order = courses.toSorted((a, b) => lastOf(b) - lastOf(a));
-    const here = lit ?? order[0];
+    // A guest is not one of them.
+    const here = order.find((line) => line === lit) ?? order[0];
     if (steps !== undefined) setStep(Math.min(last, Math.max(0, (step ?? last) + steps)));
     // Without a light, an arrow shows where it starts.
     const next = order[order.indexOf(here) + (lit && by ? by : 0)] ?? here;
     light(next.row);
   };
 
-  const litLine = lit && drawn?.lines.find(({ row }) => row === lit.row);
+  const litLine = useMemo(() => lit && drawn?.draw(lit), [lit, drawn]);
   /** The name of a lit one that has none, which takes the place of those that it meets */
+  const litEnd = litLine?.points[litLine.points.length - 1];
   const litTop =
-    litLine && drawn?.ends.every(({ row }) => row !== litLine.row)
-      ? litLine.points[litLine.points.length - 1].y - LINE / 2
+    // A guest can end outside the plot.
+    drawn &&
+    litEnd &&
+    litEnd.y >= 0 &&
+    litEnd.y <= drawn.bottom &&
+    drawn.ends.every(({ row }) => row !== litLine?.row)
+      ? litEnd.y - LINE / 2
       : null;
   const date = lit ? Math.max(Math.min(step ?? 0, last), last + 1 - lit.values.length) : last;
   const then = lit?.values[date - last - 1 + lit.values.length];
+  const litPoint = litLine?.points[date - litLine.first];
   const isPressed = lit && !lit.isPlain;
+  const figureOf = (row: number) => {
+    const values = [...courses, ...(lit ? [lit] : [])].find((line) => line.row === row)?.values;
+    const value = values?.[(step ?? last) - last - 1 + values.length];
+    return value == null ? NOT_RECORDED : figure(value, form);
+  };
   const on = reads === "day" ? "on" : "in";
-  const readOut = !lit
-    ? ""
-    : read
-      ? read(lit.row, step === null ? last : date)
-      : then !== undefined &&
-        `${figure(lastOf(lit), form)} ${reads === "month" ? "now" : `${on} ${dateName(at[last], reads)}`}${date === last ? "" : `, ${figure(then, form)} ${on} ${dateName(at[date], reads)}`}`;
+  const readOut = () => {
+    if (!lit) return "";
+    if (read) return read(lit.row, step === null ? last : date);
+    const now = lit.values.at(-1);
+    return [
+      now != null &&
+        `${figure(now, form)} ${reads === "month" ? "now" : `${on} ${dateName(at[last], reads)}`}`,
+      date !== last && then != null && `${figure(then, form)} ${on} ${dateName(at[date], reads)}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  };
   const title = `${label} since ${at[0].year}`;
+  const hasOthers = courses.some(({ row }) => !colored.includes(row));
   const [least, most] = NAMES[isSmall ? "small" : "wide"];
   const faded = lit ? "opacity-25" : undefined;
 
@@ -400,19 +483,25 @@ export function LineChart({
     <section
       data-chart="leads"
       className={cx("min-w-0 text-[12px] leading-4 text-ink-2", !isSmall && wide)}
+      onBlur={(event) => {
+        // The words and the name around the chart belong to it.
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        light(null);
+        setStep(null);
+      }}
     >
-      <h2 className={isSmall ? "text-[14px] leading-5 font-semibold text-ink" : "sr-only"}>
-        {isSmall ? label : title}
-      </h2>
-      <div className={cx("mb-1 flex items-center justify-between gap-3", !isSmall && "min-h-5")}>
-        <span>{isSmall ? about : label}</span>
-        {courses.some(({ row }) => !colored.includes(row)) && (
-          <span className="flex items-center gap-[5px] whitespace-nowrap">
-            <span aria-hidden className="w-2 border-t-[1.5px] border-mark" />
-            {otherNames}
-          </span>
-        )}
-      </div>
+      {!isSmall && <h2 className="sr-only">{title}</h2>}
+      {(!isSmall || about || hasOthers) && (
+        <div className={cx("mb-1 flex items-center justify-between gap-3", !isSmall && "min-h-5")}>
+          <span>{isSmall ? about : label}</span>
+          {hasOthers && (
+            <span className="flex items-center gap-[5px] whitespace-nowrap">
+              <span aria-hidden className="w-2 border-t-[1.5px] border-mark" />
+              {otherNames}
+            </span>
+          )}
+        </div>
+      )}
       <div
         ref={field}
         // The arrows are the chart's own, so a screen reader hands them over.
@@ -451,12 +540,6 @@ export function LineChart({
           }
         }}
         onKeyDown={onKeyDown}
-        onBlur={(event) => {
-          // The name under the chart opens it for a finger.
-          if (event.currentTarget.parentElement?.contains(event.relatedTarget)) return;
-          light(null);
-          setStep(null);
-        }}
       >
         {drawn && place && (
           <div aria-hidden>
@@ -483,7 +566,7 @@ export function LineChart({
                     d={drawn.others
                       .map(
                         ({ points }) =>
-                          `M${drawn.right + 1},${points[points.length - 1].y}h${STUB - 1}`,
+                          `M${drawn.right + 1},${points[points.length - 1]?.y ?? 0}h${STUB - 1}`,
                       )
                       .join("")}
                     strokeWidth={1.5}
@@ -491,9 +574,9 @@ export function LineChart({
                   />
                 ) : (
                   drawn.others.map(({ row, path }) => (
-                    <polyline
+                    <path
                       key={row}
-                      points={path}
+                      d={path}
                       strokeLinejoin="round"
                       className="stroke-mark opacity-60"
                     />
@@ -523,27 +606,31 @@ export function LineChart({
                   className="stroke-edge"
                 />
               </g>
+              {mark && (
+                <path
+                  d={`M${drawn.xOf(dayNumber(mark))},4V${drawn.bottom}`}
+                  strokeWidth={1.5}
+                  className="stroke-ink"
+                />
+              )}
+              {step !== null && (litLine || hasFigures) && (
+                <path
+                  d={`M${drawn.x(litLine ? date : step)},${TOP}V${drawn.bottom}`}
+                  className="stroke-edge"
+                />
+              )}
               {litLine && (
                 <g strokeLinejoin="round">
-                  {step !== null && (
-                    <line
-                      x1={drawn.x(date)}
-                      x2={drawn.x(date)}
-                      y1={TOP}
-                      y2={drawn.bottom}
-                      className="stroke-edge"
-                    />
-                  )}
                   <Course
                     path={litLine.path}
                     width={litLine.row === own ? 3 : 2.5}
                     around={6}
                     stroke={strokes.get(litLine.row)}
                   />
-                  {step !== null && (
+                  {step !== null && litPoint && (
                     <circle
-                      cx={drawn.x(date)}
-                      cy={litLine.points[date - litLine.first].y}
+                      cx={litPoint.x}
+                      cy={litPoint.y}
                       r={4}
                       strokeWidth={1.5}
                       fill={strokes.get(litLine.row)?.color ?? "var(--ink)"}
@@ -558,7 +645,7 @@ export function LineChart({
                 <span
                   key={value}
                   className="absolute -translate-y-1/2 text-right"
-                  style={{ width: AXIS - 6, top: drawn.y(value) }}
+                  style={{ width: drawn.axis - 6, top: drawn.y(value) }}
                 >
                   {tick(value, form)}
                 </span>
@@ -577,7 +664,7 @@ export function LineChart({
                   key={row}
                   row={row}
                   emblem={emblem}
-                  place={{ left: AXIS, top }}
+                  place={{ left: drawn.axis, top }}
                   className={lit?.row === row ? undefined : faded}
                 />
               ))}
@@ -593,6 +680,7 @@ export function LineChart({
                       lit?.row === row || (!lit && row === own) ? "font-semibold" : faded,
                       colored.includes(row) || lit?.row === row ? "text-ink" : "text-ink-2",
                     )}
+                    figure={hasFigures ? figureOf(row) : undefined}
                   >
                     {name}
                   </End>
@@ -603,6 +691,7 @@ export function LineChart({
                   emblem={litLine.emblem}
                   place={{ left: drawn.right + STUB + LEAD, top: litTop }}
                   className="font-semibold text-ink"
+                  figure={hasFigures ? figureOf(litLine.row) : undefined}
                 >
                   {litLine.name}
                 </End>
@@ -613,9 +702,9 @@ export function LineChart({
       </div>
       <div className="mt-0.5 flex">
         <ReadLine
-          lit={lit && { name: lit.name, figures: readOut }}
+          lit={lit && { name: lit.name, figures: readOut() }}
           shown={narrowed}
-          count=""
+          count={hasFigures && step !== null ? dateName(at[step], reads) : ""}
           hint=""
           onClear={narrowed ? () => setActions.clear() : undefined}
           onOpen={byTouch && isPressed ? () => onOpen(lit.row) : undefined}
@@ -639,15 +728,11 @@ function Course({
   stroke?: Stroke;
 }) {
   return (
-    <g strokeLinejoin="round">
-      <polyline points={path} strokeWidth={around} className="stroke-paper-2" />
-      {stroke.edge && <polyline points={path} strokeWidth={width + 1} stroke={stroke.edge} />}
+    <g strokeLinejoin="round" strokeLinecap="round">
+      <path d={path} strokeWidth={around} className="stroke-paper-2" />
+      {stroke.edge && <path d={path} strokeWidth={width + 1} stroke={stroke.edge} />}
       {/* Narrower in an edge, which then shows without a heavier line */}
-      <polyline
-        points={path}
-        strokeWidth={stroke.edge ? width - 0.5 : width}
-        stroke={stroke.color}
-      />
+      <path d={path} strokeWidth={stroke.edge ? width - 0.5 : width} stroke={stroke.color} />
     </g>
   );
 }
@@ -657,12 +742,15 @@ function End({
   row,
   place,
   className,
+  figure,
   children,
 }: {
   emblem: ReactNode;
   row: number;
   place: { left: number; top: number };
   className?: string;
+  /** At the right edge */
+  figure?: string;
   /** Its name, at the right end */
   children?: string;
 }) {
@@ -670,7 +758,7 @@ function End({
     <span
       data-line={row}
       className={cx("absolute flex h-[15px] items-center gap-1 whitespace-nowrap", className)}
-      style={place}
+      style={figure === undefined ? place : { ...place, right: 0 }}
     >
       {emblem}
       {children && (
@@ -678,6 +766,7 @@ function End({
           {children}
         </span>
       )}
+      {figure !== undefined && <b className="ml-auto pl-2 font-semibold">{figure}</b>}
     </span>
   );
 }

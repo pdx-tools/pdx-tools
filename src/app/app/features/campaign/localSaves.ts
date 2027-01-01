@@ -76,6 +76,7 @@ export function createLocalSaveRegistry(
   const references = {
     eu4: new WeakMap<File | FileSystemFileHandle, string>(),
     eu5: new WeakMap<File | FileSystemFileHandle, string>(),
+    vic3: new WeakMap<File | FileSystemFileHandle, string>(),
     hoi4: new WeakMap<File | FileSystemFileHandle, string>(),
   };
   const revisions = new Map<string, number>();

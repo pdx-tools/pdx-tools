@@ -370,7 +370,9 @@ export function useScrollPlace<T extends HTMLElement>() {
       element.scrollTop = place;
       if (Math.abs(element.scrollTop - place) < 1) settle();
     });
-    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    // The top is there at once, and the page can scroll to a row of its own.
+    if (place === 0) settle();
+    else if (element.firstElementChild) observer.observe(element.firstElementChild);
     element.addEventListener("wheel", settle, { once: true, passive: true });
     element.addEventListener("pointerdown", settle, { once: true });
     element.addEventListener("keydown", settle, { once: true });
