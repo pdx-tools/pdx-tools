@@ -203,6 +203,12 @@ pub fn achievements() -> Vec<Achievement> {
             difficulty: Difficulty::VeryHard,
         },
         Achievement {
+            id: 142,
+            name: String::from("Lucky Lucca"),
+            description: String::from("As Lucca, own Lucknow!"),
+            difficulty: Difficulty::Hard,
+        },
+        Achievement {
             id: 155,
             name: String::from("Back to the Piast"),
             description: String::from("As Mazovia or Silesia, form the nation of Poland."),
