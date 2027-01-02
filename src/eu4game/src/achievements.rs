@@ -490,6 +490,7 @@ impl<'a> AchievementHunter<'a> {
             self.mehmet_ambition(),
             self.tiger_of_mysore(),
             self.pandya_empire(),
+            self.lucky_lucca(),
             self.the_third_way(),
             //            self.gothic_invasion(),
         ]
@@ -3030,6 +3031,27 @@ impl<'a> AchievementHunter<'a> {
 
         let desc = "owns the Coromandel region and the Malabar, Mysore, and Rayalaseema areas";
         result.and(AchievementCondition::new(has_all_provinces, desc));
+        result
+    }
+
+    pub fn lucky_lucca(&self) -> AchievementResult {
+        let mut result = AchievementResult::new(142);
+        result.and(self.no_custom_nations());
+        result.and(self.normal_start_date());
+        result.and(self.has_not_switched_nation());
+
+        const LUCCA_NATION_TAG: &str = "LUC";
+
+        let starter = self.starting_country == LUCCA_NATION_TAG;
+        let desc = "started as Lucca";
+        result.and(AchievementCondition::new(starter, desc));
+
+        let correct_tag = self.tag == LUCCA_NATION_TAG;
+        let desc = "currently Lucca";
+        result.and(AchievementCondition::new(correct_tag, desc));
+
+        result.and(self.owns_core_province_condition(ProvinceId::from(523)));
+
         result
     }
 
