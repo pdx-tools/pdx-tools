@@ -28,10 +28,11 @@ fn each<P: GameFileSource + ?Sized>(
     mut f: impl FnMut(&str, Block<'_, '_>) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     for (path, data) in read_dir(fs, dir)? {
-        let parse = parse(&path, &data)?;
+        let parse = parse(fs, &path, &data)?;
         for field in parse.ast().fields() {
             if let Some(block) = field.value().and_then(|v| v.as_block()) {
-                f(&decode(field.key().as_bytes()), block)?;
+                let name = decode(field.key().as_bytes());
+                f(&name, block).or_else(|e| fs.tolerate(e.context(path.clone())))?;
             }
         }
     }
@@ -604,7 +605,7 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
     // Religions and what they contain: schools, icons, gurus and their
     // teachings
     each(fs, "common/religions", |group_name, group| {
-        harmonized(c, group_name, group)?;
+        harmonized(c, group_name, group).or_else(|e| fs.tolerate(e))?;
         for schools in subs(group, b"religious_schools") {
             for (school, school_block) in named(schools) {
                 if c.define(Kind::ReligiousSchool, &school) {
@@ -612,62 +613,8 @@ pub fn collect<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow:
                 }
             }
         }
-        for (religion, block) in named(group) {
-            if sub(block, b"country").is_none() && sub(block, b"province").is_none() {
-                continue;
-            }
-            harmonized(c, &religion, block)?;
-            for papacy in subs(block, b"papacy") {
-                papal_council(c, papacy)?;
-            }
-            if !c.define(Kind::Religion, &religion) {
-                continue;
-            }
-            blocks(
-                c,
-                Kind::Religion,
-                &religion,
-                block,
-                &[
-                    (b"country", Role::Base, Scope::Country, Scale::None),
-                    (b"province", Role::Base, Scope::Province, Scale::None),
-                    (
-                        b"country_as_secondary",
-                        Role::Secondary,
-                        Scope::Country,
-                        Scale::None,
-                    ),
-                ],
-            )?;
-            for icons in subs(block, b"orthodox_icons") {
-                for (icon, icon_block) in named(icons) {
-                    if c.define(Kind::OrthodoxIcon, &icon) {
-                        c.number(Kind::OrthodoxIcon, &icon);
-                        c.row(Kind::OrthodoxIcon, &icon).mixed(icon_block)?;
-                    }
-                }
-            }
-            for gurus in subs(block, b"gurus") {
-                for (guru, guru_block) in named(gurus) {
-                    if !c.define(Kind::Guru, &guru) {
-                        continue;
-                    }
-                    blocks(
-                        c,
-                        Kind::Guru,
-                        &guru,
-                        guru_block,
-                        &[(b"modifier", Role::Base, Scope::Country, Scale::None)],
-                    )?;
-                    for teachings in subs(guru_block, b"teachings") {
-                        for (teaching, teaching_block) in named(teachings) {
-                            if c.define(Kind::GuruTeaching, &teaching) {
-                                c.row(Kind::GuruTeaching, &teaching).mixed(teaching_block)?;
-                            }
-                        }
-                    }
-                }
-            }
+        for (name, block) in named(group) {
+            religion(fs, c, &name, block).or_else(|e| fs.tolerate(e))?;
         }
         Ok(())
     })?;
@@ -1247,7 +1194,7 @@ fn terrain<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyhow::Res
     }
     let path = "map/terrain.txt";
     let data = fs.read_file(path)?;
-    let parse = parse(path, &data)?;
+    let parse = parse(fs, path, &data)?;
     let Some(categories) = parse
         .ast()
         .get(b"categories")
@@ -1289,6 +1236,71 @@ fn copied<'c>(
     Ok(row)
 }
 
+/// A religion with its icons, gurus and papacy
+fn religion<P: GameFileSource + ?Sized>(
+    fs: &P,
+    c: &mut Collector,
+    religion: &str,
+    block: Block<'_, '_>,
+) -> anyhow::Result<()> {
+    if sub(block, b"country").is_none() && sub(block, b"province").is_none() {
+        return Ok(());
+    }
+    harmonized(c, religion, block).or_else(|e| fs.tolerate(e))?;
+    for papacy in subs(block, b"papacy") {
+        papal_council(c, papacy)?;
+    }
+    if !c.define(Kind::Religion, religion) {
+        return Ok(());
+    }
+    blocks(
+        c,
+        Kind::Religion,
+        religion,
+        block,
+        &[
+            (b"country", Role::Base, Scope::Country, Scale::None),
+            (b"province", Role::Base, Scope::Province, Scale::None),
+            (
+                b"country_as_secondary",
+                Role::Secondary,
+                Scope::Country,
+                Scale::None,
+            ),
+        ],
+    )?;
+    for icons in subs(block, b"orthodox_icons") {
+        for (icon, icon_block) in named(icons) {
+            if c.define(Kind::OrthodoxIcon, &icon) {
+                c.number(Kind::OrthodoxIcon, &icon);
+                c.row(Kind::OrthodoxIcon, &icon).mixed(icon_block)?;
+            }
+        }
+    }
+    for gurus in subs(block, b"gurus") {
+        for (guru, guru_block) in named(gurus) {
+            if !c.define(Kind::Guru, &guru) {
+                continue;
+            }
+            blocks(
+                c,
+                Kind::Guru,
+                &guru,
+                guru_block,
+                &[(b"modifier", Role::Base, Scope::Country, Scale::None)],
+            )?;
+            for teachings in subs(guru_block, b"teachings") {
+                for (teaching, teaching_block) in named(teachings) {
+                    if c.define(Kind::GuruTeaching, &teaching) {
+                        c.row(Kind::GuruTeaching, &teaching).mixed(teaching_block)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The bonus for harmonizing with a religion or group
 fn harmonized(c: &mut Collector, name: &str, block: Block<'_, '_>) -> anyhow::Result<()> {
     if let Some(modifier) = scalar(block, b"harmonized_modifier")
@@ -1315,7 +1327,7 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
     let files = read_dir(fs, "common/subject_types")?;
     let parses = files
         .iter()
-        .map(|(path, data)| parse(path, data))
+        .map(|(path, data)| parse(fs, path, data))
         .collect::<anyhow::Result<Vec<_>>>()?;
     // The types are all declared as empty blocks before they are defined
     let mut types: BTreeMap<String, SubjectType> = BTreeMap::new();
@@ -1329,9 +1341,12 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
             let role = match field.key().as_bytes() {
                 b"copy_from" => {
                     let parent = scalar(block, b"copy_from").and_then(|x| types.get(&x));
-                    subject_type = parent
-                        .with_context(|| format!("{name} copies an unknown subject type"))?
-                        .clone();
+                    match parent {
+                        Some(parent) => subject_type = parent.clone(),
+                        None => {
+                            fs.tolerate(anyhow::anyhow!("{name} copies an unknown subject type"))?
+                        }
+                    }
                     continue;
                 }
                 b"cities_required_for_bonuses" => {
@@ -1350,8 +1365,10 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
             };
             match field.value().and_then(|v| v.as_block()) {
                 Some(block) => {
-                    let modifier = scalar(block, b"modifier")
-                        .with_context(|| format!("{name} has an unnamed modifier"))?;
+                    let Some(modifier) = scalar(block, b"modifier") else {
+                        fs.tolerate(anyhow::anyhow!("{name} has an unnamed modifier"))?;
+                        continue;
+                    };
                     let trigger = sub(block, b"trigger");
                     subject_type.modifiers.push((role, modifier, trigger));
                 }
@@ -1371,9 +1388,13 @@ fn subject_types<P: GameFileSource + ?Sized>(fs: &P, c: &mut Collector) -> anyho
             let trigger = trigger.map(|x| c.compile(x));
             let trees = cities.into_iter().chain(trigger).collect();
             let condition = c.add_condition(Root::Country, all(trees));
-            copied(c, Kind::SubjectType, name, modifier)?
-                .role(*role)
-                .condition(condition);
+            match copied(c, Kind::SubjectType, name, modifier) {
+                Ok(row) => row.role(*role).condition(condition),
+                Err(e) => {
+                    fs.tolerate(e)?;
+                    continue;
+                }
+            };
         }
         if subject_type.forcelimit_to_overlord != 0 {
             let condition = c.add_condition(Root::Country, all(cities.into_iter().collect()));

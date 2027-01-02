@@ -1,7 +1,27 @@
-use crate::{FileProvider, Game, create_provider, steam};
+use crate::{Game, Source, steam};
 use anyhow::{Context, Result};
 use regex::bytes::Regex;
+use std::fmt;
 use std::path::{Path, PathBuf};
+
+/// A compiled version of a game, or of a mod for it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    /// The asset version of the game, like `1.37`
+    pub version: String,
+    pub mod_id: Option<String>,
+}
+
+/// The name of the release's directory and bundle: `1.37`, or `anbennar-1.37`
+/// for a mod
+impl fmt::Display for Release {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(id) = &self.mod_id {
+            write!(f, "{id}-")?;
+        }
+        f.write_str(&self.version)
+    }
+}
 
 /// The game sources of a command: the supplied path, or else the installed
 /// games. `game` skips the detection for a path, and selects one installation.
@@ -9,7 +29,7 @@ pub fn find_sources(path: Option<&Path>, game: Option<Game>) -> Result<Vec<(Game
     if let Some(path) = path {
         let game = match game {
             Some(game) => game,
-            None => Game::detect(&create_provider(path)?)?,
+            None => Game::detect(&Source::open(path)?)?,
         };
         return Ok(vec![(game, path.to_owned())]);
     }
@@ -44,15 +64,12 @@ pub fn asset_version(version: &str) -> Result<String> {
 ///
 /// EU5 has it only in the executable, which a bundle does not contain. Other
 /// games have it in the launcher settings.
-pub fn recorded_version<P: FileProvider + ?Sized>(
-    provider: &P,
-    game: Game,
-) -> Result<Option<String>> {
+pub fn recorded_version(files: &Source, game: Game) -> Result<Option<String>> {
     if game != Game::Eu5 {
-        return crate::launcher::raw_version(provider);
+        return crate::launcher::raw_version(files);
     }
-    match game.find_executable(provider) {
-        Some(executable) => Ok(eu5_executable_version(&provider.read_file(&executable)?)),
+    match game.find_executable(files) {
+        Some(executable) => Ok(eu5_executable_version(&files.read(&executable)?)),
         None => Ok(None),
     }
 }
@@ -81,14 +98,14 @@ fn eu5_executable_version(executable: &[u8]) -> Option<String> {
 /// Find the asset version of a game source. The version that the game files
 /// record must agree with a declared version. Without a recorded version, use
 /// the declared version or a bundle file name such as `eu5-1.3.zip`.
-pub fn detect_version<P: FileProvider + ?Sized>(
-    provider: &P,
+pub fn detect_version(
+    files: &Source,
     source: &Path,
     game: Game,
     declared: Option<&str>,
 ) -> Result<String> {
     let declared = declared.map(asset_version).transpose()?;
-    if let Some(version) = recorded_version(provider, game)? {
+    if let Some(version) = recorded_version(files, game)? {
         let version = asset_version(&version)?;
         if let Some(declared) = declared {
             anyhow::ensure!(
@@ -111,7 +128,6 @@ pub fn detect_version<P: FileProvider + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DirectoryProvider;
 
     fn eu5_source(executable: &[u8]) -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
@@ -121,7 +137,7 @@ mod tests {
     }
 
     fn detect(dir: &Path, game: Game, declared: Option<&str>) -> Result<String> {
-        detect_version(&DirectoryProvider::new(dir), dir, game, declared)
+        detect_version(&Source::open(dir)?, dir, game, declared)
     }
 
     #[test]
@@ -154,9 +170,9 @@ mod tests {
     #[test]
     fn eu5_bundle_uses_the_declared_version_or_its_name() {
         let dir = tempfile::tempdir().unwrap();
-        let provider = DirectoryProvider::new(dir.path());
+        let files = Source::open(dir.path()).unwrap();
         let bundle = Path::new("eu5-1.2.zip");
-        let detect = |declared| detect_version(&provider, bundle, Game::Eu5, declared).unwrap();
+        let detect = |declared| detect_version(&files, bundle, Game::Eu5, declared).unwrap();
         assert_eq!(detect(None), "1.2");
         assert_eq!(detect(Some("1.3.11")), "1.3");
     }

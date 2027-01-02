@@ -4,6 +4,7 @@ mod compile;
 mod fetch_game;
 mod images;
 mod installed;
+mod mods;
 mod pack;
 mod refresh;
 pub(crate) mod steam_builds;

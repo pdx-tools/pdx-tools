@@ -1,8 +1,9 @@
 use crate::asset_compilers::CompileMode;
 use crate::asset_source::{detect_version, find_sources};
 use crate::bundler::{AssetBundler, AssetManifest};
+use crate::cli::mods::ModArgs;
 use crate::images::RustImageProcessor;
-use crate::{FileAccessTracker, Game, create_provider};
+use crate::{Game, Source};
 use anyhow::{Context, Result};
 use clap::Args;
 use std::io::stdout;
@@ -27,12 +28,16 @@ pub struct BundleArgs {
     /// Version of the source game files. Use only if detection is not possible.
     #[clap(long = "game-version", alias = "version")]
     version: Option<String>,
+
+    #[clap(flatten)]
+    game_mod: ModArgs,
 }
 
 impl BundleArgs {
     pub fn run(&self) -> Result<ExitCode> {
+        let game = self.game_mod.game(self.game)?;
         anyhow::ensure!(
-            self.version.is_none() || self.game_directory.is_some() || self.game.is_some(),
+            self.version.is_none() || self.game_directory.is_some() || game.is_some(),
             "Use --game or a source path with --game-version"
         );
         let imaging = RustImageProcessor::create()?;
@@ -41,33 +46,29 @@ impl BundleArgs {
             None => PathBuf::from("."),
         };
 
-        let sources = find_sources(self.game_directory.as_deref(), self.game)?;
+        let sources = find_sources(self.game_directory.as_deref(), game)?;
 
         // Process each game
         for (game, game_directory) in sources {
             println!("\n=== Bundling {} ===\n", game);
 
-            let provider = create_provider(&game_directory)?;
-            let version =
-                detect_version(&provider, &game_directory, game, self.version.as_deref())?;
+            let source = Source::open(&game_directory)?;
+            let version = detect_version(&source, &game_directory, game, self.version.as_deref())?;
 
-            let tracking_provider = FileAccessTracker::new(provider);
+            let release = self.game_mod.release(version);
+
             // Pack the launcher settings: they give the version of the bundle.
-            crate::launcher::raw_version(&tracking_provider)?;
-            game.compile_assets(
-                &tracking_provider,
-                &imaging,
-                &version,
-                &out_dir,
-                CompileMode::Trace,
-            )?;
+            let settings = crate::launcher::settings_path(&source);
+            let files = self.game_mod.files(source, &game_directory)?;
+            if let Some(path) = settings {
+                files.read(path)?;
+            }
+            game.compile_assets(&files, &imaging, &release, &out_dir, CompileMode::Trace)?;
 
-            let zip_filename = format!("{game}-{version}.zip");
+            let zip_filename = format!("{game}-{release}.zip");
 
-            // Extract tracked file access
-            let accessed_files = tracking_provider.get_accessed_files();
-
-            let manifest = AssetManifest::new(version, game_directory.clone(), accessed_files);
+            let manifest =
+                AssetManifest::new(release.version, game_directory.clone(), files.reads());
 
             {
                 let out = stdout().lock();
@@ -83,7 +84,7 @@ impl BundleArgs {
                 .unwrap_or_else(|| PathBuf::from(&zip_filename));
 
             let bundler = AssetBundler::new(manifest, out_file);
-            let stats = bundler.bundle(&tracking_provider)?;
+            let stats = bundler.bundle(&files)?;
 
             println!("Files added: {}", stats.files_added);
             println!(

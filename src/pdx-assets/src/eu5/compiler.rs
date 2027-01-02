@@ -3,13 +3,14 @@ use crate::asset_compilers::{CompileMode, load_images};
 use crate::images::{
     Color, Geometry, MontageRequest, MontageSizing, OutputFormat, ScaleFilter, WebpQuality,
 };
-use crate::{FileProvider, ImageProcessor};
+use crate::{GameFiles, ImageProcessor};
 use anyhow::Result;
 use eu5app::game_data::{
-    GoodsData, LocalizationsData,
+    GameDataError, GoodsData, LocalizationsData,
     game_install::{GameFileSource, RawGameData},
 };
 use rayon::prelude::*;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 const TRADE_GOODS_ICON_PATH: &str = "game/main_menu/gfx/interface/icons/trade_goods";
@@ -18,62 +19,52 @@ const FLAGS_PER_ATLAS: usize = 128;
 /// the extra full-size flags.
 const ATLASES_PER_BATCH: usize = 2;
 
-struct FileProviderAdapter<P>(P);
+struct Eu5Source<'a>(&'a GameFiles);
 
-impl<P> GameFileSource for FileProviderAdapter<P>
-where
-    P: FileProvider,
-{
+impl Eu5Source<'_> {
+    fn error(&self, e: anyhow::Error, path: &str) -> GameDataError {
+        if self.0.exists(path) {
+            GameDataError::Io(std::io::Error::other(e), String::from(path))
+        } else {
+            GameDataError::MissingFile(String::from(path))
+        }
+    }
+}
+
+impl GameFileSource for Eu5Source<'_> {
     fn open_file<'a>(
         &'a self,
         path: &str,
-    ) -> std::result::Result<Box<dyn std::io::Read + 'a>, eu5app::game_data::GameDataError> {
-        self.0
-            .open_file(path)
-            .map_err(|e| map_provider_error(e, path))
+    ) -> std::result::Result<Box<dyn Read + 'a>, GameDataError> {
+        let data = self.0.read(path).map_err(|e| self.error(e, path))?;
+        Ok(Box::new(Cursor::new(data)))
     }
 
-    fn read_to_string(
-        &self,
-        path: &str,
-    ) -> std::result::Result<String, eu5app::game_data::GameDataError> {
-        self.0
-            .read_to_string(path)
-            .map_err(|e| map_provider_error(e, path))
+    fn read_to_string(&self, path: &str) -> std::result::Result<String, GameDataError> {
+        let text = self.0.read_to_string(path);
+        text.map_err(|e| self.error(e, path))
     }
 
     fn walk_directory(
         &self,
         path: &str,
         ends_with: &[&str],
-    ) -> std::result::Result<Vec<String>, eu5app::game_data::GameDataError> {
-        self.0
-            .walk_directory(path, ends_with)
-            .map_err(|e| map_provider_error(e, path))
+    ) -> std::result::Result<Vec<String>, GameDataError> {
+        Ok(self.0.list(path, ends_with))
     }
 }
 
-fn map_provider_error(e: anyhow::Error, path: &str) -> eu5app::game_data::GameDataError {
-    let message = e.to_string();
-    if message.contains("File not found") || message.contains("No such file or directory") {
-        eu5app::game_data::GameDataError::MissingFile(String::from(path))
-    } else {
-        eu5app::game_data::GameDataError::Io(std::io::Error::other(e), String::from(path))
-    }
-}
-
-pub fn compile_game_bundle<P, I>(
-    fs: &P,
+pub fn compile_game_bundle<I>(
+    fs: &GameFiles,
     imaging: &I,
     out_dir: &Path,
     mode: CompileMode,
 ) -> Result<()>
 where
-    P: FileProvider,
     I: ImageProcessor,
 {
-    let provider = FileProviderAdapter(fs);
-    let (raw_game_data, texture_builder) = RawGameData::from_source(&provider)?;
+    let source = Eu5Source(fs);
+    let (raw_game_data, texture_builder) = RawGameData::from_source(&source)?;
 
     // Collect goods icon paths before the trace check so DDS files are accessed
     // during bundle tracing even when skipping image processing.
@@ -196,14 +187,13 @@ where
 /// Render every scoped coat of arms and montage consecutive chunks of 128 sorted
 /// keys into multi-resolution flag atlases. Sorting makes the split
 /// reproducible and usually keeps a country's named variants together.
-fn translate_flags<I, P>(
+fn translate_flags<I>(
     imaging: &I,
     version_dir: &Path,
-    renderer: &crate::eu5::coat_of_arms::Eu5FlagRenderer<P>,
+    renderer: &crate::eu5::coat_of_arms::Eu5FlagRenderer,
 ) -> Result<()>
 where
     I: ImageProcessor,
-    P: FileProvider + ?Sized,
 {
     let flags_dir = version_dir.join("common").join("images").join("flags");
     if flags_dir.exists() {

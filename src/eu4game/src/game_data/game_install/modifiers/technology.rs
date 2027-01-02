@@ -20,7 +20,7 @@ pub fn groups<P: GameFileSource + ?Sized>(fs: &P) -> anyhow::Result<Vec<Group>> 
     let data = fs
         .read_file(path)
         .with_context(|| format!("no {path}: {INCOMPLETE}"))?;
-    let technology = parse(path, &data)?;
+    let technology = parse(fs, path, &data)?;
     let groups = technology
         .ast()
         .get(b"groups")
@@ -91,7 +91,7 @@ pub fn tables<P: GameFileSource + ?Sized>(
     mut f: impl FnMut(Table<'_, '_>) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     for (path, data) in read_dir(fs, "common/technologies")? {
-        let parse = parse(&path, &data)?;
+        let parse = parse(fs, &path, &data)?;
         let root = parse.ast();
         // A blank file, or one that is all comments
         if root.fields().next().is_none() {

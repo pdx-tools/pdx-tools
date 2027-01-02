@@ -37,6 +37,13 @@ pub trait GameFileSource {
     /// the parser keeps what the later file has.
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>>;
 
+    /// Report a definition that the parser can do without. The game's own files
+    /// have none, so it is an error that ends the parse, unless the source is
+    /// of a mod and lets it pass.
+    fn tolerate(&self, problem: anyhow::Error) -> anyhow::Result<()> {
+        Err(problem)
+    }
+
     /// The script files of a directory, in the order of their paths: its
     /// `.txt` files, except those that document the directory for modders,
     /// like `readme.txt` and `_documentation.txt`
@@ -71,7 +78,6 @@ pub struct RawGameData {
     religious_rebels: HashMap<String, religion::ReligiousRebels>,
     units: Vec<(String, UnitFile)>,
     modifiers: modifiers::ModifierCatalog,
-    images: UiImages,
     province_colors: Vec<(Rgb, ProvinceId)>,
 }
 
@@ -83,12 +89,53 @@ pub struct ImageSource {
     pub path: String,
 }
 
-/// The textures of the app's atlases, each sorted by key
+/// The textures of the app's atlases, each sorted by key for a deterministic
+/// montage
 #[derive(Debug)]
 pub struct UiImages {
     pub trade_company_investments: Vec<ImageSource>,
     pub ruler_personalities: Vec<ImageSource>,
     pub advisors: Vec<ImageSource>,
+}
+
+impl UiImages {
+    pub fn from_source<S: GameFileSource + ?Sized>(fs: &S) -> anyhow::Result<Self> {
+        let sprites = "interface/trade_company_investments_view.gfx";
+        let sprites = sprites::parse_sprites(&fs.read_file(sprites)?)
+            .with_context(|| format!("unable to parse {sprites}"))?;
+        let sprites: HashMap<String, PathBuf> = sprites
+            .into_iter()
+            .map(|x| (x.name, x.texturefile))
+            .collect();
+        let trade_company_investments = investments(fs)?.into_iter().map(|(key, investment)| {
+            let path = sprites
+                .get(&investment.sprite)
+                .with_context(|| format!("trade company investment {key} lacks its sprite"))?;
+            let path = path.display().to_string();
+            Ok(ImageSource { key, path })
+        });
+
+        let ruler_personalities = ruler_personalities(fs)?.into_iter().map(|(key, traits)| {
+            let path = traits
+                .iter()
+                .flat_map(|name| [name.clone(), name.replace("_opposite", "")])
+                .map(|name| format!("gfx/interface/ideas_EU4/{name}.dds"))
+                .find(|path| fs.file_exists(path))
+                .with_context(|| format!("ruler personality {key} lacks an image"))?;
+            Ok(ImageSource { key, path })
+        });
+
+        let advisors = advisor_types(fs)?.into_keys().map(|key| ImageSource {
+            path: format!("gfx/interface/advisors/{key}.dds"),
+            key,
+        });
+
+        Ok(Self {
+            trade_company_investments: trade_company_investments.collect::<anyhow::Result<_>>()?,
+            ruler_personalities: ruler_personalities.collect::<anyhow::Result<_>>()?,
+            advisors: advisors.collect(),
+        })
+    }
 }
 
 impl RawGameData {
@@ -98,18 +145,21 @@ impl RawGameData {
         let localization = english_localization(fs)?;
 
         let countries = generate_countries(fs, &localization)?;
-        let (trade_companies, trade_company_investments) =
-            generate_trade_company_investments(fs, &localization)?;
-        let (personalities, ruler_personalities) = generate_ruler_personalities(fs, &localization)?;
-        let (advisors, advisor_images) = generate_advisors(fs, &localization)?;
-        let images = UiImages {
-            trade_company_investments,
-            ruler_personalities,
-            advisors: advisor_images,
-        };
+        let named = |key: String| localization.get(&key).map(|text| (key, text.clone()));
+        let trade_companies = (investments(fs)?.into_keys().filter_map(named))
+            .map(|(key, text)| (key, text.replace("[Root.GetAdjective] ", "")))
+            .collect();
+        let personalities = ruler_personalities(fs)?
+            .into_keys()
+            .filter_map(named)
+            .collect();
+        let advisors = (advisor_types(fs)?.into_keys())
+            .map(|key| Ok((key.clone(), localized(fs, &localization, &key)?)))
+            .collect::<anyhow::Result<_>>()?;
         let province_map = map::ProvinceMap::decode(
             &fs.read_file("map/definition.csv")?,
             &fs.read_file("map/provinces.bmp")?,
+            |strays| fs.tolerate(strays),
         )?;
         let terrain_txt = map::parse_terrain_txt(&fs.read_file("map/terrain.txt")?)?;
         let (total_provinces, provinces) =
@@ -144,14 +194,8 @@ impl RawGameData {
             religious_rebels,
             units,
             modifiers,
-            images,
             province_colors,
         })
-    }
-
-    /// The textures of the app's atlases
-    pub fn images(&self) -> &UiImages {
-        &self.images
     }
 
     /// The color of each province of the map, and black for province 0,
@@ -338,7 +382,12 @@ fn english_localization<S: GameFileSource + ?Sized>(
     let mut result = HashMap::new();
 
     // Walk the localisation directory to find all english.yml files
-    let localization_files = fs.walk_directory("localisation", &["english.yml"])?;
+    let mut localization_files = fs.walk_directory("localisation", &["english.yml"])?;
+    // A mod changes the game's texts in this directory
+    localization_files.sort_by_key(|path| {
+        let path = path.to_ascii_lowercase();
+        path.starts_with("localisation/replace/")
+    });
 
     for file_path in localization_files {
         let data = String::from_utf8(fs.read_file(&file_path)?)
@@ -348,6 +397,19 @@ fn english_localization<S: GameFileSource + ?Sized>(
     }
 
     Ok(result)
+}
+
+/// The English text of a key. Without one, it is the key, as in the game.
+fn localized<S: GameFileSource + ?Sized>(
+    fs: &S,
+    localization: &HashMap<String, String>,
+    key: &str,
+) -> anyhow::Result<String> {
+    if let Some(text) = localization.get(key) {
+        return Ok(text.clone());
+    }
+    fs.tolerate(anyhow::anyhow!("{key} lacks an English text"))?;
+    Ok(key.to_string())
 }
 
 fn parse_localization(data: &str) -> HashMap<String, String> {
@@ -397,16 +459,10 @@ fn generate_countries<S: GameFileSource + ?Sized>(
 
     let mut countries = Vec::new();
     for tag in tags {
-        let name = localization
-            .get(tag.as_str())
-            .with_context(|| format!("country {tag} lacks a name"))?;
-        let adjective = localization
-            .get(&format!("{tag}_ADJ"))
-            .with_context(|| format!("country {tag} lacks an adjective"))?;
         countries.push(Country {
             tag,
-            name: name.clone(),
-            adjective: adjective.clone(),
+            name: localized(fs, localization, tag.as_str())?,
+            adjective: localized(fs, localization, &format!("{tag}_ADJ"))?,
             culturegfx: String::from("westerngfx"),
         });
     }
@@ -414,158 +470,46 @@ fn generate_countries<S: GameFileSource + ?Sized>(
     Ok(countries)
 }
 
-/// Localized names by key, and the texture of each key's image sorted by key
-type NamesAndImages = (HashMap<String, String>, Vec<ImageSource>);
-
-/// The names of the trade company investments, and the texture of each
-fn generate_trade_company_investments<S: GameFileSource + ?Sized>(
-    fs: &S,
-    localization: &HashMap<String, String>,
-) -> anyhow::Result<NamesAndImages> {
-    #[derive(Debug, Deserialize)]
-    struct InvestmentData {
-        pub sprite: String,
-    }
-
-    let mut data: HashMap<String, InvestmentData> = HashMap::new();
-    for file in fs.scripts("common/tradecompany_investments")? {
-        let file_data = fs.read_file(&file)?;
-        let investments: HashMap<String, InvestmentData> =
-            deserialize(&file_data).with_context(|| format!("unable to parse {file}"))?;
-        data.extend(investments);
-    }
-
-    let gfx_data = fs.read_file("interface/trade_company_investments_view.gfx")?;
-    let gfx = sprites::parse_sprites(&gfx_data)
-        .context("unable to parse interface/trade_company_investments_view.gfx")?;
-    let sprites: HashMap<String, PathBuf> =
-        gfx.into_iter().map(|x| (x.name, x.texturefile)).collect();
-    let mut sprite_images = data
-        .iter()
-        .map(|(name, investment)| {
-            let sprite_path = sprites
-                .get(&investment.sprite)
-                .with_context(|| format!("trade company investment {name} lacks its sprite"))?;
-            Ok(ImageSource {
-                key: name.clone(),
-                path: sprite_path.display().to_string(),
-            })
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
-
-    // Sort for a deterministic montage: the source is a hash map, whose
-    // iteration order otherwise reshuffles the atlas on every build.
-    sprite_images.sort();
-
-    let name_ids: HashSet<_> = data.keys().map(|name_id| name_id.as_str()).collect();
-
-    let translate: HashMap<_, _> = localization
-        .iter()
-        .filter_map(|(k, v)| {
-            if name_ids.contains(k.as_str()) {
-                Some((k.clone(), v.replace("[Root.GetAdjective] ", "")))
-            } else {
-                None
-            }
-        })
-        .collect();
-
-    Ok((translate, sprite_images))
+#[derive(Debug, Deserialize)]
+struct Investment {
+    sprite: String,
 }
 
-/// The names of the ruler personalities, and the texture of each
-fn generate_ruler_personalities<S: GameFileSource + ?Sized>(
-    fs: &S,
-    localization: &HashMap<String, String>,
-) -> anyhow::Result<NamesAndImages> {
-    let personality_files = fs.scripts("common/ruler_personalities")?;
-
-    let mut personalities_map: HashMap<String, PathBuf> = HashMap::new();
-    for person_file in personality_files {
-        let data = fs.read_file(&person_file)?;
-        let parsed_persons = personalities::personalities(&data)
-            .with_context(|| format!("unable to parse {person_file}"))?;
-
-        for (personality, possible_traits) in parsed_persons.into_iter() {
-            let actual_trait = possible_traits
-                .iter()
-                .find_map(|possible| {
-                    let p = format!("gfx/interface/ideas_EU4/{}.dds", possible);
-                    let backup = format!(
-                        "gfx/interface/ideas_EU4/{}.dds",
-                        possible.replace("_opposite", "")
-                    );
-
-                    if fs.file_exists(&p) {
-                        Some(p)
-                    } else if fs.file_exists(&backup) {
-                        Some(backup)
-                    } else {
-                        None
-                    }
-                })
-                .ok_or_else(|| {
-                    anyhow::anyhow!("unable to find personality imaging for {}", personality)
-                })?;
-
-            personalities_map.insert(personality, PathBuf::from(actual_trait));
-        }
-    }
-
-    let mut personalities_order = personalities_map
-        .iter()
-        .map(|(name, path)| ImageSource {
-            key: name.clone(),
-            path: path.display().to_string(),
-        })
-        .collect::<Vec<_>>();
-    personalities_order.sort_unstable();
-
-    let translate: HashMap<_, _> = localization
-        .iter()
-        .filter(|(k, _v)| personalities_map.contains_key(*k))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-
-    Ok((translate, personalities_order))
+fn investments<S: GameFileSource + ?Sized>(fs: &S) -> anyhow::Result<BTreeMap<String, Investment>> {
+    parse_scripts(fs, "common/tradecompany_investments", |data| {
+        Ok(deserialize(data)?)
+    })
 }
 
-/// The names of the advisor types, and the texture of each
-fn generate_advisors<S: GameFileSource + ?Sized>(
+/// The ruler personalities, with the textures that each can have
+fn ruler_personalities<S: GameFileSource + ?Sized>(
     fs: &S,
-    localization: &HashMap<String, String>,
-) -> anyhow::Result<NamesAndImages> {
-    let advisor_files = fs.scripts("common/advisortypes")?;
+) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    parse_scripts(
+        fs,
+        "common/ruler_personalities",
+        personalities::personalities,
+    )
+}
 
-    let mut advisors = Vec::new();
-    for advisor_file in advisor_files {
-        let data = fs.read_file(&advisor_file)?;
-        let advise: HashMap<String, IgnoredAny> =
-            deserialize(&data).with_context(|| format!("unable to parse {advisor_file}"))?;
+fn advisor_types<S: GameFileSource + ?Sized>(
+    fs: &S,
+) -> anyhow::Result<BTreeMap<String, IgnoredAny>> {
+    parse_scripts(fs, "common/advisortypes", |data| Ok(deserialize(data)?))
+}
 
-        for advisor in advise.keys() {
-            let name = localization
-                .get(advisor)
-                .with_context(|| format!("advisor type {advisor} lacks a name"))?;
-            advisors.push((advisor.clone(), name.clone()));
-        }
+/// What the scripts of a directory define by name, where a later file wins
+fn parse_scripts<S: GameFileSource + ?Sized, T>(
+    fs: &S,
+    dir: &str,
+    parse: impl Fn(&[u8]) -> anyhow::Result<HashMap<String, T>>,
+) -> anyhow::Result<BTreeMap<String, T>> {
+    let mut result = BTreeMap::new();
+    for file in fs.scripts(dir)? {
+        let data = fs.read_file(&file)?;
+        result.extend(parse(&data).with_context(|| format!("unable to parse {file}"))?);
     }
-
-    let mut advisors_montage = advisors
-        .iter()
-        .map(|(advisor, _)| ImageSource {
-            key: advisor.clone(),
-            path: format!("gfx/interface/advisors/{}.dds", advisor),
-        })
-        .collect::<Vec<_>>();
-
-    // Sort for a deterministic montage: the source is a hash map, whose
-    // iteration order otherwise reshuffles the atlas on every build.
-    advisors_montage.sort();
-
-    let translate = advisors.into_iter().collect::<HashMap<_, _>>();
-
-    Ok((translate, advisors_montage))
+    Ok(result)
 }
 
 fn generate_provinces<S: GameFileSource + ?Sized>(
@@ -578,10 +522,12 @@ fn generate_provinces<S: GameFileSource + ?Sized>(
         .context("unable to parse map/default.map")?;
     let ocean_provs: HashSet<_> = default_map.sea_starts.iter().copied().collect();
     let lake_provs: HashSet<_> = default_map.lakes.iter().copied().collect();
+    // Like water, stray pixels do not join one landmass to another.
     let water_provs: HashSet<_> = ocean_provs
         .iter()
         .chain(lake_provs.iter())
         .map(|id| id.as_u16())
+        .chain([0])
         .collect();
 
     let climate = if fs.file_exists("map/climate.txt") {
@@ -789,8 +735,15 @@ fn extract_units<S: GameFileSource + ?Sized>(fs: &S) -> anyhow::Result<Vec<(Stri
     let mut units = Vec::new();
     for unit_file in unit_files {
         let data = fs.read_file(&unit_file)?;
-        let unit: UnitFile =
-            deserialize(&data).with_context(|| format!("unable to parse {unit_file}"))?;
+        let unit: UnitFile = match deserialize(&data) {
+            Ok(unit) => unit,
+            Err(e) => {
+                fs.tolerate(
+                    anyhow::Error::from(e).context(format!("unable to parse {unit_file}")),
+                )?;
+                continue;
+            }
+        };
 
         // Extract filename without extension
         let filename = Path::new(&unit_file)
@@ -814,12 +767,20 @@ fn generate_religions<S: GameFileSource + ?Sized>(
 )> {
     let mut religions = BTreeMap::new();
     for file in fs.scripts("common/religions")? {
-        let file_religions =
-            religion::parse_enhanced_religions(&fs.read_file(&file)?, localization)
-                .with_context(|| format!("unable to read {file}"))?;
+        let file_religions = religion::parse_religions(&fs.read_file(&file)?)
+            .with_context(|| format!("unable to read {file}"))?;
         religions.extend(file_religions.into_iter().map(|x| (x.id.clone(), x)));
     }
-    let data: Vec<_> = religions.into_values().collect();
+    let data = religions.into_values().map(|religion| {
+        Ok(religion::Religion {
+            name: localized(fs, localization, &religion.id)?,
+            group: religion.group,
+            id: religion.id,
+            colors: religion.colors,
+            allowed_conversions: religion.allowed_conversions,
+        })
+    });
+    let data = data.collect::<anyhow::Result<Vec<_>>>()?;
 
     // Get religious rebels data
     let rebel_files = fs.scripts("common/rebel_types")?;
@@ -839,7 +800,10 @@ fn generate_religions<S: GameFileSource + ?Sized>(
 
 /// Files in memory for tests, by their path
 #[cfg(test)]
-pub(crate) struct TestFiles(BTreeMap<String, Vec<u8>>);
+pub(crate) struct TestFiles {
+    files: BTreeMap<String, Vec<u8>>,
+    is_mod: bool,
+}
 
 #[cfg(test)]
 impl TestFiles {
@@ -847,7 +811,18 @@ impl TestFiles {
         let files = files
             .iter()
             .map(|(path, data)| (path.to_string(), data.as_ref().to_vec()));
-        Self(files.collect())
+        Self {
+            files: files.collect(),
+            is_mod: false,
+        }
+    }
+
+    /// Files of a mod, whose problems pass
+    pub(crate) fn of_mod<D: AsRef<[u8]>>(files: &[(&str, D)]) -> Self {
+        Self {
+            is_mod: true,
+            ..Self::new(files)
+        }
     }
 }
 
@@ -855,22 +830,26 @@ impl TestFiles {
 impl GameFileSource for TestFiles {
     fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
         let data = self
-            .0
+            .files
             .get(path)
             .with_context(|| format!("no file {path}"))?;
         Ok(data.clone())
     }
 
     fn file_exists(&self, path: &str) -> bool {
-        self.0.contains_key(path)
+        self.files.contains_key(path)
     }
 
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>> {
         let prefix = format!("{path}/");
-        let files = self.0.keys().filter(|file| {
+        let files = self.files.keys().filter(|file| {
             file.starts_with(&prefix) && ends_with.iter().any(|suffix| file.ends_with(suffix))
         });
         Ok(files.cloned().collect())
+    }
+
+    fn tolerate(&self, problem: anyhow::Error) -> anyhow::Result<()> {
+        if self.is_mod { Ok(()) } else { Err(problem) }
     }
 }
 
@@ -893,6 +872,44 @@ mod tests {
         let units = extract_units(&fs).unwrap();
         let names: Vec<_> = units.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["western_medieval_infantry"]);
+    }
+
+    #[test]
+    fn a_problem_of_a_mod_costs_only_its_definition() {
+        let files = [
+            ("common/country_tags/00_tags.txt", "I00 = \"a.txt\""),
+            (
+                "common/units/a.txt",
+                "type = cavalry maneuver = 2 maneuver = 2",
+            ),
+            ("common/units/b.txt", "type = infantry"),
+        ];
+        extract_units(&TestFiles::new(&files)).unwrap_err();
+        generate_countries(&TestFiles::new(&files), &HashMap::new()).unwrap_err();
+
+        let fs = TestFiles::of_mod(&files);
+        let units = extract_units(&fs).unwrap();
+        assert_eq!(
+            units.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
+        let countries = generate_countries(&fs, &HashMap::new()).unwrap();
+        assert_eq!(countries[0].name, "I00");
+    }
+
+    #[test]
+    fn replaced_texts_win_over_those_of_later_files() {
+        let fs = TestFiles::new(&[
+            (
+                "localisation/replace/a_l_english.yml",
+                "l_english:\n FRA:0 \"Mod\"",
+            ),
+            (
+                "localisation/text_l_english.yml",
+                "l_english:\n FRA:0 \"France\"",
+            ),
+        ]);
+        assert_eq!(english_localization(&fs).unwrap()["FRA"], "Mod");
     }
 
     #[test]
@@ -926,7 +943,7 @@ mod tests {
 
         localization.remove("A01_ADJ");
         let error = generate_countries(&fs, &localization).err().unwrap();
-        assert_eq!(error.to_string(), "country A01 lacks an adjective");
+        assert_eq!(error.to_string(), "A01_ADJ lacks an English text");
     }
 
     /// A 24-bit BMP of rows of pixels, top row first
@@ -960,7 +977,7 @@ mod tests {
         let definitions =
             "province;red;green;blue;x;x\n1;255;0;0;A;x\n2;0;0;255;B;x\n3;0;255;0;C;x\n";
         let provinces = bmp(&[&[b, b, c], &[a, b, b]]);
-        let centers = map::ProvinceMap::decode(definitions.as_bytes(), &provinces)
+        let centers = map::ProvinceMap::decode(definitions.as_bytes(), &provinces, Err)
             .unwrap()
             .centers();
 
@@ -973,9 +990,9 @@ mod tests {
     fn province_colors_sort_by_color_then_id() {
         // Provinces 1 and 3 share a color, whose pixels go to the larger id
         let definitions = "province;red;green;blue\n1;1;1;1\n2;0;0;9\n3;1;1;1\n";
-        let provinces = bmp(&[&[(1, 1, 1), (0, 0, 9)]]);
-        let map = map::ProvinceMap::decode(definitions.as_bytes(), &provinces).unwrap();
-        assert_eq!(map.raster().ids(), [3, 2]);
+        let provinces = bmp(&[&[(1, 1, 1), (0, 0, 9), (7, 7, 7)]]);
+        let map = map::ProvinceMap::decode(definitions.as_bytes(), &provinces, |_| Ok(())).unwrap();
+        assert_eq!(map.raster().ids(), [3, 2, 0], "no province has the last");
 
         let id = ProvinceId::new;
         let expected = [
@@ -1040,11 +1057,6 @@ mod tests {
                 scale_args: vec![],
                 conditions: modifiers::Conditions::default(),
                 numbered: BTreeMap::new(),
-            },
-            images: UiImages {
-                trade_company_investments: vec![],
-                ruler_personalities: vec![],
-                advisors: vec![],
             },
             province_colors: vec![],
         };

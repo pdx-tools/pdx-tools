@@ -1,4 +1,5 @@
-use crate::{FileProvider, Game, images::ImageProcessor};
+use crate::asset_source::Release;
+use crate::{Game, GameFiles, images::ImageProcessor};
 use anyhow::{Context, Result};
 use image::RgbaImage;
 use std::path::Path;
@@ -15,14 +16,14 @@ pub enum CompileMode {
 }
 
 /// Decode each keyed image for a full compilation. Tracing only reads them.
-pub(crate) fn load_images<P: FileProvider + ?Sized>(
-    fs: &P,
+pub(crate) fn load_images(
+    fs: &GameFiles,
     images: Vec<(String, String)>,
     mode: CompileMode,
 ) -> Result<Option<Vec<(String, RgbaImage)>>> {
     if mode == CompileMode::Trace {
         for (_, path) in &images {
-            fs.read_file(path)?;
+            fs.read(path)?;
         }
     }
     if mode != CompileMode::Full {
@@ -32,7 +33,7 @@ pub(crate) fn load_images<P: FileProvider + ?Sized>(
     images
         .into_iter()
         .map(|(key, path)| {
-            let image = crate::images::decode(&fs.read_file(&path)?, &path)?;
+            let image = crate::images::decode(&fs.read(&path)?, &path)?;
             Ok((key, image.into_rgba8()))
         })
         .collect::<Result<_>>()
@@ -73,23 +74,20 @@ pub(crate) fn replace_directory(
 }
 
 impl Game {
-    /// Compile the game files into `out_dir`, the directory of this version.
-    pub(crate) fn compile_assets<P: FileProvider, I: ImageProcessor>(
+    /// Compile the game files into `out_dir`, the directory of this release.
+    pub(crate) fn compile_assets<I: ImageProcessor>(
         self,
-        provider: &P,
+        files: &GameFiles,
         imaging: &I,
-        version: &str,
+        release: &Release,
         out_dir: &Path,
         mode: CompileMode,
     ) -> Result<()> {
         match self {
             Game::Eu4 => {
-                let minor = crate::eu4::game_version::parse_minor(version)?;
-                crate::eu4::compiler::parse_game_assets(provider, imaging, out_dir, minor, mode)
+                crate::eu4::compiler::parse_game_assets(files, imaging, out_dir, release, mode)
             }
-            Game::Eu5 => {
-                crate::eu5::compiler::compile_game_bundle(provider, imaging, out_dir, mode)
-            }
+            Game::Eu5 => crate::eu5::compiler::compile_game_bundle(files, imaging, out_dir, mode),
             game => anyhow::bail!("{game} has no asset pipeline. Use fetch-game to download it"),
         }
     }

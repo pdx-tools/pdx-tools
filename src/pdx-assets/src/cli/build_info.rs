@@ -1,4 +1,4 @@
-use crate::{Game, create_provider};
+use crate::{Game, Source};
 use anyhow::{Context, Result};
 use clap::Args;
 use std::path::PathBuf;
@@ -37,12 +37,13 @@ struct BuildInfo {
 
 impl BuildInfoArgs {
     pub fn run(&self) -> Result<ExitCode> {
-        let provider = create_provider(&self.source)?;
+        let files = Source::open(&self.source)?;
         let app_id = self.game.steam_app_id();
         let manifest_path = format!("steamapps/appmanifest_{app_id}.acf");
-        let manifest = provider
-            .read_to_string(&manifest_path)
+        let manifest = files
+            .read(&manifest_path)
             .with_context(|| format!("No Steam manifest in {}", self.source.display()))?;
+        let manifest = String::from_utf8(manifest)?;
 
         let info = parse_app_manifest(&manifest)
             .with_context(|| format!("Invalid Steam manifest: {manifest_path}"))?;
@@ -53,7 +54,7 @@ impl BuildInfoArgs {
             app_id
         );
 
-        let game_version = crate::asset_source::recorded_version(&provider, self.game)?;
+        let game_version = crate::asset_source::recorded_version(&files, self.game)?;
         let info = BuildInfo {
             steam: info,
             game_version,

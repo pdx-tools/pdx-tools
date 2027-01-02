@@ -14,15 +14,28 @@ pub trait ImageProcessor: Sync {
     fn montage(&self, request: MontageRequest) -> Result<()>;
 }
 
-/// Decode an image file's bytes. A built-in format named by the path's
-/// extension wins, as TGA has no signature to sniff; any other file, such as a
-/// DDS texture, is identified by its signature.
+/// Decode an image file's bytes. Its signature identifies the format, as mods
+/// have PNG flags with the extension of a TGA. A TGA has no signature, so
+/// without one the extension does.
 pub fn decode(data: &[u8], path: &str) -> Result<DynamicImage> {
     image_extras::register();
-    let mut reader = ImageReader::new(Cursor::new(data));
-    match ImageFormat::from_path(path) {
-        Ok(format) if format.reading_enabled() => reader.set_format(format),
-        _ => reader = reader.with_guessed_format()?,
+    let mut tga;
+    let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
+    if reader.format().is_none()
+        && let Ok(format) = ImageFormat::from_path(path)
+        && format.reading_enabled()
+    {
+        // Mods have TGAs whose header claims that 4 bits of a 32-bit pixel are
+        // alpha. The alpha of such a pixel is 8 bits, or none.
+        if format == ImageFormat::Tga
+            && let Some([32, descriptor]) = data.get(16..18)
+            && !matches!(descriptor & 0x0f, 0 | 8)
+        {
+            tga = data.to_vec();
+            tga[17] = descriptor & 0xf0 | 8;
+            reader = ImageReader::new(Cursor::new(&tga));
+        }
+        reader.set_format(format);
     }
     let mut decoder = reader
         .into_decoder()
@@ -169,7 +182,17 @@ mod tests {
     }
 
     #[test]
-    fn decode_picks_the_format_from_the_extension_or_the_signature() {
+    fn decode_reads_a_tga_whose_header_has_an_impossible_alpha_depth() {
+        // 1x1 true color, 32 bits a pixel, 4 bits of alpha: an Anbennar flag
+        let mut tga = vec![0u8; 18];
+        (tga[2], tga[12], tga[14], tga[16], tga[17]) = (2, 1, 1, 32, 4);
+        tga.extend([30, 20, 10, 255]); // BGRA
+        let image = decode(&tga, "gfx/flags/L37.tga").unwrap().into_rgba8();
+        assert_eq!(image.get_pixel(0, 0), &Rgba([10, 20, 30, 255]));
+    }
+
+    #[test]
+    fn decode_picks_the_format_from_the_signature_or_the_extension() {
         let source = RgbaImage::from_pixel(3, 2, Rgba([10, 20, 30, 255]));
 
         // TGA has no signature, so only the extension identifies it.
@@ -180,8 +203,10 @@ mod tests {
         );
         decode(&tga, "gfx/flags/FRA").unwrap_err();
 
-        // A path without a known extension falls back to the signature.
+        // A signature needs no extension, and wins over a wrong one.
         let png = encode(&source, ImageFormat::Png);
-        assert_eq!(decode(&png, "flag").unwrap().into_rgba8(), source);
+        for path in ["flag", "gfx/flags/JOS.tga"] {
+            assert_eq!(decode(&png, path).unwrap().into_rgba8(), source);
+        }
     }
 }
