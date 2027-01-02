@@ -10,7 +10,7 @@ use eu5save::hash::FnvBuildHasher;
 use pdx_map::{HemisphereLength, R16, WorldRows, WorldTiles};
 use rawbmp::Rgb;
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
@@ -163,25 +163,20 @@ where
     P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    // Walk flags directory and get all flag files
-    let mut flag_files = fs.walk_directory("gfx/flags", &[".tga", ".dds"])?;
-    // Mods keep flags that they do not use in subdirectories
-    flag_files.retain(|path| path.matches('/').count() == 2);
-    // One flag for each tag, as the app finds a flag by its place among the
-    // tags. A TGA, the format of the game's flags, sorts last and thus wins.
-    let mut flags_by_tag = BTreeMap::new();
-
-    for flag_file in flag_files {
-        // Extract flag name from path
-        let path = Path::new(&flag_file);
-        if let Some(file_stem) = path.file_stem()
-            && let Some(tag) = file_stem.to_str()
+    // The game loads the flag of a tag from gfx/flags/<tag>.tga, so files in
+    // directories below are not flags
+    let mut flags = Vec::new();
+    for path in fs.walk_directory("gfx/flags", &[".tga"])? {
+        if let Some((dir, file)) = path.rsplit_once('/')
+            && dir.eq_ignore_ascii_case("gfx/flags")
+            && let Some((tag, _)) = file.rsplit_once('.')
         {
-            flags_by_tag.insert(tag.to_string(), flag_file.clone());
+            flags.push((tag.to_string(), path));
         }
     }
+    flags.sort();
 
-    let Some(flags) = load_images(fs, flags_by_tag.into_iter().collect(), mode)? else {
+    let Some(flags) = load_images(fs, flags, mode)? else {
         return Ok(());
     };
 

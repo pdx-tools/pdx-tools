@@ -14,6 +14,13 @@ pub trait FileProvider: Send + Sync {
     /// in the order of their paths. Where two files define the same thing,
     /// the compiler keeps what the later file has.
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> Result<Vec<String>>;
+
+    /// All files, in the order of their paths
+    fn all_files(&self) -> Result<Vec<String>> {
+        // The root directory, and an ending that every name has
+        self.walk_directory("", &[""])
+    }
+
     fn open_file(&self, path: &str) -> Result<Box<dyn Read>>;
 }
 
@@ -241,8 +248,8 @@ pub(crate) struct LayeredProvider {
 impl LayeredProvider {
     /// `mod_dirs` are in load order: a later mod is on top of an earlier one.
     pub fn new(game: Box<dyn FileProvider>, mod_dirs: &[PathBuf]) -> Result<Self> {
-        let files = game.walk_directory("", &[""])?;
-        let mut files: BTreeMap<_, _> = files
+        let mut files: BTreeMap<_, _> = game
+            .all_files()?
             .into_iter()
             .map(|path| (path.to_lowercase(), (0, path)))
             .collect();
@@ -255,7 +262,7 @@ impl LayeredProvider {
                 !replaced.contains(dir)
             });
             let provider = DirectoryProvider::new(dir);
-            for path in provider.walk_directory("", &[""])? {
+            for path in provider.all_files()? {
                 files.insert(path.to_lowercase(), (layers.len(), path));
             }
             layers.push(Box::new(provider));
