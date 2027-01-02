@@ -1,6 +1,6 @@
 //! EU5 wiring for the game-agnostic coat of arms compositor.
 //!
-//! Loads EU5's heraldry definitions and named colors from a game file provider,
+//! Loads EU5's heraldry definitions and named colors from a game's files,
 //! decodes the BC7 `.dds` emblem/pattern textures (pure-Rust via `image_dds`),
 //! and renders country flags.
 
@@ -11,11 +11,11 @@ use anyhow::{Context, Result};
 use image::RgbaImage;
 use rayon::prelude::*;
 
+use crate::GameFiles;
 use crate::coat_of_arms::{
     CoaDefinitions, CoatOfArms, FColor, GameCoaConfig, NamedColors, TextureSource,
     parse_named_colors, render,
 };
-use crate::file_provider::FileProvider;
 use crate::images::Geometry;
 
 const MAIN_MENU: &str = "game/main_menu";
@@ -50,28 +50,28 @@ pub fn flag_montage_geometries() -> Vec<Geometry> {
     vec![Geometry::new(72, 48), Geometry::new(144, 96)]
 }
 
-/// Renders EU5 country flags from a game file provider: merged heraldry
+/// Renders EU5 country flags from a game's files: merged heraldry
 /// definitions, resolved into render-ready models, plus an on-demand BC7 texture
 /// cache. Load once, then [`trace`](Self::trace) or
 /// [`render_chunks`](Self::render_chunks).
 #[derive(Debug)]
-pub struct Eu5FlagRenderer<'a, P: FileProvider + ?Sized> {
-    textures: ProviderTextures<'a, P>,
+pub struct Eu5FlagRenderer<'a> {
+    textures: GameTextures<'a>,
     config: GameCoaConfig,
     /// Scoped keys resolved to color-resolved models, sorted by key.
     flags: Vec<(String, CoatOfArms)>,
 }
 
-impl<'a, P: FileProvider + ?Sized> Eu5FlagRenderer<'a, P> {
-    /// Load and resolve every scoped flag from `provider`. Errors if the EU5
+impl<'a> Eu5FlagRenderer<'a> {
+    /// Load and resolve every scoped flag from `files`. Errors if the EU5
     /// coat of arms assets are not present.
-    pub fn load(provider: &'a P) -> Result<Self> {
+    pub fn load(files: &'a GameFiles) -> Result<Self> {
         let coa_marker = format!("{MAIN_MENU}/common/named_colors/01_coa.txt");
         anyhow::ensure!(
-            provider.file_exists(&coa_marker),
+            files.exists(&coa_marker),
             "EU5 coat of arms assets not found (expected {coa_marker})"
         );
-        let (definitions, named_colors, render_keys) = load_definitions(provider)?;
+        let (definitions, named_colors, render_keys) = load_definitions(files)?;
         let config = eu5_config();
 
         // Resolve each scoped key to a fully composed, color-resolved model,
@@ -90,7 +90,7 @@ impl<'a, P: FileProvider + ?Sized> Eu5FlagRenderer<'a, P> {
         flags.sort_by(|a, b| a.0.cmp(&b.0));
 
         Ok(Self {
-            textures: ProviderTextures::new(provider),
+            textures: GameTextures::new(files),
             config,
             flags,
         })
@@ -127,20 +127,15 @@ impl<'a, P: FileProvider + ?Sized> Eu5FlagRenderer<'a, P> {
 /// Load EU5 coat of arms definitions and named colors, returning the merged
 /// definitions, the named-color palette, and the scoped render keys (in source
 /// order, deduped across scoped files).
-fn load_definitions<P: FileProvider + ?Sized>(
-    provider: &P,
-) -> Result<(CoaDefinitions, NamedColors, Vec<String>)> {
+fn load_definitions(files: &GameFiles) -> Result<(CoaDefinitions, NamedColors, Vec<String>)> {
     // Named colors: base (jomini) first, then main_menu overrides.
     let mut named_colors = NamedColors::default();
     for dir in [
         "jomini/loading_screen/common/named_colors",
         "game/main_menu/common/named_colors",
     ] {
-        for file in provider
-            .walk_directory(dir, &[".txt"])
-            .with_context(|| format!("could not list named colors in {dir}"))?
-        {
-            let text = provider
+        for file in files.list(dir, &[".txt"]) {
+            let text = files
                 .read_to_string(&file)
                 .with_context(|| format!("could not read named colors from {file}"))?;
             for (name, rgb) in parse_named_colors(&text)
@@ -155,12 +150,10 @@ fn load_definitions<P: FileProvider + ?Sized>(
     // but only track keys from the scoped files as the render set.
     let mut definitions = CoaDefinitions::new();
     let mut scoped_keys: Vec<String> = Vec::new();
-    let all_files = provider
-        .walk_directory(COA_DEFS_DIR, &[".txt"])
-        .context("could not list coat of arms definitions")?;
+    let all_files = files.list(COA_DEFS_DIR, &[".txt"]);
     let mut seen = std::collections::HashSet::new();
     for file in &all_files {
-        let text = read_latin1(provider, file)?;
+        let text = read_latin1(files, file)?;
         let keys = definitions
             .add_file(&text)
             .with_context(|| format!("could not parse coat of arms definitions from {file}"))?;
@@ -180,32 +173,32 @@ fn load_definitions<P: FileProvider + ?Sized>(
 
 /// Read a game file as text, decoding bytes as Latin-1 so non-UTF-8 comment
 /// bytes never fail the read (only ASCII structure matters downstream).
-fn read_latin1<P: FileProvider + ?Sized>(provider: &P, path: &str) -> Result<String> {
-    let bytes = provider
-        .read_file(path)
+fn read_latin1(files: &GameFiles, path: &str) -> Result<String> {
+    let bytes = files
+        .read(path)
         .with_context(|| format!("could not read {path}"))?;
     Ok(bytes.iter().map(|&b| b as char).collect())
 }
 
-/// A [`TextureSource`] backed by a file provider that decodes BC7 `.dds` on
+/// A [`TextureSource`] backed by the game's files that decodes BC7 `.dds` on
 /// demand and memoizes the results (emblems recur heavily across flags).
-pub struct ProviderTextures<'a, P: ?Sized> {
-    provider: &'a P,
+pub struct GameTextures<'a> {
+    files: &'a GameFiles,
     cache: Mutex<HashMap<String, Option<Arc<RgbaImage>>>>,
 }
 
-impl<P: FileProvider + ?Sized> std::fmt::Debug for ProviderTextures<'_, P> {
+impl std::fmt::Debug for GameTextures<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ProviderTextures")
+        f.debug_struct("GameTextures")
             .field("cached", &self.cache().len())
             .finish()
     }
 }
 
-impl<'a, P: FileProvider + ?Sized> ProviderTextures<'a, P> {
-    pub fn new(provider: &'a P) -> Self {
-        ProviderTextures {
-            provider,
+impl<'a> GameTextures<'a> {
+    pub fn new(files: &'a GameFiles) -> Self {
+        GameTextures {
+            files,
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -216,8 +209,8 @@ impl<'a, P: FileProvider + ?Sized> ProviderTextures<'a, P> {
             return cached.clone();
         }
         let decoded = self
-            .provider
-            .read_file(&path)
+            .files
+            .read(&path)
             .ok()
             .and_then(|bytes| decode_dds(&bytes))
             .map(Arc::new);
@@ -226,13 +219,11 @@ impl<'a, P: FileProvider + ?Sized> ProviderTextures<'a, P> {
     }
 
     fn cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Option<Arc<RgbaImage>>>> {
-        self.cache
-            .lock()
-            .expect("provider texture cache mutex poisoned")
+        self.cache.lock().expect("texture cache mutex poisoned")
     }
 }
 
-impl<P: FileProvider + ?Sized> TextureSource for ProviderTextures<'_, P> {
+impl TextureSource for GameTextures<'_> {
     fn pattern(&self, file: &str) -> Option<Arc<RgbaImage>> {
         self.load(PATTERNS_DIR, file)
     }
@@ -252,7 +243,7 @@ fn decode_dds(bytes: &[u8]) -> Option<RgbaImage> {
 
 /// Load (and cache) every texture referenced by a resolved coat of arms, so it
 /// is registered during bundle tracing and warm before rendering.
-fn prewarm<P: FileProvider + ?Sized>(textures: &ProviderTextures<P>, coa: &CoatOfArms) {
+fn prewarm(textures: &GameTextures, coa: &CoatOfArms) {
     for sub in &coa.subs {
         if let Some(pattern) = &sub.pattern {
             let _ = textures.pattern(pattern);

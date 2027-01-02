@@ -1,4 +1,4 @@
-use crate::{FileProvider, Game, SteamBuildInfo, parse_app_manifest};
+use crate::{Game, Source, SteamBuildInfo, parse_app_manifest};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -22,24 +22,23 @@ fn find_in_directory(dir: &Path, games: &[Game]) -> Vec<(Game, PathBuf)> {
     games
         .iter()
         .map(|&game| (game, dir.join(game.to_string())))
-        .filter(|(game, path)| {
-            Game::detect(&crate::DirectoryProvider::new(path)).ok() == Some(*game)
-        })
+        .filter(|(game, path)| has_game(path, *game))
         .collect()
+}
+
+fn has_game(dir: &Path, game: Game) -> bool {
+    Source::open(dir).is_ok_and(|x| Game::detect(&x).ok() == Some(game))
 }
 
 /// Read the Steam build from the app manifest. The manifest is in the source
 /// if fetch-game created it, otherwise it is in the Steam library that
 /// contains the game directory. A missing or invalid manifest gives `None`.
-pub fn steam_build<P: FileProvider + ?Sized>(
-    provider: &P,
-    source: &Path,
-    game: Game,
-) -> Option<SteamBuildInfo> {
+pub fn steam_build(files: &Source, source: &Path, game: Game) -> Option<SteamBuildInfo> {
     let name = format!("appmanifest_{}.acf", game.steam_app_id());
-    let manifest = provider
-        .read_to_string(&format!("steamapps/{name}"))
+    let manifest = files
+        .read(&format!("steamapps/{name}"))
         .ok()
+        .and_then(|x| String::from_utf8(x).ok())
         .or_else(|| {
             // The source can be a link into the library.
             let source = source.canonicalize().ok()?;
@@ -92,8 +91,7 @@ fn find_game(libraries: &[PathBuf], game: Game) -> Option<PathBuf> {
         let path = library.join("steamapps/common").join(install_dir);
         // On macOS, the game executable is inside the app bundle.
         // Detect the game by its data files in this directory.
-        let provider = crate::DirectoryProvider::new(&path);
-        (Game::detect(&provider).ok() == Some(game)).then_some(path)
+        has_game(&path, game).then_some(path)
     })
 }
 

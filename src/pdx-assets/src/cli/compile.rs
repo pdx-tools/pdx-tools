@@ -1,8 +1,8 @@
-use crate::Game;
 use crate::asset_compilers::{CompileMode, replace_directory};
 use crate::asset_source::{detect_version, find_sources};
 use crate::cli::mods::ModArgs;
 use crate::images::RustImageProcessor;
+use crate::{Game, Source};
 use anyhow::Result;
 use clap::Args;
 use std::path::{Path, PathBuf};
@@ -64,12 +64,13 @@ impl CompileArgs {
         for (game, source_path) in sources {
             println!("\n=== Compiling {game} ===\n");
             let start = Instant::now();
-            let provider = self.game_mod.provider(&source_path)?;
-            let version = detect_version(&provider, &source_path, game, self.version.as_deref())?;
+            let source = Source::open(&source_path)?;
+            let version = detect_version(&source, &source_path, game, self.version.as_deref())?;
+            let files = self.game_mod.files(source, &source_path)?;
             let release = self.game_mod.release(version);
             let output = base_output.join(game.to_string()).join(release.to_string());
             replace_directory(&output, |dir| {
-                game.compile_assets(&provider, &imaging, &release, dir, mode)?;
+                game.compile_assets(&files, &imaging, &release, dir, mode)?;
 
                 // A minimal compilation has no images, so keep the current ones.
                 let images = output.join("common");

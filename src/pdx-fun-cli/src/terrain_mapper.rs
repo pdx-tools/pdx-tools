@@ -1,7 +1,7 @@
 use anyhow::Context;
 use clap::Args;
 use eu4game::game_data::game_install::map;
-use pdx_assets::{FileProvider, create_provider, eu4::game_version, launcher};
+use pdx_assets::{Source, eu4::game_version, launcher};
 use std::{fs, path::PathBuf, process::ExitCode};
 
 #[derive(Args)]
@@ -21,7 +21,7 @@ pub struct TerrainMapperArgs {
 
 impl TerrainMapperArgs {
     pub fn run(&self) -> anyhow::Result<ExitCode> {
-        let provider = create_provider(&self.map_dir)?;
+        let source = Source::open(&self.map_dir)?;
         let prefix = if self.map_dir.join("terrain.txt").exists() {
             ""
         } else {
@@ -29,7 +29,7 @@ impl TerrainMapperArgs {
         };
         let game_version = match &self.game_version {
             Some(version) => Some(version.clone()),
-            None => launcher::raw_version(&*provider)?,
+            None => launcher::raw_version(&source)?,
         };
         let override_precedence = match game_version {
             Some(version) => {
@@ -39,17 +39,17 @@ impl TerrainMapperArgs {
         };
         let trees = match &self.trees {
             Some(path) => fs::read(path).context("unable to read tree map")?,
-            None => read_map_file(&*provider, prefix, "trees.bmp")?,
+            None => read_map_file(&source, prefix, "trees.bmp")?,
         };
         let provinces = map::ProvinceRaster::decode(
-            &read_map_file(&*provider, prefix, "definition.csv")?,
-            &read_map_file(&*provider, prefix, "provinces.bmp")?,
+            &read_map_file(&source, prefix, "definition.csv")?,
+            &read_map_file(&source, prefix, "provinces.bmp")?,
         )?;
-        let terrain = map::parse_terrain_txt(&read_map_file(&*provider, prefix, "terrain.txt")?)?;
+        let terrain = map::parse_terrain_txt(&read_map_file(&source, prefix, "terrain.txt")?)?;
         let calculated = map::calculate_province_terrains(
             &provinces,
             &terrain,
-            &read_map_file(&*provider, prefix, "terrain.bmp")?,
+            &read_map_file(&source, prefix, "terrain.bmp")?,
             Some(&trees),
             override_precedence,
         )?;
@@ -64,8 +64,8 @@ impl TerrainMapperArgs {
     }
 }
 
-fn read_map_file(provider: &dyn FileProvider, prefix: &str, name: &str) -> anyhow::Result<Vec<u8>> {
-    provider
-        .read_file(&format!("{prefix}{name}"))
+fn read_map_file(source: &Source, prefix: &str, name: &str) -> anyhow::Result<Vec<u8>> {
+    source
+        .read(&format!("{prefix}{name}"))
         .with_context(|| format!("unable to read map file {name}"))
 }

@@ -3,7 +3,7 @@ use crate::asset_source::{detect_version, find_sources};
 use crate::bundler::{AssetBundler, AssetManifest};
 use crate::cli::mods::ModArgs;
 use crate::images::RustImageProcessor;
-use crate::{FileAccessTracker, Game};
+use crate::{Game, Source};
 use anyhow::{Context, Result};
 use clap::Args;
 use std::io::stdout;
@@ -52,30 +52,23 @@ impl BundleArgs {
         for (game, game_directory) in sources {
             println!("\n=== Bundling {} ===\n", game);
 
-            let provider = self.game_mod.provider(&game_directory)?;
-            let version =
-                detect_version(&provider, &game_directory, game, self.version.as_deref())?;
+            let source = Source::open(&game_directory)?;
+            let version = detect_version(&source, &game_directory, game, self.version.as_deref())?;
 
             let release = self.game_mod.release(version);
 
-            let tracking_provider = FileAccessTracker::new(provider);
             // Pack the launcher settings: they give the version of the bundle.
-            crate::launcher::raw_version(&tracking_provider)?;
-            game.compile_assets(
-                &tracking_provider,
-                &imaging,
-                &release,
-                &out_dir,
-                CompileMode::Trace,
-            )?;
+            let settings = crate::launcher::settings_path(&source);
+            let files = self.game_mod.files(source, &game_directory)?;
+            if let Some(path) = settings {
+                files.read(path)?;
+            }
+            game.compile_assets(&files, &imaging, &release, &out_dir, CompileMode::Trace)?;
 
             let zip_filename = format!("{game}-{release}.zip");
 
-            // Extract tracked file access
-            let accessed_files = tracking_provider.get_accessed_files();
-
             let manifest =
-                AssetManifest::new(release.version, game_directory.clone(), accessed_files);
+                AssetManifest::new(release.version, game_directory.clone(), files.reads());
 
             {
                 let out = stdout().lock();
@@ -91,7 +84,7 @@ impl BundleArgs {
                 .unwrap_or_else(|| PathBuf::from(&zip_filename));
 
             let bundler = AssetBundler::new(manifest, out_file);
-            let stats = bundler.bundle(&tracking_provider)?;
+            let stats = bundler.bundle(&files)?;
 
             println!("Files added: {}", stats.files_added);
             println!(

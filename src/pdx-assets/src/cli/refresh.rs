@@ -1,7 +1,7 @@
 use crate::asset_compilers::{CompileMode, replace_directory};
 use crate::asset_source::{Release, detect_version};
 use crate::images::RustImageProcessor;
-use crate::{FileProvider, Game, create_provider, steam};
+use crate::{Game, GameFiles, Source, steam};
 use anyhow::{Context, Result};
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -29,24 +29,25 @@ pub struct RefreshArgs {
 
 impl RefreshArgs {
     pub fn run(&self) -> Result<ExitCode> {
-        let provider = create_provider(&self.source)?;
-        let game = Game::detect(&provider)?;
+        let files = Source::open(&self.source)?;
+        let game = Game::detect(&files)?;
         let imaging = RustImageProcessor::create()?;
         let stamp = Stamp {
-            game_build: GameBuild::read(&provider, game, &self.source)?,
+            game_build: GameBuild::read(&files, game, &self.source)?,
             compiler_hash: compiler_hash()?,
         };
         let outcome = refresh(
             &self.output.join(game.to_string()),
             &stamp,
-            || detect_version(&provider, &self.source, game, None),
+            || detect_version(&files, &self.source, game, None),
             |version, dir| {
                 println!("{game} {version}: compiling");
                 let release = Release {
                     version: version.to_string(),
                     mod_id: None,
                 };
-                game.compile_assets(&provider, &imaging, &release, dir, CompileMode::Full)
+                let files = GameFiles::new(Source::open(&self.source)?, vec![])?;
+                game.compile_assets(&files, &imaging, &release, dir, CompileMode::Full)
             },
         )?;
         match outcome {
@@ -75,12 +76,12 @@ enum GameBuild {
 }
 
 impl GameBuild {
-    fn read(provider: &impl FileProvider, game: Game, source: &Path) -> Result<Self> {
-        if let Some(build) = steam::steam_build(provider, source, game) {
+    fn read(files: &Source, game: Game, source: &Path) -> Result<Self> {
+        if let Some(build) = steam::steam_build(files, source, game) {
             return Ok(GameBuild::Steam(build.build_id));
         }
         let executable = game
-            .find_executable(provider)
+            .find_executable(files)
             .context("The game has no Steam manifest and no executable")?;
         let executable = source.join(executable).metadata()?;
         Ok(GameBuild::ExecutableModified(executable.modified()?))
@@ -223,11 +224,11 @@ mod tests {
         let source = dir.path().join("games/eu4");
         std::fs::create_dir_all(&source).unwrap();
         let executable = std::fs::File::create(source.join("eu4.exe")).unwrap();
-        let provider = crate::DirectoryProvider::new(&source);
+        let files = Source::open(&source).unwrap();
         let builds = [1, 2].map(|day| {
             let modified = SystemTime::UNIX_EPOCH + std::time::Duration::from_hours(24 * day);
             executable.set_modified(modified).unwrap();
-            GameBuild::read(&provider, Game::Eu4, &source).unwrap()
+            GameBuild::read(&files, Game::Eu4, &source).unwrap()
         });
         assert_ne!(builds[0], builds[1]);
     }

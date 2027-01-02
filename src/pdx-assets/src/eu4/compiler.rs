@@ -1,4 +1,4 @@
-use crate::FileProvider;
+use crate::GameFiles;
 use crate::asset_compilers::{CompileMode, load_images};
 use crate::asset_source::Release;
 use crate::eu4::achievements;
@@ -18,22 +18,22 @@ use std::path::Path;
 // bytes than fidelity across both continuous-tone and transparent atlases.
 const MONTAGE_WEBP_QUALITY: u8 = 88;
 
-struct FileProviderAdapter<'a, P: ?Sized> {
-    files: &'a P,
+struct Eu4Source<'a> {
+    files: &'a GameFiles,
     is_mod: bool,
 }
 
-impl<P: FileProvider + ?Sized> GameFileSource for FileProviderAdapter<'_, P> {
+impl GameFileSource for Eu4Source<'_> {
     fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
-        self.files.read_file(path)
+        self.files.read(path)
     }
 
     fn file_exists(&self, path: &str) -> bool {
-        self.files.file_exists(path)
+        self.files.exists(path)
     }
 
     fn walk_directory(&self, path: &str, ends_with: &[&str]) -> anyhow::Result<Vec<String>> {
-        self.files.walk_directory(path, ends_with)
+        Ok(self.files.list(path, ends_with))
     }
 
     fn tolerate(&self, problem: anyhow::Error) -> anyhow::Result<()> {
@@ -47,20 +47,19 @@ impl<P: FileProvider + ?Sized> GameFileSource for FileProviderAdapter<'_, P> {
 
 /// Compile the game, or a mod on top of it. The app shows the game's own icons
 /// with a mod, so a mod's only images are its map and flags.
-pub fn parse_game_assets<P, I>(
-    fs: &P,
+pub fn parse_game_assets<I>(
+    fs: &GameFiles,
     imaging: &I,
     out_dir: &Path,
     release: &Release,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
-    P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
     let minor = parse_minor(&release.version)?;
     let is_mod = release.mod_id.is_some();
-    let source = FileProviderAdapter { files: fs, is_mod };
+    let source = Eu4Source { files: fs, is_mod };
     let raw = RawGameData::from_source(&source, minor)?;
 
     translate_map(fs, imaging, out_dir, mode)?;
@@ -90,15 +89,14 @@ where
 
 /// The atlases of trade company investments, ruler personalities, and
 /// advisors
-fn translate_ui_images<P, I>(
-    fs: &P,
+fn translate_ui_images<I>(
+    fs: &GameFiles,
     imaging: &I,
     ui: &UiImages,
     out_dir: &Path,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
-    P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
     use crate::images::{Color, Geometry, MontageRequest, MontageSizing, OutputFormat};
@@ -153,20 +151,19 @@ where
     Ok(())
 }
 
-fn translate_flags<P, I>(
-    fs: &P,
+fn translate_flags<I>(
+    fs: &GameFiles,
     imaging: &I,
     out_dir: &Path,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
-    P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
     // The game loads the flag of a tag from gfx/flags/<tag>.tga, so files in
     // directories below are not flags
     let mut flags = Vec::new();
-    for path in fs.walk_directory("gfx/flags", &[".tga"])? {
+    for path in fs.list("gfx/flags", &[".tga"]) {
         if let Some((dir, file)) = path.rsplit_once('/')
             && dir.eq_ignore_ascii_case("gfx/flags")
             && let Some((tag, _)) = file.rsplit_once('.')
@@ -209,17 +206,16 @@ where
     Ok(())
 }
 
-fn translate_achievements_images<P, I>(
-    fs: &P,
+fn translate_achievements_images<I>(
+    fs: &GameFiles,
     imaging: &I,
     out_dir: &Path,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
-    P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
-    let achievements_gfx_data = fs.read_file("interface/achievements.gfx")?;
+    let achievements_gfx_data = fs.read("interface/achievements.gfx")?;
     let achievement_paths = achievements::achievement_images(&achievements_gfx_data)
         .context("unable to parse interface/achievements.gfx")?;
 
@@ -227,7 +223,7 @@ where
     // does not require new bundles. The sprite has only the supported ones.
     if mode == CompileMode::Trace {
         for path in achievement_paths.values() {
-            fs.read_file(&path.display().to_string().replace("//", "/"))?;
+            fs.read(&path.display().to_string().replace("//", "/"))?;
         }
         return Ok(());
     }
@@ -275,14 +271,13 @@ where
     Ok(())
 }
 
-fn translate_building_images<P, I>(
-    fs: &P,
+fn translate_building_images<I>(
+    fs: &GameFiles,
     imaging: &I,
     out_dir: &Path,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
-    P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
     let base_path = Path::new(&out_dir).join("common/images/buildings");
@@ -291,7 +286,7 @@ where
             .with_context(|| format!("unable to create: {}", base_path.display()))?;
     }
 
-    let data = fs.read_file("interface/building_icons.gfx")?;
+    let data = fs.read("interface/building_icons.gfx")?;
     let sprites =
         sprites::parse_sprites(&data).context("unable to parse interface/building_icons.gfx")?;
 
@@ -324,9 +319,9 @@ where
         let tga_path = format!("{}.tga", image_path.trim_end_matches(".dds"));
         let dds_path = format!("{}.dds", image_path.trim_end_matches(".tga"));
 
-        let final_image_path = if fs.file_exists(&tga_path) {
+        let final_image_path = if fs.exists(&tga_path) {
             tga_path
-        } else if fs.file_exists(&dds_path) {
+        } else if fs.exists(&dds_path) {
             dds_path
         } else {
             image_path.clone()
@@ -379,14 +374,13 @@ where
     Ok(())
 }
 
-fn translate_map<P, I>(
-    fs: &P,
+fn translate_map<I>(
+    fs: &GameFiles,
     imaging: &I,
     out_game_dir: &Path,
     mode: CompileMode,
 ) -> anyhow::Result<()>
 where
-    P: FileProvider + ?Sized,
     I: crate::images::ImageProcessor,
 {
     let base_image_dir = out_game_dir.join("map");
@@ -446,7 +440,7 @@ where
         .into_par_iter()
         .try_for_each(|(source, outputs)| -> anyhow::Result<()> {
             let image_path = format!("map/{source}");
-            let data = fs.read_file(&image_path)?;
+            let data = fs.read(&image_path)?;
             if mode == CompileMode::Trace {
                 return Ok(());
             }
@@ -473,14 +467,11 @@ where
 }
 
 /// Write the province colors, sorted by color and then id, and the tiles
-fn generate_province_definition_binaries<P>(
-    fs: &P,
+fn generate_province_definition_binaries(
+    fs: &GameFiles,
     definitions: &[(Rgb, ProvinceId)],
     out_game_dir: &Path,
-) -> anyhow::Result<()>
-where
-    P: FileProvider + ?Sized,
-{
+) -> anyhow::Result<()> {
     let mut provs: Vec<_> = definitions
         .iter()
         .enumerate()
@@ -519,14 +510,11 @@ where
 }
 
 #[tracing::instrument(name = "eu4.generate_province_tiles", level = "debug", skip_all)]
-fn generate_province_tiles<P>(
-    fs: &P,
+fn generate_province_tiles(
+    fs: &GameFiles,
     definitions: &[(Rgb, ProvinceId)],
     map_dir: &Path,
-) -> anyhow::Result<()>
-where
-    P: FileProvider + ?Sized,
-{
+) -> anyhow::Result<()> {
     let color_indices: HashMap<u32, R16, FnvBuildHasher> = definitions
         .iter()
         .enumerate()
@@ -536,7 +524,7 @@ where
         })
         .collect();
 
-    let provinces_file_data = fs.read_file("map/provinces.bmp")?;
+    let provinces_file_data = fs.read("map/provinces.bmp")?;
     let provinces_bmp =
         rawbmp::Bmp::parse(&provinces_file_data).context("Unable to parse provinces.bmp")?;
     assert_eq!(

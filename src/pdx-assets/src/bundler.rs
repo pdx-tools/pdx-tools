@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use crate::FileProvider;
+use crate::GameFiles;
 
 #[derive(Debug, Clone)]
 pub struct BundleStatistics {
@@ -51,16 +51,18 @@ impl AssetBundler {
         Self { manifest, out_file }
     }
 
-    pub fn bundle<P: FileProvider>(&self, provider: &P) -> Result<BundleStatistics> {
-        if let Some(parent) = self.out_file.parent() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!("Failed to create output directory {}", parent.display())
-            })?;
-        }
+    pub fn bundle(&self, files: &GameFiles) -> Result<BundleStatistics> {
+        let out_dir = match self.out_file.parent() {
+            Some(dir) if dir != Path::new("") => dir,
+            _ => Path::new("."),
+        };
+        fs::create_dir_all(out_dir)
+            .with_context(|| format!("Failed to create output directory {}", out_dir.display()))?;
 
-        let output_file = fs::File::create(&self.out_file)
-            .with_context(|| format!("Failed to create output file {}", self.out_file.display()))?;
-        let buffered_writer = BufWriter::new(output_file);
+        // The output can have the path of the bundle that the files are from
+        let staging = tempfile::tempdir_in(out_dir)?;
+        let staged = staging.path().join("bundle.zip");
+        let buffered_writer = BufWriter::new(fs::File::create(&staged)?);
         let mut zip = rawzip::ZipArchiveWriter::new(buffered_writer);
 
         // Get all required files from manifest
@@ -73,22 +75,16 @@ impl AssetBundler {
 
         // Add explicit files
         for file_path in &required_files {
-            if provider.file_exists(file_path) {
-                let (uncompressed, compressed) =
-                    self.add_file_to_zip(&mut zip, provider, file_path)?;
-                files_added += 1;
-                total_uncompressed_size += uncompressed;
-                total_compressed_size += compressed;
-            } else {
-                tracing::warn!(
-                    name: "bundle.file.not_found",
-                    file_path = %file_path,
-                    "file not found"
-                );
-            }
+            let (uncompressed, compressed) = self.add_file_to_zip(&mut zip, files, file_path)?;
+            files_added += 1;
+            total_uncompressed_size += uncompressed;
+            total_compressed_size += compressed;
         }
 
-        zip.finish()?;
+        // Windows cannot move an open file
+        drop(zip.finish()?.into_inner()?);
+        fs::rename(&staged, &self.out_file)
+            .with_context(|| format!("Failed to create output file {}", self.out_file.display()))?;
 
         Ok(BundleStatistics {
             files_added,
@@ -100,12 +96,10 @@ impl AssetBundler {
     fn add_file_to_zip<W: Write>(
         &self,
         zip: &mut rawzip::ZipArchiveWriter<W>,
-        provider: &impl FileProvider,
+        files: &GameFiles,
         archive_path: &str,
     ) -> Result<(u64, u64)> {
-        let mut file_content = provider
-            .open_file(archive_path)
-            .with_context(|| format!("Failed to read file: {}", archive_path))?;
+        let file_content = files.read(archive_path)?;
 
         // Determine compression method based on file extension
         let compression_method = if self.should_compress_file(Path::new(archive_path)) {
@@ -122,14 +116,14 @@ impl AssetBundler {
         if compression_method == rawzip::CompressionMethod::ZSTD {
             let encoder = zstd::stream::Encoder::new(&mut out_file, 11)?;
             let mut writer = config.wrap(encoder);
-            let uncompressed = std::io::copy(&mut file_content, &mut writer)?;
+            let uncompressed = std::io::copy(&mut file_content.as_slice(), &mut writer)?;
             let (encoder, output) = writer.finish()?;
             encoder.finish()?;
             let compressed = out_file.finish(output)?.compressed_size();
             Ok((uncompressed, compressed))
         } else {
             let mut writer = config.wrap(&mut out_file);
-            let uncompressed = std::io::copy(&mut file_content, &mut writer)?;
+            let uncompressed = std::io::copy(&mut file_content.as_slice(), &mut writer)?;
             let (_, output) = writer.finish()?;
             let compressed = out_file.finish(output)?.compressed_size();
             Ok((uncompressed, compressed))

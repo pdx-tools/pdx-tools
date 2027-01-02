@@ -1,4 +1,4 @@
-use crate::FileProvider;
+use crate::Source;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
@@ -14,19 +14,22 @@ struct LauncherSettings {
     raw_version: String,
 }
 
+pub(crate) fn settings_path(source: &Source) -> Option<&'static str> {
+    LAUNCHER_SETTINGS_PATHS
+        .into_iter()
+        .find(|path| source.exists(path))
+}
+
 /// Read the game version from the launcher settings, without a leading `v`
 /// (for example `1.37.5.0`). Returns `None` when the game has no launcher
 /// settings, which is the case for EU5.
-pub fn raw_version<P: FileProvider + ?Sized>(provider: &P) -> Result<Option<String>> {
-    let Some(path) = LAUNCHER_SETTINGS_PATHS
-        .iter()
-        .find(|path| provider.file_exists(path))
-    else {
+pub fn raw_version(source: &Source) -> Result<Option<String>> {
+    let Some(path) = settings_path(source) else {
         return Ok(None);
     };
 
-    let data = provider
-        .read_file(path)
+    let data = source
+        .read(path)
         .with_context(|| format!("unable to read {path}"))?;
     let settings: LauncherSettings =
         serde_json::from_slice(&data).with_context(|| format!("unable to parse {path}"))?;
@@ -37,7 +40,6 @@ pub fn raw_version<P: FileProvider + ?Sized>(provider: &P) -> Result<Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DirectoryProvider;
 
     #[test]
     fn reads_root_and_launcher_directory_settings() {
@@ -47,7 +49,7 @@ mod tests {
             br#"{"rawVersion": "v1.37.5.0"}"#,
         )
         .unwrap();
-        let version = raw_version(&DirectoryProvider::new(root.path())).unwrap();
+        let version = raw_version(&Source::open(root.path()).unwrap()).unwrap();
         assert_eq!(version.as_deref(), Some("1.37.5.0"));
 
         let nested = tempfile::tempdir().unwrap();
@@ -57,7 +59,7 @@ mod tests {
             br#"{"rawVersion": "1.19.0.6"}"#,
         )
         .unwrap();
-        let version = raw_version(&DirectoryProvider::new(nested.path())).unwrap();
+        let version = raw_version(&Source::open(nested.path()).unwrap()).unwrap();
         assert_eq!(version.as_deref(), Some("1.19.0.6"));
     }
 
@@ -65,7 +67,7 @@ mod tests {
     fn missing_settings_is_not_an_error() {
         let root = tempfile::tempdir().unwrap();
         assert_eq!(
-            raw_version(&DirectoryProvider::new(root.path())).unwrap(),
+            raw_version(&Source::open(root.path()).unwrap()).unwrap(),
             None
         );
     }

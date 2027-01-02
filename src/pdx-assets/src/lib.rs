@@ -6,16 +6,14 @@ mod cli;
 pub mod coat_of_arms;
 pub mod eu4;
 pub mod eu5;
-mod file_provider;
-mod file_tracker;
+mod game_files;
 pub mod http;
 pub mod images;
 pub mod launcher;
 pub mod steam;
 
 pub use cli::*;
-pub use file_provider::*;
-pub use file_tracker::*;
+pub use game_files::*;
 pub use images::*;
 
 use anyhow::{Result, anyhow};
@@ -86,12 +84,12 @@ impl Game {
         Game::WITH_ASSET_PIPELINE.contains(&self)
     }
 
-    /// Path of the game executable, if the provider is an installation.
+    /// Path of the game executable, if the source is an installation.
     ///
     /// An installation always contains it, also for games that the asset
     /// pipeline does not know. The platform of a download is a SteamCMD option,
     /// so accept the executables of all platforms.
-    pub fn find_executable<P: FileProvider + ?Sized>(self, provider: &P) -> Option<String> {
+    pub fn find_executable(self, source: &Source) -> Option<String> {
         self.executables()
             .iter()
             .flat_map(|exe| {
@@ -102,23 +100,23 @@ impl Game {
                     format!("{exe}.app/Contents/MacOS/{name}"),
                 ]
             })
-            .find(|exe| provider.file_exists(exe))
+            .find(|exe| source.exists(exe))
     }
 
-    /// Auto-detect game type from file provider
-    pub fn detect<P: FileProvider + ?Sized>(provider: &P) -> Result<Self> {
+    /// Auto-detect game type from its files
+    pub fn detect(source: &Source) -> Result<Self> {
         if let Some(game) = Game::ALL
             .iter()
-            .find(|game| game.find_executable(provider).is_some())
+            .find(|game| game.find_executable(source).is_some())
         {
             return Ok(*game);
         }
 
         // Asset bundles hold game data only, so the executable is absent and a
         // known data file identifies the game.
-        if provider.file_exists("game/in_game/map_data/named_locations/00_default.txt") {
+        if source.exists("game/in_game/map_data/named_locations/00_default.txt") {
             Ok(Game::Eu5)
-        } else if provider.file_exists("common/country_tags/00_countries.txt") {
+        } else if source.exists("common/country_tags/00_countries.txt") {
             Ok(Game::Eu4)
         } else {
             Err(anyhow!(
@@ -187,7 +185,7 @@ mod tests {
 
     fn detect_dir(files: &[&str]) -> Result<Game> {
         let dir = install_with(files);
-        Game::detect(&DirectoryProvider::new(dir.path()))
+        Game::detect(&Source::open(dir.path())?)
     }
 
     #[test]

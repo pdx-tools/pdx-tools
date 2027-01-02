@@ -1,5 +1,5 @@
 use crate::asset_source::Release;
-use crate::{FileProvider, Game, LayeredProvider, create_provider};
+use crate::{Game, GameFiles, ModSource, Source};
 use anyhow::{Context, Result};
 use clap::Args;
 use std::path::{Path, PathBuf};
@@ -37,21 +37,23 @@ impl ModArgs {
         }
     }
 
-    pub fn provider(&self, source: &Path) -> Result<Box<dyn FileProvider>> {
-        let game = create_provider(source)
-            .with_context(|| format!("Failed to create provider for: {}", source.display()))?;
-        let Some(id) = &self.id else {
-            return Ok(game);
-        };
-        let name = source.file_name().unwrap_or_default().to_string_lossy();
-        anyhow::ensure!(
-            !self.dirs.is_empty() || name.starts_with(&format!("eu4-{id}-")),
-            "{} is not a bundle of {id}, so its files need --mod-dir",
-            source.display()
-        );
-        // A bundle of a mod is also layered. Its paths have the case that the
-        // mod gave them, and its files must sort as they did.
-        Ok(Box::new(LayeredProvider::new(game, &self.dirs)?))
+    /// The files of the source at `path`, with those of the mod on top
+    pub fn files(&self, source: Source, path: &Path) -> Result<GameFiles> {
+        if let Some(id) = &self.id {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            anyhow::ensure!(
+                !self.dirs.is_empty() || name.starts_with(&format!("eu4-{id}-")),
+                "{} is not a bundle of {id}, so its files need --mod-dir",
+                path.display()
+            );
+        }
+        let mods = self.dirs.iter().map(|dir| {
+            Ok(ModSource {
+                source: Source::open(dir)?,
+                replace_paths: replace_paths(dir)?,
+            })
+        });
+        GameFiles::new(source, mods.collect::<Result<_>>()?)
     }
 
     pub fn release(&self, version: String) -> Release {
@@ -62,20 +64,48 @@ impl ModArgs {
     }
 }
 
+/// The directories that a mod's descriptor replaces. The
+/// descriptor is `descriptor.mod` in a Steam Workshop item, and the only
+/// `.mod` file in a mod's repository.
+fn replace_paths(mod_dir: &Path) -> Result<Vec<String>> {
+    let mut descriptors = Vec::new();
+    for entry in std::fs::read_dir(mod_dir)
+        .with_context(|| format!("Failed to read mod directory: {}", mod_dir.display()))?
+    {
+        let path = entry?.path();
+        if path.extension().is_some_and(|x| x == "mod") {
+            descriptors.push(path);
+        }
+    }
+    let descriptor = match descriptors.as_slice() {
+        [descriptor] => descriptor,
+        _ => descriptors
+            .iter()
+            .find(|x| x.file_name().is_some_and(|x| x == "descriptor.mod"))
+            .with_context(|| format!("{} has no mod descriptor", mod_dir.display()))?,
+    };
+    let descriptor = std::fs::read(descriptor)?;
+    let replace_path = regex::Regex::new(r#"(?m)^\s*replace_path\s*=\s*"([^"]+)""#)?;
+    Ok(replace_path
+        .captures_iter(&String::from_utf8_lossy(&descriptor))
+        .map(|x| x[1].replace('\\', "/").trim_matches('/').to_string())
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FileAccessTracker;
     use crate::bundler::{AssetBundler, AssetManifest};
 
     #[test]
-    fn a_bundle_of_a_mod_has_what_its_directories_had() {
+    fn a_bundle_of_a_mod_has_the_files_that_were_read() {
         let dir = tempfile::tempdir().unwrap();
         let path = |name: &str| dir.path().join(name);
         for (path, contents) in [
             ("game/common/a.txt", "game"),
             ("game/common/b.txt", "game"),
-            ("mod/descriptor.mod", ""),
+            ("game/common/replaced/d.txt", "game"),
+            ("mod/descriptor.mod", "replace_path=\"common/replaced\""),
             ("mod/common/b.txt", "mod"),
             ("mod/common/c.txt", "mod"),
             ("submod/descriptor.mod", ""),
@@ -89,33 +119,32 @@ mod tests {
             id: Some(String::from("anbennar")),
             dirs,
         };
-        let contents = |provider: &dyn FileProvider| -> Vec<_> {
-            let files = provider.walk_directory("common", &[".txt"]).unwrap();
-            (files.into_iter())
-                .map(|path| (provider.read_to_string(&path).unwrap(), path))
-                .collect()
+        // As a compiler that has no use for a.txt, and asks for the spelling
+        // of the game
+        let compile = |files: &GameFiles| {
+            let listed = files.list("common", &[".txt"]);
+            let used = ["common/b.txt", "common/c.txt"].map(|x| files.read_to_string(x).unwrap());
+            (listed, used)
         };
-        let expected = [
-            ("game", "common/a.txt"),
-            ("mod", "common/b.txt"),
-            ("submod", "Common/C.TXT"),
-        ]
-        .map(|(contents, path)| (contents.to_string(), path.to_string()));
+        let used = ["mod", "submod"].map(String::from);
 
         let layers = args(vec![path("mod"), path("submod")]);
-        let layers = FileAccessTracker::new(layers.provider(&path("game")).unwrap());
-        assert_eq!(contents(&layers), expected);
+        let source = Source::open(path("game")).unwrap();
+        let layers = layers.files(source, &path("game")).unwrap();
+        let all = ["common/a.txt", "common/b.txt", "Common/C.TXT"].map(String::from);
+        assert_eq!(compile(&layers), (all.to_vec(), used.clone()));
 
         let bundle = path("eu4-anbennar-1.37.zip");
-        let files = layers.get_accessed_files();
-        let manifest = AssetManifest::new(String::from("1.37"), path("game"), files);
+        let manifest = AssetManifest::new(String::from("1.37"), path("game"), layers.reads());
         AssetBundler::new(manifest, bundle.clone())
             .bundle(&layers)
             .unwrap();
         let bundled = args(vec![]);
-        assert_eq!(contents(&bundled.provider(&bundle).unwrap()), expected);
+        let files = bundled.files(Source::open(&bundle).unwrap(), &bundle);
+        assert_eq!(compile(&files.unwrap()), (all[1..].to_vec(), used));
 
         // The game alone lacks the files of the mod
-        assert!(bundled.provider(&path("game")).is_err());
+        let game = Source::open(path("game")).unwrap();
+        bundled.files(game, &path("game")).unwrap_err();
     }
 }
