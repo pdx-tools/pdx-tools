@@ -7,7 +7,6 @@ use super::save::ParsedSave;
 use super::viewport;
 use super::{PatchScreenshotAssets, ScreenshotError};
 use pdx_map::WorldPoint;
-use pdx_map::layers::DateLayer;
 
 /// Render a screenshot from parsed save data
 #[tracing::instrument(
@@ -157,7 +156,7 @@ pub fn render_screenshot(
         dst.copy_from_slice(&ocean_row);
     }
 
-    DateLayer::write_over(&parsed.date(), date_scale, &mut image_buffer, output_size);
+    super::date::write_date(&parsed.date(), date_scale, &mut image_buffer, output_size);
 
     Ok(image_buffer)
 }

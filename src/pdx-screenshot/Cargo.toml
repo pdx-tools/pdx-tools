@@ -15,7 +15,6 @@ eu4 = [
     "dep:pdx-tokens",
     "dep:webp",
     "pdx-map?/render",
-    "pdx-map?/date-layer",
     "pdx-map?/tracing",
 ]
 eu5 = [
@@ -28,7 +27,6 @@ eu5 = [
     "dep:webp",
     "pdx-map?/bundle",
     "pdx-map?/render",
-    "pdx-map?/date-layer",
     "pdx-map?/tracing",
 ]
 

@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { LoadingIcon } from "@/components/icons/LoadingIcon";
 import { Input } from "@/components/Input";
+import { Select } from "@/components/Select";
 import { useSession } from "./SessionProvider";
 import { hasPermission } from "@/lib/auth";
 import { Card } from "@/components/Card";
@@ -18,6 +19,7 @@ export const AccountContent = () => {
   const reprocess = pdxApi.saves.useReprocess();
   const og = pdxApi.save.useOgMutation();
   const [saveIdValue, setSaveIdValue] = useState("");
+  const [ogGame, setOgGame] = useState<"eu4" | "eu5">("eu4");
 
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-4">
@@ -135,9 +137,18 @@ export const AccountContent = () => {
             className="flex flex-col gap-4 sm:flex-row"
             onSubmit={(e) => {
               e.preventDefault();
-              og.mutate({ id: saveIdValue });
+              og.mutate({ id: saveIdValue, game: ogGame });
             }}
           >
+            <Select value={ogGame} onValueChange={(game: "eu4" | "eu5") => setOgGame(game)}>
+              <Select.Trigger aria-label="Game" className="w-24">
+                <Select.Value />
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Item value="eu4">EU4</Select.Item>
+                <Select.Item value="eu5">EU5</Select.Item>
+              </Select.Content>
+            </Select>
             <Input
               name="save-id"
               placeholder="Enter save ID"

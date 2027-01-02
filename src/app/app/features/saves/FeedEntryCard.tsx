@@ -236,8 +236,8 @@ export function FeedEntryCard({
             </h2>
           )}
 
-          {/* Who played, on which date and patch, then the upload. The image carries
-              the date too, but too small to read on a narrow screen. */}
+          {/* Who played, on which date and patch, then the upload. An EU4 image
+              carries the date too, but too small to read on a narrow screen. */}
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
             <div className="min-w-0 text-lg leading-tight font-semibold">
               {played ? <PlayedAsValue played={played} /> : gameDate}

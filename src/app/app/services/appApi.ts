@@ -456,7 +456,8 @@ export const pdxApi = {
 
     useOgMutation: () =>
       useMutation({
-        mutationFn: ({ id }: { id: string }) => sendJson(`/api/admin/og`, { body: { saveId: id } }),
+        mutationFn: ({ id, game }: { id: string; game: "eu4" | "eu5" }) =>
+          sendJson(`/api/admin/og`, { body: { saveId: id, game } }),
       }),
   },
 };

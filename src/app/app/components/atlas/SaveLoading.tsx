@@ -48,7 +48,14 @@ function LoadingContent({ loading, filename, done, preview }: SaveLoadingProps) 
       style={{ transitionDuration: `${LOADING_DISSOLVE_MS}ms` }}
       aria-hidden={done || undefined}
     >
-      {preview ? <SavePreviewUnderlay src={preview} groundClassName="text-game-page" /> : null}
+      {preview ? (
+        <SavePreviewUnderlay
+          src={preview}
+          groundClassName="text-game-page"
+          // The preview has a pale sea in both themes, which grays a dark page.
+          imageClassName="dark:brightness-50"
+        />
+      ) : null}
 
       <div className="relative w-full max-w-[520px] pb-[8vh]">
         <div className="flex items-baseline justify-between gap-4">

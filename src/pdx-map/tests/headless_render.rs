@@ -5,8 +5,8 @@
 use pdx_map::layers::{Label, LabelLayer};
 use pdx_map::{
     GpuColor, GpuContext, GpuLocationIdx, HeadlessMapRenderer, HemisphereLength, HemisphereSize,
-    LocationArrays, LocationFlags, LocationId, PhysicalSize, R16, Rect, SpatialIndexBuilder,
-    WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
+    LocationArrays, LocationFlags, LocationId, MapTheme, PhysicalSize, R16, Rect,
+    SpatialIndexBuilder, WorldPoint, WorldRect, WorldRows, WorldSize, WorldTiles,
 };
 use std::sync::OnceLock;
 
@@ -799,6 +799,37 @@ fn dimmed_sea_stays_below_dimmed_land() {
     let [land, ..] = to_oklab(frame.px(20, 15));
     let [sea, ..] = to_oklab(frame.px(63, 15));
     assert!(sea < land, "sea L {sea} is not below land L {land}");
+}
+
+#[test]
+fn a_theme_recolors_plain_water_only() {
+    // The green and yellow strips are both water, and yellow has a color of
+    // its own, as a lake in a country has.
+    let mut flags = [LocationFlags::empty(); LOCATIONS];
+    flags[1] = LocationFlags::WATER;
+    flags[3] = LocationFlags::WATER;
+    let mut arrays = location_arrays(flags);
+    let mut colors = palette();
+    colors[1] = GpuColor::WATER;
+    arrays.set_primary_colors(&colors);
+    arrays.set_secondary_colors(&colors);
+
+    let mut renderer = or_skip!(headless(&hemisphere(0), &hemisphere(HEMI_W), &arrays));
+    renderer.set_theme(MapTheme {
+        paper: GpuColor::from_rgb(242, 243, 240),
+        ink: GpuColor::from_rgb(22, 25, 29),
+        sea: GpuColor::from_rgb(214, 222, 227),
+    });
+    let surface = PhysicalSize::new(HEMI_W * 2, HEMI_H);
+    let frame = capture(&mut renderer, full_world().as_f32(), surface);
+
+    let is_drawn =
+        |color: [u8; 3]| (0..HEMI_H).any(|y| (0..HEMI_W * 2).any(|x| frame.px(x, y) == color));
+    let rgb = |color: GpuColor| [color.r(), color.g(), color.b()];
+    assert!(is_drawn([214, 222, 227]), "plain water takes the sea color");
+    assert!(!is_drawn(rgb(GpuColor::WATER)), "no default water is left");
+    assert!(is_drawn(rgb(colors[0])), "land keeps its color");
+    assert!(is_drawn(rgb(colors[3])), "filled water keeps its color");
 }
 
 /// The world tiles and the location data are textures 4096 texels wide, so
