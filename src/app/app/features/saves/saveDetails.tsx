@@ -95,12 +95,11 @@ export function PlayedAsValue({ played }: { played: PlayedAs }) {
 }
 
 /**
- * The date as text, laid over the date that the preview image carries. At
- * the size of a hub tile, the image's own date is too small to read. A feed
- * entry shows the image large enough to read its date, and does not use
- * this label.
+ * The date of a save as text on its preview image. EU5 previews carry no
+ * date. EU4 previews do, but at the size of a hub tile it is too small to
+ * read. A feed entry has the date in its header, and does not use this label.
  *
- * The screenshot renderer (`pdx-map/src/layers/date_layer.rs`) draws that
+ * The EU4 renderer (`pdx-screenshot/src/eu4/date.rs`) draws its
  * date flush with the bottom-left corner, 174 × 54 px on the 1200 × 630
  * image: 14.5% of the width and 8.57% of the height. This label covers at
  * least that area on an opaque ground, so none of the image's date shows

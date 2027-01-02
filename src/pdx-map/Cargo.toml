@@ -10,7 +10,6 @@ bundle = ["dep:pdx-zstd", "dep:rawzip", "dep:thiserror"]
 interaction = []
 render = ["dep:wgpu", "dep:futures-channel"]
 tracing = ["dep:tracing"]
-date-layer = ["render"]
 # In browsers, draw with WebGL2 instead of WebGPU. This makes the wasm much
 # larger, as WebGL2 needs wgpu's shader translator and validation.
 webgl = ["render", "wgpu/webgl"]

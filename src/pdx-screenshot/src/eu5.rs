@@ -3,7 +3,6 @@ use eu5app::{
     game_data::{GameDataError, OptimizedGameBundle},
     should_highlight_individual_locations,
 };
-use pdx_map::layers::DateLayer;
 use pdx_map::{
     BundleMap, GpuColor, GpuContext, GpuWorldTiles, HeadlessMapRenderer, LocationArrays, MapBundle,
     MapTheme, PhysicalSize, WorldPoint, WorldRect, WorldSize,
@@ -100,7 +99,6 @@ fn patch_map(gpu: &GpuContext, slot: usize) -> Result<PatchMap, ScreenshotError>
 struct PreparedSave {
     tiles: GpuWorldTiles,
     locations: LocationArrays,
-    date: String,
     capital: Option<WorldPoint<u32>>,
 }
 
@@ -132,7 +130,6 @@ fn prepare(gpu: &GpuContext, data: &[u8]) -> Result<PreparedSave, ScreenshotErro
     let game_data = OptimizedGameBundle::open(PATCH_ASSETS[slot].game)?.into_game_data()?;
     let mut workspace = Eu5Workspace::new(save.gamestate, game_data);
     workspace.set_map_mode(MapMode::Political);
-    let date = workspace.gamestate().metadata.date.date_fmt().to_string();
     let capital = match workspace.opening_view() {
         OpeningView::Capital { color_id } => {
             points.get(usize::from(color_id.value())).copied().flatten()
@@ -142,7 +139,6 @@ fn prepare(gpu: &GpuContext, data: &[u8]) -> Result<PreparedSave, ScreenshotErro
     Ok(PreparedSave {
         tiles,
         locations: workspace.location_arrays().clone(),
-        date,
         capital,
     })
 }
@@ -178,7 +174,6 @@ fn draw(gpu: &GpuContext, save: PreparedSave) -> Result<Vec<u8>, ScreenshotError
     let mut renderer = HeadlessMapRenderer::new(gpu.clone(), save.tiles);
     renderer.update_locations(&save.locations);
     renderer.set_theme(THEME);
-    renderer.add_layer(DateLayer::new(save.date, 2, THEME));
 
     let viewport = save
         .capital
