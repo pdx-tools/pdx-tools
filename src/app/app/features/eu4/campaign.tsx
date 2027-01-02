@@ -1,11 +1,13 @@
+import { syncKeptSaves } from "@/features/campaign/keptSaves";
 import { localSaveRegistry } from "@/features/campaign/localSaves";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { CampaignProvider } from "@/features/campaign/CampaignProvider";
 import type { CampaignAdapter } from "@/features/campaign/useCampaignNav";
 import type { OpenSave } from "@/features/campaign/types";
 import { parseDate } from "@/lib/gameDate";
+import { captureException } from "@/lib/captureException";
 import { captureEu4Carry } from "./campaignCarry";
-import { Eu4CampaignWatch } from "./campaignWatch";
+import { Eu4CampaignWatch, useEu4Watch } from "./campaignWatch";
 import {
   useEu4Context,
   useEu4Meta,
@@ -43,6 +45,26 @@ export function useEu4OpenSave(): OpenSave | null {
   }, [meta, name, input, uploaderId, fileVersion]);
 }
 
+/** Bring back the campaign's kept saves, and keep the save on screen. */
+function useKeptSaves(open: OpenSave | null) {
+  const country = useEu4Meta().player_tag_name;
+  const watching = useEu4Watch((state) => state.watching !== null);
+  const store = useEu4Context();
+  const synced = useRef<typeof store>(null);
+  useEffect(() => {
+    if (!open?.playthroughId) return;
+    // A watched game writes many saves in an evening, all into the store of the save that the
+    // player opened. Of them, only the one on screen when the player stops the watch is kept.
+    if (watching && synced.current === store) return;
+    synced.current = store;
+    const { playthroughId, date, source } = open;
+    syncKeptSaves({ playthroughId, date }, country, source).catch((error: unknown) => {
+      // The storage is full or private, or the game writes the file now. The save is open all the same.
+      if (!(error instanceof DOMException)) captureException(error, { tags: { msg: "keep-save" } });
+    });
+  }, [open, country, watching, store]);
+}
+
 export function Eu4CampaignProvider({
   loadError,
   children,
@@ -53,6 +75,7 @@ export function Eu4CampaignProvider({
 }) {
   const store = useEu4Context();
   const open = useEu4OpenSave();
+  useKeptSaves(open);
   const adapter = useMemo(
     (): CampaignAdapter => ({
       completion: "after-navigation",

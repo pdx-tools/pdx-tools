@@ -9,13 +9,21 @@ export type Event =
       source: "local" | "remote" | "watched";
       /** The save was opened by stepping through a campaign. */
       step?: boolean;
+      /** The save is a copy that this browser kept before the page loaded. */
+      kept?: boolean;
     }
   | {
       kind: "Save melted" | "Save downloaded";
       game: DetectedDataType;
     }
   | {
-      kind: "$pageview" | "Timelapse playing" | "Login click" | "Register click" | "Save watching";
+      kind:
+        | "$pageview"
+        | "Timelapse playing"
+        | "Login click"
+        | "Register click"
+        | "Save watching"
+        | "Campaign sheet opened";
     }
   | {
       kind: "Screenshot taken" | "Timelapse recording";

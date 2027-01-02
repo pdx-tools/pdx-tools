@@ -2,6 +2,7 @@ import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 import { sameDate } from "@/lib/gameDate";
 import { captureException } from "@/lib/captureException";
+import type { KeptSave } from "./keptSaves";
 import { readSaveIdentity } from "./reader";
 import type { SaveGameInput } from "@/features/engine/engineStore";
 import { fileVersion, localSaveName, sameFileVersion } from "./types";
@@ -11,6 +12,7 @@ import type {
   LocalSaveProblem,
   LocalSaveRef,
   OpenSave,
+  PlaythroughId,
   SaveIdentity,
 } from "./types";
 
@@ -27,6 +29,8 @@ export type LocalSaveEntry = Readonly<{
   problem: LocalSaveProblem | null;
   /** Files selected together remain associated while their campaign identity is unknown. */
   batch: number;
+  /** A copy of this browser. It only fills a date that no other save of its campaign opens. */
+  kept?: true;
 }>;
 
 function indexEntries(game: CampaignGame, entries: readonly LocalSaveEntry[]) {
@@ -36,7 +40,8 @@ function indexEntries(game: CampaignGame, entries: readonly LocalSaveEntry[]) {
   const fileKey = (file: File) => JSON.stringify([file.name, file.size, file.lastModified]);
 
   const add = (entry: LocalSaveEntry) => {
-    if (entry.game !== game) return;
+    // A given file must not replace the copy, which outlives it.
+    if (entry.game !== game || entry.kept) return;
     byReference.set(entry.ref.file, entry);
     if (entry.ref.kind === "file") {
       byFile.set(fileKey(entry.ref.file), entry);
@@ -161,6 +166,40 @@ export function createLocalSaveRegistry(
     });
     store.setState({ batch, entries });
     return result.map((entry) => refreshed.get(entry.id) ?? entry);
+  }
+
+  /** Add the copies, whose identity needs no read, or reuse their entries. Return them in order. */
+  function addKept(saves: readonly KeptSave[]): LocalSaveEntry[] {
+    const added: LocalSaveEntry[] = [];
+    const result = saves.map(({ id, file, identity }) => {
+      const known = getLocalSave(id);
+      if (known) return known;
+      references.eu4.set(file, id);
+      const entry: LocalSaveEntry = {
+        id,
+        game: "eu4",
+        ref: { kind: "file", file },
+        name: file.name,
+        identity,
+        version: fileVersion(file),
+        problem: null,
+        batch: 0,
+        kept: true,
+      };
+      added.push(entry);
+      return entry;
+    });
+    if (added.length > 0) store.setState(({ entries }) => ({ entries: [...entries, ...added] }));
+    return result;
+  }
+
+  /** Remove the campaign's copies. The files that the player gave still open. */
+  function removeKept(playthroughId: PlaythroughId): void {
+    store.setState(({ entries }) => ({
+      entries: entries.filter(
+        (entry) => !entry.kept || entry.identity?.playthroughId !== playthroughId,
+      ),
+    }));
   }
 
   function updateEntry(id: string, update: Partial<LocalSaveEntry>) {
@@ -335,6 +374,8 @@ export function createLocalSaveRegistry(
 
   return {
     register: registerLocalSaves,
+    addKept,
+    removeKept,
     sourceFor: (
       game: CampaignGame,
       ref: LocalSaveRef,
